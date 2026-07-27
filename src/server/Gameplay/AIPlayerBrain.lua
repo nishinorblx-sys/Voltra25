@@ -1214,10 +1214,10 @@ function Service:_receiverOverrides(context: any, assignmentsBySide: any, onlySi
 					or info.Model:GetAttribute("VTRReceiveHardLock") == true
 					or (tonumber(info.Model:GetAttribute("VTRReceiveHardLockUntil")) or 0) > now
 				local target = committed and receiveTarget or lobbed and predictReceivePoint(context, info, receiveTarget) or cutPassCoursePoint(context, info, receiveTarget)
-				if committed and context.PassInFlight == true and flat(context.BallVelocity or Vector3.zero).Magnitude > 1.5 then
+				if committed and context.PassInFlight == true and not lobbed and flat(context.BallVelocity or Vector3.zero).Magnitude > 1.5 then
 					target = predictReceivePoint(context, info, receiveTarget)
 				end
-				if committed and lobbed and (context.Ball and context.Ball:GetAttribute("VTRLobLanded") == true or PitchConfig.GetDistanceStuds(context.BallWorld, target) > 5.5 and flat(context.BallVelocity or Vector3.zero).Magnitude > 1.5) then
+				if committed and lobbed and context.Ball and context.Ball:GetAttribute("VTRLobLanded") == true then
 					target = context.BallWorld
 				end
 				local assignment = assignmentsBySide[side][info.Model]

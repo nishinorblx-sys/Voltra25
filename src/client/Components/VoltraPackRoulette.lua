@@ -22,6 +22,26 @@ local PACK_COLORS = {
 
 local PACK_WEIGHTS = RewardEconomyConfig.RankedWinPackWeights
 
+local PACK_IMAGES = {
+	common_pack = "rbxassetid://88541515078602",
+	bronze_pack = "rbxassetid://95199863848754",
+	silver_pack = "rbxassetid://117369854088910",
+	gold_pack = "rbxassetid://76563872695537",
+	rare_pack = "rbxassetid://123833572779913",
+	elite_pack = "rbxassetid://89868641605557",
+	legendary_pack = "rbxassetid://118880577729741",
+	mythic_pack = "rbxassetid://128585969811582",
+	icon_pack = "rbxassetid://106350007803471",
+	totw_pack = "rbxassetid://79767431709979",
+	rising_star_pack = "rbxassetid://112619196185259",
+	hero_pack = "rbxassetid://130458447129744",
+	voltra_pack = "rbxassetid://130458447129744",
+	elite_electrum = "rbxassetid://126420935450850",
+	mythic_storm_pack = "rbxassetid://139748842307385",
+	limited_pack = "rbxassetid://105758570389082",
+	event_pack = "rbxassetid://74401125599429",
+}
+
 local function packRarity(definition: any): string
 	local odds = definition and definition.Odds or {}
 	if (tonumber(odds.Mythic) or 0) > 0 then return "Mythic" end
@@ -38,6 +58,7 @@ local function decoratePack(pack: any): any
 	local rarity = tostring(pack.Rarity or "Common")
 	pack.Color = pack.Color or PACK_COLORS[rarity] or Theme.Colors.Electric
 	pack.Accent = pack.Accent or (rarity == "Icon" and Color3.fromHex("050505") or Color3.fromHex("050505"))
+	pack.Image = pack.Image or PACK_IMAGES[tostring(pack.PackId or "")]
 	return pack
 end
 
@@ -189,35 +210,31 @@ local function makePackCard(parent: Instance, pack: any, size: UDim2, z: number)
 	card.Parent = parent
 	corner(card, 10)
 	stroke(card, pack.Color, 2, .18)
-	local glow = Instance.new("Frame")
-	glow.Position = UDim2.fromScale(.08, .08)
-	glow.Size = UDim2.fromScale(.84, .46)
-	glow.BackgroundColor3 = pack.Color
-	glow.BackgroundTransparency = .16
-	glow.BorderSizePixel = 0
-	glow.ZIndex = z + 1
-	glow.Parent = card
-	corner(glow, 12)
-	local icon = label(glow, "V", UDim2.fromScale(0, .02), UDim2.fromScale(1, .76), 44, pack.Accent, z + 2)
-	icon.TextTransparency = .06
-	local shardA = Instance.new("Frame")
-	shardA.AnchorPoint = Vector2.new(.5, .5)
-	shardA.Position = UDim2.fromScale(.34, .47)
-	shardA.Size = UDim2.fromScale(.18, .82)
-	shardA.Rotation = -28
-	shardA.BackgroundColor3 = pack.Accent
-	shardA.BackgroundTransparency = .18
-	shardA.BorderSizePixel = 0
-	shardA.ZIndex = z + 2
-	shardA.Parent = glow
-	corner(shardA, 5)
-	local shardB = shardA:Clone()
-	shardB.Position = UDim2.fromScale(.66, .47)
-	shardB.Rotation = 28
-	shardB.Parent = glow
-	local name = label(card, string.upper(pack.Name), UDim2.fromScale(.08, .58), UDim2.fromScale(.84, .16), 13, Theme.Colors.White, z + 2)
+	local art = Instance.new("ImageLabel")
+	art.Name = "PackIcon"
+	art.BackgroundTransparency = 1
+	art.Position = UDim2.fromScale(.05, .04)
+	art.Size = UDim2.fromScale(.9, .68)
+	art.Image = tostring(pack.Image or "")
+	art.ScaleType = Enum.ScaleType.Fit
+	art.ZIndex = z + 2
+	art.Parent = card
+	if art.Image == "" then
+		local glow = Instance.new("Frame")
+		glow.Position = UDim2.fromScale(.08, .08)
+		glow.Size = UDim2.fromScale(.84, .46)
+		glow.BackgroundColor3 = pack.Color
+		glow.BackgroundTransparency = .16
+		glow.BorderSizePixel = 0
+		glow.ZIndex = z + 1
+		glow.Parent = card
+		corner(glow, 12)
+		local icon = label(glow, "V", UDim2.fromScale(0, .02), UDim2.fromScale(1, .76), 44, pack.Accent, z + 2)
+		icon.TextTransparency = .06
+	end
+	local name = label(card, string.upper(pack.Name), UDim2.fromScale(.08, .62), UDim2.fromScale(.84, .13), 12, Theme.Colors.White, z + 3)
 	name.TextWrapped = true
-	local rarity = label(card, string.upper(pack.Rarity), UDim2.fromScale(.08, .78), UDim2.fromScale(.84, .08), 8, pack.Color, z + 2)
+	local rarity = label(card, string.upper(pack.Rarity), UDim2.fromScale(.08, .79), UDim2.fromScale(.84, .08), 8, pack.Color, z + 3)
 	local strip = Instance.new("Frame")
 	strip.Position = UDim2.fromScale(0, .92)
 	strip.Size = UDim2.fromScale(1, .08)
@@ -226,6 +243,12 @@ local function makePackCard(parent: Instance, pack: any, size: UDim2, z: number)
 	strip.ZIndex = z + 1
 	strip.Parent = card
 	return card
+end
+
+local function centeredStripOffset(strip: GuiObject, rail: GuiObject, holder: GuiObject): number
+	local railCenter = rail.AbsolutePosition.X + rail.AbsoluteSize.X * .5
+	local holderCenter = holder.AbsolutePosition.X + holder.AbsoluteSize.X * .5
+	return strip.Position.X.Offset + (railCenter - holderCenter)
 end
 
 function Presentation.Play(gui: ScreenGui, payload: any, onComplete: () -> ())
@@ -327,13 +350,15 @@ function Presentation.Play(gui: ScreenGui, payload: any, onComplete: () -> ())
 	task.wait()
 	local railWidth = rail.AbsoluteSize.X
 	local winningHolder = holders[stopIndex]
-	local targetX=railWidth*.5-((stopIndex-1)*(cardWidth+12)+cardWidth*.5)
 	strip.Position = UDim2.fromOffset(railWidth * .5 + 120, 8)
 	task.wait()
+	RunService.RenderStepped:Wait()
+	local targetX = centeredStripOffset(strip, rail, winningHolder)
 	local spinTween = TweenService:Create(strip, TweenInfo.new(4.4, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {Position = UDim2.fromOffset(targetX, 8)})
 	spinTween:Play()
 	spinTween.Completed:Wait()
 	if not overlay.Parent then return end
+	targetX = centeredStripOffset(strip, rail, winningHolder)
 	strip.Position = UDim2.fromOffset(targetX, 8)
 	RunService.RenderStepped:Wait()
 	-- The visual reel follows the server award; screen geometry never chooses it.

@@ -5,6 +5,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CareerConfig = require(ReplicatedStorage.VTR.Shared.PlayerCareerConfig)
 local TrainingConfig = require(ReplicatedStorage.VTR.Shared.PlayerCareerTrainingConfig)
 local ProgressionConfig = require(ReplicatedStorage.VTR.Shared.PlayerCareerProgressionConfig)
+local PlayabilityUnlockConfig = require(ReplicatedStorage.VTR.Shared.PlayabilityUnlockConfig)
+local ServicePayloadContract = require(ReplicatedStorage.VTR.Shared.ServicePayloadContract)
 local CareerService = require(script.Parent.Parent.Services.PlayerCareerService)
 
 local Tests = {}
@@ -42,6 +44,16 @@ end
 
 local function profile(): any
 	return {UIState = {CareerSaveSelection = 1}, CareerSaveSlots = {{Slot = 1, Type = "Empty"}, {Slot = 2, Type = "Manager", Name = "MORGAN VALE", Season = "2026/27", Club = "NO CLUB", Rating = 50, Stats = {Played = 0}}, {Slot = 3, Type = "Empty"}}}
+end
+
+local function progressedProfile(): any
+	local p = profile()
+	p.PlayabilityProgress = {CompletedMatches = 4, FirstWorldCupRunCompleted = true, LegacyAccessGranted = false}
+	p.Onboarding = {Complete = true, ChosenCountry = "France"}
+	p.Currency = {Coins = 2100, VoltraPoints = 300}
+	p.Inventory = {Cards = {abc = true}}
+	p.Ranked = {Rating = 123}
+	return p
 end
 
 function Tests.Run(): any
@@ -125,10 +137,74 @@ function Tests.Run(): any
 		local career = p.CareerSaveSlots[1]
 		local startOk, _, session = service:StartTraining(player, {CareerId = career.CareerId, OperationId = "op_start", DrillId = "scan_and_receive"})
 		expect(startOk and type(session) == "table", "Training did not start")
-		local doneOk = service:CompleteTraining(player, {CareerId = career.CareerId, OperationId = "op_done", TrainingSessionId = session.TrainingSessionId, Score = 800})
+		local doneOk = service:CompleteTraining(player, {CareerId = career.CareerId, OperationId = "op_done", TrainingSessionId = session.TrainingSessionId, Events = {{Type = "Receive", At = 1}}})
 		expect(doneOk, "Training did not complete")
-		local secondOk, secondMessage = service:CompleteTraining(player, {CareerId = career.CareerId, OperationId = "op_done", TrainingSessionId = session.TrainingSessionId, Score = 800})
+		local secondOk, secondMessage = service:CompleteTraining(player, {CareerId = career.CareerId, OperationId = "op_done", TrainingSessionId = session.TrainingSessionId, Events = {{Type = "Receive", At = 1}}})
 		expect(secondOk and string.find(tostring(secondMessage), "already") ~= nil, "Duplicate training was not idempotent")
+	end)
+
+	test("career mutation preserves full progression snapshot", function()
+		local p = progressedProfile()
+		local published = {}
+		local service = CareerService.new(Store.new(p), function(_player, serviceName, payload) table.insert(published, {Service = serviceName, Payload = payload}) end)
+		local player = {Name = "Test", Parent = game} :: any
+		service:CreatePlayerCareer(player, {Slot = 1, FirstName = "Kai", LastName = "North", PrimaryPosition = "ST", OriginId = "academy_graduate"})
+		expect(type(p.PlayabilityProgress) == "table" and p.PlayabilityProgress.CompletedMatches == 4, "Playability progress was changed")
+		for _, entry in published do
+			expect(entry.Service ~= "Progression", "Career mutation published Progression")
+		end
+	end)
+
+	test("career mutation preserves playability unlocks", function()
+		local full = {PlayabilityProgress = {CompletedMatches = 4, FirstWorldCupRunCompleted = true}, Onboarding = {Complete = true}, Currency = {Coins = 100}}
+		local malformed = {CareerSaveSlots = {{Slot = 1, Type = "Empty"}}, CareerSaveSelection = 1}
+		local normalized = ServicePayloadContract.Normalize("Progression", full, malformed)
+		expect(normalized.PlayabilityProgress.CompletedMatches == 4, "Completed matches were erased")
+		expect(PlayabilityUnlockConfig.RouteUnlocked(normalized, "Career"), "Career route became locked")
+	end)
+
+	test("career mutation cannot trigger world cup onboarding", function()
+		local full = {PlayabilityProgress = {CompletedMatches = 4, FirstWorldCupRunCompleted = true}, Onboarding = {Complete = true}}
+		local normalized = ServicePayloadContract.Normalize("Progression", full, {CareerSaveSlots = {}})
+		expect(normalized.Onboarding.Complete == true, "Onboarding completion was erased")
+	end)
+
+	test("career mutation keeps current route career", function()
+		local full = {PlayabilityProgress = {CompletedMatches = 4, FirstWorldCupRunCompleted = true}, Onboarding = {Complete = true}}
+		local normalized = ServicePayloadContract.Normalize("Progression", full, {CareerSaveSelection = 1})
+		expect(PlayabilityUnlockConfig.RouteUnlocked(normalized, "Career"), "Career route would be forced away")
+	end)
+
+	test("career publication contains no partial progression payload", function()
+		local p = progressedProfile()
+		local published = {}
+		local service = CareerService.new(Store.new(p), function(_player, serviceName, payload) table.insert(published, {Service = serviceName, Payload = payload}) end)
+		local player = {Name = "Test", Parent = game} :: any
+		service:CreatePlayerCareer(player, {Slot = 1, FirstName = "Nia", LastName = "Vale", PrimaryPosition = "CM", OriginId = "academy_graduate"})
+		service:AdvanceCareerDay(player, {CareerId = p.CareerSaveSlots[1].CareerId, OperationId = "advance"})
+		for _, entry in published do
+			expect(entry.Service ~= "Progression", "Career service published partial Progression")
+			if entry.Service == "Career" then
+				expect(type(entry.Payload.Slots) == "table" and entry.Payload.SelectedSlot ~= nil, "Career publication was not a full Career snapshot")
+			end
+		end
+	end)
+
+	test("career response revision wins over stale publication", function()
+		local current = {Revision = 4, SelectedSlot = 1, Slots = {}, ActiveCareer = {Revision = 4, Type = "Player"}}
+		local stale = {Revision = 3, SelectedSlot = 1, Slots = {}, ActiveCareer = {Revision = 3, Type = "Player"}}
+		local normalized = ServicePayloadContract.Normalize("Career", current, stale)
+		expect(normalized.Revision == 4, "Stale Career publication replaced newer response")
+	end)
+
+	test("career mutation preserves existing navigation visibility", function()
+		local full = {PlayabilityProgress = {CompletedMatches = 4, FirstWorldCupRunCompleted = true}, Onboarding = {Complete = true}}
+		local before = {}
+		for _, route in {"Home", "WorldCup", "UltimateTeam", "Inventory", "Campaign", "Store", "Ranked", "Career"} do before[route] = PlayabilityUnlockConfig.RouteUnlocked(full, route) end
+		local normalized = ServicePayloadContract.Normalize("Progression", full, {CareerSaveSlots = {{Slot = 1, Type = "Empty"}}})
+		for route, visible in before do
+			expect(PlayabilityUnlockConfig.RouteUnlocked(normalized, route) == visible, route.." visibility changed")
+		end
 	end)
 
 	test("fixture simulation is consumed once", function()

@@ -24,13 +24,13 @@ function Tests.Run(): any
 		if ok then results.Passed += 1 else results.Failed += 1 table.insert(results.Failures, name .. ": " .. tostring(message)) end
 	end
 
-	test("safe defensive possession creates low momentum", function()
+	test("safe defensive possession creates baseline momentum", function()
 		local service = Momentum.new(CFrame.new(), 76, 742)
 		local owner: any = Instance.new("Folder")
 		owner:SetAttribute("VTRTeam", "Home")
 		service:Step(90, owner, Vector3.new(0, 0, 330), 1)
 		local sample = service:Serialize(90).Samples[1]
-		expect(math.abs(sample.Momentum) < 0.08, "Defensive possession should barely move momentum")
+		expect(sample.Momentum >= 0.07 and sample.Momentum <= 0.14, "Defensive possession should stay low")
 	end)
 
 	test("final-third possession creates more momentum than midfield possession", function()
@@ -46,12 +46,12 @@ function Tests.Run(): any
 	test("shot on target and goal create visible spikes", function()
 		local shot = Momentum.new(CFrame.new(), 76, 742)
 		local goal = Momentum.new(CFrame.new(), 76, 742)
-		shot:AddEvent("Home", "ShotOnTarget", 10)
-		goal:AddEvent("Home", "Goal", 10)
+		shot:AddEvent("Home", "SavedShotClose", 88)
+		goal:AddEvent("Home", "Goal", 88)
 		local shotSample = sampleAfter(shot, 90)
 		local goalSample = sampleAfter(goal, 90)
-		expect(shotSample.Momentum > 0.15, "Shot on target should spike")
-		expect(goalSample.Momentum > shotSample.Momentum, "Goal should be the strongest spike")
+		expect(shotSample.Momentum > 0.7 and shotSample.Momentum < 0.9, "Close saved shots should spike near 80%")
+		expect(goalSample.Momentum > 0.95, "Goal should be the strongest spike")
 	end)
 
 	test("away pressure creates negative graph values", function()

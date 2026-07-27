@@ -1,7 +1,5 @@
 --!strict
 local MatchRatingService=require(script.Parent.MatchRatingService)
-local ReplicatedStorage=game:GetService("ReplicatedStorage")
-local MatchMomentumService=require(ReplicatedStorage.VTR.Shared.MatchMomentumService)
 local Service={};Service.__index=Service
 local KEYS={"Possession","Shots","ShotsOnTarget","Goals","ExpectedGoals","Passes","CompletedPasses","Tackles","CompletedTackles","Interceptions","Saves","Corners","Fouls","Offsides","YellowCards","RedCards","CornersIntoBox","CornerReachedTeammate","CornerGoals","Blocks","Clearances","Crosses","CompletedCrosses","Dribbles","CompletedDribbles","KeyPasses","BigChancesCreated","Errors"}
 local function bucket():any local value={};for _,key in KEYS do value[key]=0 end;return value end
@@ -12,7 +10,7 @@ local function distanceChance(distance:number):number
 	return .01
 end
 function Service.new(models:{Model},pitchCFrame:CFrame,width:number,length:number)
-	return setmetatable({Home=bucket(),Away=bucket(),Goals={},PassMap={Home={},Away={}},ShotMap={Home={},Away={}},PositionMap={},PitchCFrame=pitchCFrame,Width=width,Length=length,Ratings=MatchRatingService.new(models),Momentum=MatchMomentumService.new(pitchCFrame,width,length),LastGameSeconds=0,PositionAccumulator=0},Service)
+	return setmetatable({Home=bucket(),Away=bucket(),Goals={},PassMap={Home={},Away={}},ShotMap={Home={},Away={}},PositionMap={},PitchCFrame=pitchCFrame,Width=width,Length=length,Ratings=MatchRatingService.new(models),Momentum=nil,LastGameSeconds=0,PositionAccumulator=0},Service)
 end
 function Service:_momentumEvent(team:string,event:string,value:number?)
 	if self.Momentum then self.Momentum:AddEvent(team,event,self.LastGameSeconds,value)end
@@ -42,15 +40,17 @@ function Service:CalculateXG(model:Model,position:Vector3,pressure:number?,shotT
 	base-=math.clamp(pressure or 0,0,1)*.15;if model:GetAttribute("VTRSprinting")==true then base-=.05 end
 	return math.clamp(base,.01,.95)
 end
-function Service:RecordShot(model:Model,onTarget:boolean,xg:number)
+function Service:RecordShot(model:Model,onTarget:boolean,xg:number,distance:number?)
 	local team=tostring(model:GetAttribute("VTRTeam")or"Home");self:Add(team,"Shots");self:Add(team,"ExpectedGoals",xg);self:Event(model,"Shot");self.Ratings:Record(model,"ExpectedGoals",xg);if onTarget then self:Add(team,"ShotsOnTarget");self:Event(model,"ShotOnTarget")else self:Event(model,"ShotOffTarget")end;if xg>=.3 then model:SetAttribute("VTRLastBigChance",true)end
-	self:_momentumEvent(team,onTarget and"ShotOnTarget"or"Shot",(xg or 0)>=.3 and 28 or nil)
+	local shotDistance=tonumber(distance) or tonumber(model:GetAttribute("VTRShotDistanceStuds")) or 190
+	local shotMomentum=onTarget and (shotDistance<=100 and .52 or .44) or (shotDistance<=100 and .38 or .28)
+	self:_momentumEvent(team,onTarget and"ShotOnTarget"or"Shot",shotMomentum)
 	local root=model:FindFirstChild("HumanoidRootPart")::BasePart?
 	if root then local p=self.PitchCFrame:PointToObjectSpace(root.Position);table.insert(self.ShotMap[team],{From={X=p.X,Z=p.Z},Shooter=model:GetAttribute("DisplayName"),OnTarget=onTarget,XG=math.floor(xg*100)/100})end
 	local pass=self.LastCompletedPass;if pass and pass.Receiver==model and pass.Team==team and os.clock()-pass.At<=5 then self:Event(pass.Passer,"KeyPass");self:Event(pass.Passer,"ChanceCreated");if xg>=.3 then self:Event(pass.Passer,"BigChanceCreated")end;self.PendingAssist={Passer=pass.Passer,Scorer=model,At=os.clock(),Team=team}end
 end
 function Service:RecordTackle(model:Model,success:boolean) local team=tostring(model:GetAttribute("VTRTeam")or"Home");self:Add(team,"Tackles");if success then self:Add(team,"CompletedTackles");self:Event(model,"TackleWon")else self:Event(model,"TackleFailed")end end
-function Service:RecordSave(model:Model,xg:number?)local team=tostring(model:GetAttribute("VTRTeam")or"Home");self:Add(team,"Saves");self:Event(model,"Save");if(xg or 0)>=.3 then self:Event(model,"DifficultSave")end end
+function Service:RecordSave(model:Model,xg:number?,distance:number?)local team=tostring(model:GetAttribute("VTRTeam")or"Home");self:Add(team,"Saves");self:Event(model,"Save");if(xg or 0)>=.3 then self:Event(model,"DifficultSave")end;if self.Momentum then self.Momentum:AddOpponentEvent(team,(tonumber(distance)or 190)<=100 and"SavedShotClose"or"SavedShotFar",self.LastGameSeconds,nil)end end
 function Service:RecordPositions(models:{Model},dt:number,gameSeconds:number?,owner:Model?,ballPosition:Vector3?,half:number?)
 	if gameSeconds then self.LastGameSeconds=gameSeconds end
 	if self.Momentum then self.Momentum:Step(self.LastGameSeconds,owner,ballPosition,half)end
@@ -74,13 +74,6 @@ function Service:RecordPositions(models:{Model},dt:number,gameSeconds:number?,ow
 		}
 		if #samples<180 then table.insert(samples,sample)else samples[(math.floor(os.clock()*10)%#samples)+1]=sample end
 	end
-end
-function Service:ConsumeMomentumUpdate(gameSeconds:number?): any?
-	if not self.Momentum then return nil end
-	local count=#(self.Momentum.Samples or{})
-	if count<=0 or count==(self.LastMomentumBroadcastCount or 0)then return nil end
-	self.LastMomentumBroadcastCount=count
-	return self.Momentum:Serialize(gameSeconds or self.LastGameSeconds)
 end
 function Service:Goal(team:string,scorer:any?,ownGoal:boolean?,gameSeconds:number?)
 	self:Add(team,"Goals");local name=typeof(scorer)=="Instance"and scorer:GetAttribute("DisplayName")or scorer or"Unknown";local assist=nil;local pending=self.PendingAssist;if not ownGoal and pending and pending.Scorer==scorer and pending.Team==team and os.clock()-pending.At<=10 then assist=pending.Passer:GetAttribute("DisplayName");self:Event(pending.Passer,"Assist")end;table.insert(self.Goals,{Team=team,Scorer=name,Assist=assist,At=os.clock(),GameSeconds=gameSeconds or self.LastGameSeconds or 0,OwnGoal=ownGoal==true});if typeof(scorer)=="Instance"then self:Event(scorer,ownGoal and"OwnGoal"or"Goal")end;self.PendingAssist=nil

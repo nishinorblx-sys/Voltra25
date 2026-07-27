@@ -15,6 +15,13 @@ local function cleanupPage(page: Instance?)
 	if bindable and bindable:IsA("BindableEvent") then bindable:Fire() end
 end
 
+local DISPLAY_NAMES = {
+	UltimateTeam = "SQUAD",
+	WorldCup = "WORLD CUP",
+	Dynasty = "DYNASTY",
+	Campaign = "ASCENSION",
+}
+
 function NavigationController.new(breadcrumb: TextLabel)
 	local self = setmetatable({}, NavigationController)
 	self.Breadcrumb = breadcrumb
@@ -103,7 +110,8 @@ function NavigationController:Navigate(id: string)
 		end
 	end
 	self.Current = id
-	self.Breadcrumb.Text = "VTR X  /  " .. string.upper(id:gsub("(%l)(%u)", "%1 %2"))
+	local displayName = DISPLAY_NAMES[id] or string.upper(id:gsub("(%l)(%u)", "%1 %2"))
+	self.Breadcrumb.Text = "VTR X  /  " .. displayName
 
 	for itemId, item in self.Items do item:SetActive(itemId == id) end
 	-- A page is never allowed to survive beneath the destination. Outgoing-page

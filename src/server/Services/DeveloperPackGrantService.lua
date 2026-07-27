@@ -39,7 +39,7 @@ local function findPlayer(query: any): Player?
 	return nil
 end
 
-function Service.new(profiles: any, inventory: any, progression: any, publish: (Player, string, any) -> (), notifications: any, fiveVFiveQueue: any?)
+function Service.new(profiles: any, inventory: any, progression: any, publish: (Player, string, any) -> (), notifications: any, fiveVFiveQueue: any?, matchRuntime: any?)
 	return setmetatable({
 		Profiles = profiles,
 		Inventory = inventory,
@@ -47,6 +47,7 @@ function Service.new(profiles: any, inventory: any, progression: any, publish: (
 		Publish = publish,
 		Notifications = notifications,
 		FiveVFiveQueue = fiveVFiveQueue,
+		MatchRuntime = matchRuntime,
 	}, Service)
 end
 
@@ -77,6 +78,12 @@ function Service:Handle(player: Player, action: any, payload: any): (boolean, st
 			self.Notifications:Send(player, "5V5 DEV", message, ok and "Reward" or "Error")
 		end
 		return ok, message, data
+	end
+	if action == "AnalyzePlayLobbyLayout" then
+		if not self.MatchRuntime or not self.MatchRuntime.AnalyzePlayLobbyLayout then
+			return false, "Play layout analyzer unavailable.", nil
+		end
+		return self.MatchRuntime:AnalyzePlayLobbyLayout(payload.Print ~= false)
 	end
 	if action ~= "GrantPack" then
 		return false, "Invalid developer action.", nil

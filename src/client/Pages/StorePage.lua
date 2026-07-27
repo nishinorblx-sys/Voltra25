@@ -2,6 +2,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Theme = require(ReplicatedStorage.VTR.Shared.Theme)
+local Catalog = require(ReplicatedStorage.VTR.Shared.Catalog)
 local Button = require(script.Parent.Parent.Components.Button)
 local PageBase = require(script.Parent.PageBase)
 local StoreData = require(script.Parent.Parent.Services.StoreData)
@@ -22,17 +23,63 @@ local PackColors = {
 	Mythic = Color3.fromHex("7CFF1D"),
 }
 
+local OddsColors = {
+	Common = Color3.fromHex("9FFF00"),
+	Bronze = Color3.fromHex("FF8A18"),
+	Silver = Color3.fromHex("CED5E0"),
+	Gold = Color3.fromHex("FFD84A"),
+	Rare = Color3.fromHex("A043FF"),
+	Elite = Color3.fromHex("73CFFF"),
+	Legendary = Color3.fromHex("FF3FD5"),
+	Icon = Color3.fromHex("FFF1B0"),
+	Mythic = Color3.fromHex("20FF72"),
+}
+
+local OddsOrder = {"Mythic", "Icon", "Legendary", "Elite", "Rare", "Gold", "Silver", "Bronze", "Common"}
+
+local PackImages = {
+	common_pack = "rbxassetid://88541515078602",
+	bronze_pack = "rbxassetid://95199863848754",
+	silver_pack = "rbxassetid://117369854088910",
+	gold_pack = "rbxassetid://76563872695537",
+	rare_pack = "rbxassetid://123833572779913",
+	elite_pack = "rbxassetid://89868641605557",
+	legendary_pack = "rbxassetid://118880577729741",
+	mythic_pack = "rbxassetid://128585969811582",
+	icon_pack = "rbxassetid://106350007803471",
+	totw_pack = "rbxassetid://79767431709979",
+	rising_star_pack = "rbxassetid://112619196185259",
+	hero_pack = "rbxassetid://130458447129744",
+	elite_electrum = "rbxassetid://126420935450850",
+	mythic_storm_pack = "rbxassetid://139748842307385",
+	limited_pack = "rbxassetid://105758570389082",
+	event_pack = "rbxassetid://74401125599429",
+}
+
 local TabIcons = {
-	Packs = "BOX",
-	Boosts = "BOLT",
-	Celebrations = "SUN",
-	Club = "SHD",
-	Coins = "COIN",
+	Packs = "[]",
+	Boosts = "^",
+	Celebrations = "*",
+	Club = "/",
+	Coins = "C",
 	VoltraPoints = "VP",
-	Kits = "KIT",
-	Boots = "BT",
+	Kits = "K",
+	Boots = "B",
 	GoalEffects = "FX",
-	Passes = "PASS",
+	Passes = "P",
+}
+
+local CompactTabLabels = {
+	Packs = "PACKS",
+	Boosts = "BOOSTS",
+	Celebrations = "CELEB",
+	Club = "CLUB",
+	Coins = "COINS",
+	VoltraPoints = "VP",
+	GoalEffects = "GOAL FX",
+	Kits = "KITS",
+	Boots = "BOOTS",
+	Passes = "PASSES",
 }
 
 local StoreTabOrder = {
@@ -89,6 +136,14 @@ local function text(parent: Instance, value: string, position: UDim2, size: UDim
 	label.TextTruncate = Enum.TextTruncate.AtEnd
 	label.Parent = parent
 	return label
+end
+
+local function fitText(label: TextLabel | TextButton, minSize: number, maxSize: number)
+	label.TextScaled = true
+	local constraint = Instance.new("UITextSizeConstraint")
+	constraint.MinTextSize = minSize
+	constraint.MaxTextSize = maxSize
+	constraint.Parent = label
 end
 
 local function panel(parent: Instance, name: string, position: UDim2, size: UDim2, color: Color3?, transparency: number?): Frame
@@ -161,58 +216,49 @@ local function packAccent(cardData: any): Color3
 	return cardData.Accent and C.Electric or C.Silver
 end
 
-local function drawPack(parent: Instance, accent: Color3)
-	local art = Instance.new("Frame")
-	art.Name = "PackArt"
-	art.BackgroundColor3 = Color3.fromHex("050605")
-	art.BackgroundTransparency = 0.04
-	art.BorderSizePixel = 0
-	art.Position = UDim2.fromOffset(28, 46)
-	art.Size = UDim2.new(1, -56, 0, 190)
-	art.Parent = parent
-	corner(art, 8)
-	stroke(art, accent, 0.35, 1)
-	gradient(art, {Color3.fromHex("050605"), accent:Lerp(Color3.new(0, 0, 0), 0.52), Color3.fromHex("050605")}, 18)
+local function tabText(tab: any): string
+	local icon = tostring(TabIcons[tab.Id] or "*")
+	local label = tostring(CompactTabLabels[tab.Id] or tab.Label)
+	return icon == label and label or icon .. "  " .. label
+end
 
-	local glow = Instance.new("Frame")
-	glow.Name = "PackGlow"
-	glow.AnchorPoint = Vector2.new(0.5, 0.5)
-	glow.BackgroundColor3 = accent
-	glow.BackgroundTransparency = 0.78
-	glow.BorderSizePixel = 0
-	glow.Position = UDim2.fromScale(0.5, 0.62)
-	glow.Rotation = -10
-	glow.Size = UDim2.fromScale(1.02, 0.28)
-	glow.Parent = art
+local function formatPercent(value: any): string
+	local number = tonumber(value) or 0
+	if number == 0 then return "0%" end
+	local formatted = number < 0.01 and string.format("%.3f", number)
+		or number < 1 and string.format("%.2f", number)
+		or number % 1 == 0 and string.format("%d", number)
+		or string.format("%.1f", number)
+	formatted = formatted:gsub("0+$", ""):gsub("%.$", "")
+	return formatted .. "%"
+end
 
-	local pack = Instance.new("Frame")
-	pack.Name = "PackShape"
-	pack.AnchorPoint = Vector2.new(0.5, 0.5)
-	pack.BackgroundColor3 = Color3.fromHex("11130F")
-	pack.BorderSizePixel = 0
-	pack.Position = UDim2.fromScale(0.5, 0.54)
-	pack.Rotation = -7
-	pack.Size = UDim2.fromOffset(112, 144)
-	pack.Parent = art
-	corner(pack, 6)
-	stroke(pack, accent, 0.06, 2)
-	gradient(pack, {accent:Lerp(Color3.new(0, 0, 0), 0.76), Color3.fromHex("050505"), accent:Lerp(Color3.new(1, 1, 1), 0.18)}, 70)
+local function packDefinitionFrom(context: any, cardData: any): any?
+	local action = cardData.Action or {}
+	local id = action.ServerId or action.Item or cardData.Id
+	local serverCatalog = context.Data and context.Data.Progression and context.Data.Progression.StoreCatalog
+	local packs = serverCatalog and serverCatalog.Packs or Catalog.Packs
+	return packs and id and packs[id] or nil
+end
 
-	local badge = text(pack, "VTR", UDim2.fromScale(0, 0.36), UDim2.fromScale(1, 0.26), 28, C.Electric, Theme.Fonts.Display)
-	badge.TextXAlignment = Enum.TextXAlignment.Center
+local function packImageFor(cardData: any): string?
+	local action = cardData and cardData.Action or {}
+	local id = tostring(action and (action.ServerId or action.Item) or cardData and cardData.Id or "")
+	return PackImages[id]
+end
 
-	for index = 1, 8 do
-		local shard = Instance.new("Frame")
-		shard.Name = "EnergyShard"
-		shard.AnchorPoint = Vector2.new(0.5, 0.5)
-		shard.BackgroundColor3 = accent
-		shard.BackgroundTransparency = 0.38 + index * 0.04
-		shard.BorderSizePixel = 0
-		shard.Position = UDim2.fromScale(0.16 + (index % 4) * 0.22, 0.12 + math.floor(index / 4) * 0.68)
-		shard.Rotation = -30 + index * 13
-		shard.Size = UDim2.fromOffset(3, 34 + (index % 3) * 12)
-		shard.Parent = art
-	end
+local function drawPack(parent: Instance, accent: Color3, cardData: any)
+	local packImage = Instance.new("ImageLabel")
+	packImage.Name = "PackImage"
+	packImage.AnchorPoint = Vector2.new(0.5, 0.5)
+	packImage.BackgroundTransparency = 1
+	packImage.Image = packImageFor(cardData) or ""
+	packImage.ImageColor3 = C.White
+	packImage.Position = UDim2.new(0.5, 0, 0, 135)
+	packImage.ScaleType = Enum.ScaleType.Fit
+	packImage.Size = UDim2.new(1, -12, 0, 220)
+	packImage.ZIndex = parent.ZIndex + 1
+	packImage.Parent = parent
 end
 
 local function infoCard(parent: Instance, xScale: number, widthScale: number, title: string, body: string, icon: string)
@@ -223,6 +269,51 @@ local function infoCard(parent: Instance, xScale: number, widthScale: number, ti
 	bodyLabel.TextWrapped = true
 	bodyLabel.TextYAlignment = Enum.TextYAlignment.Top
 	return card
+end
+
+local function ratesRow(parent: Instance, y: number, label: string, value: string, color: Color3, note: string?)
+	local labelText = text(parent, label, UDim2.fromOffset(18, y), UDim2.new(0.58, -18, 0, 22), 17, color, Theme.Fonts.Display)
+	fitText(labelText, 10, 17)
+	local valueText = text(parent, value, UDim2.new(0.66, 0, 0, y), UDim2.new(0.3, -18, 0, 22), 17, C.White, Theme.Fonts.Display)
+	valueText.TextXAlignment = Enum.TextXAlignment.Right
+	valueText.TextColor3 = color
+	fitText(valueText, 10, 17)
+	if note and note ~= "" then
+		local noteText = text(parent, note, UDim2.fromOffset(18, y + 18), UDim2.new(0.72, -18, 0, 16), 12, C.Muted, Theme.Fonts.Body)
+		fitText(noteText, 8, 12)
+	end
+end
+
+local function renderDropRates(parent: Instance, cardData: any, definition: any?, onBack: () -> ())
+	local accent = C.Electric
+	local ratesPanel = panel(parent, "DropRatesPanel", UDim2.new(0.5, -175, 0, 18), UDim2.fromOffset(350, 340), Color3.fromHex("070A08"), 0.02)
+	ratesPanel.ClipsDescendants = true
+	stroke(ratesPanel, accent, 0.08, 2)
+	gradient(ratesPanel, {Color3.fromHex("050705"), Color3.fromHex("16260B"), Color3.fromHex("070A08")}, 14)
+	local kicker = text(ratesPanel, "DROP RATES", UDim2.fromOffset(18, 14), UDim2.new(1, -72, 0, 16), 11, accent, Theme.Fonts.Strong)
+	fitText(kicker, 8, 12)
+	local close = Button.new({Text = "X", Variant = "Secondary", Size = UDim2.fromOffset(34, 30), OnActivated = onBack})
+	close.Position = UDim2.new(1, -44, 0, 10)
+	close.Parent = ratesPanel
+	fitText(close, 12, 16)
+	local title = text(ratesPanel, string.upper(tostring(cardData and cardData.Title or definition and definition.Name or "PACK")), UDim2.fromOffset(18, 34), UDim2.new(1, -36, 0, 28), 21, C.White, Theme.Fonts.Display)
+	fitText(title, 13, 21)
+	text(ratesPanel, "RARITY CHANCE", UDim2.fromOffset(18, 70), UDim2.new(1, -36, 0, 18), 13, Color3.fromHex("B9FFC4"), Theme.Fonts.Display)
+
+	local odds = definition and definition.Odds or {}
+	local y = 98
+	local rendered = 0
+	for _, rarity in ipairs(OddsOrder) do
+		local value = odds[rarity]
+		if value ~= nil then
+			ratesRow(ratesPanel, y, rarity, formatPercent(value), OddsColors[rarity] or C.White)
+			y += 26
+			rendered += 1
+		end
+	end
+	if rendered == 0 then
+		ratesRow(ratesPanel, y, "Pack odds", "Pending", C.White, "odds data was not provided for this item")
+	end
 end
 
 function Page.new(context: any): Frame
@@ -239,6 +330,9 @@ function Page.new(context: any): Frame
 	local activeTab = findTab(spec, state.SelectedTab or "Packs") or findTab(spec, "Packs") or tabs[1]
 	local tabButtons: {[string]: TextButton} = {}
 	local body: Frame? = nil
+	local selectedRatesPack: any? = nil
+	local selectedRatesDefinition: any? = nil
+	local function render() end
 
 	local hero = panel(scroll, "StoreHero", UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 222), Color3.fromHex("050704"), 0.02)
 	hero.ClipsDescendants = true
@@ -297,10 +391,14 @@ function Page.new(context: any): Frame
 	text(balances, "C  " .. formatNumber(currency.Coins), UDim2.fromOffset(24, 0), UDim2.fromOffset(160, 46), 13, C.White, Theme.Fonts.Strong)
 	text(balances, "VP  " .. formatNumber(currency.VoltraPoints), UDim2.fromOffset(196, 0), UDim2.fromOffset(160, 46), 13, C.White, Theme.Fonts.Strong)
 	text(balances, "B  " .. formatNumber(currency.Bolts), UDim2.fromOffset(368, 0), UDim2.fromOffset(160, 46), 13, C.White, Theme.Fonts.Strong)
-	local drop = Button.new({Text = "% DROP RATES", Variant = "Secondary", Size = UDim2.fromOffset(138, 34), OnActivated = function()
-		context.Flow:ComingSoon("DROP RATES", "Pack odds and rarity tables are shown on each pack preview.")
+	local drop = Button.new({Text = "% RATES", Variant = "Secondary", Size = UDim2.fromOffset(104, 34), OnActivated = function()
+		local packsTab = findTab(spec, "Packs")
+		local firstPack = packsTab and packsTab.Cards and packsTab.Cards[1]
+		selectedRatesPack = firstPack
+		selectedRatesDefinition = firstPack and packDefinitionFrom(context, firstPack) or nil
+		render()
 	end})
-	drop.Position = UDim2.new(1, -154, 0, 6)
+	drop.Position = UDim2.new(1, -120, 0, 6)
 	drop.Parent = balances
 
 	local function setActiveButton(id: string)
@@ -309,24 +407,25 @@ function Page.new(context: any): Frame
 		end
 	end
 
-	local function render() end
-
 	local function setTab(id: string)
 		local nextTab = findTab(spec, id)
 		if not nextTab then return end
 		activeTab = nextTab
+		selectedRatesPack = nil
+		selectedRatesDefinition = nil
 		state.SelectedTab = id
 		context.StateService:SetTab(spec.Id, id)
 		render()
 	end
 
 	for index, tab in ipairs(tabs) do
-		local button = Button.new({Text = (TabIcons[tab.Id] or "*") .. "  " .. tab.Label, Variant = tab.Id == activeTab.Id and "Primary" or "Secondary", Size = UDim2.fromOffset(tab.Id == "VoltraPoints" and 188 or 152, 64), OnActivated = function()
+		local button = Button.new({Text = tabText(tab), Variant = tab.Id == activeTab.Id and "Primary" or "Secondary", Size = UDim2.fromOffset(tab.Id == "VoltraPoints" and 110 or 104, 64), OnActivated = function()
 			if activeTab.Id == tab.Id then return end
 			context.Flow:ModeTransition(tab.Label, function()
 				setTab(tab.Id)
 			end, true)
 		end})
+		fitText(button, 8, 12)
 		button.LayoutOrder = index
 		button.Parent = tabScroller
 		tabButtons[tab.Id] = button
@@ -343,24 +442,36 @@ function Page.new(context: any): Frame
 		body.Parent = scroll
 
 		local cards = activeTab.Cards or {}
+		local isPackTab = activeTab.Id == "Packs"
+		if selectedRatesPack then
+			renderDropRates(body, selectedRatesPack, selectedRatesDefinition, function()
+				selectedRatesPack = nil
+				selectedRatesDefinition = nil
+				render()
+			end)
+			return
+		end
+
 		local grid = Instance.new("ScrollingFrame")
 		grid.Name = "ProductGrid"
 		grid.BackgroundTransparency = 1
 		grid.BorderSizePixel = 0
-		grid.Size = UDim2.new(1, 0, 0, activeTab.Id == "Packs" and 350 or 250)
-		grid.AutomaticCanvasSize = Enum.AutomaticSize.X
-		grid.CanvasSize = UDim2.new()
+		grid.Size = UDim2.new(1, 0, 0, isPackTab and 372 or 250)
+		grid.Active = true
+		grid.ScrollingEnabled = true
+		grid.AutomaticCanvasSize = Enum.AutomaticSize.None
+		grid.CanvasSize = UDim2.fromOffset(math.max(0, (#cards * (isPackTab and 218 or 268)) + 16), 0)
 		grid.ScrollingDirection = Enum.ScrollingDirection.X
 		grid.ScrollBarImageColor3 = C.Electric
 		grid.ScrollBarImageTransparency = 0.18
-		grid.ScrollBarThickness = 4
+		grid.ScrollBarThickness = isPackTab and 7 or 5
 		grid.Parent = body
 		local layout = Instance.new("UIGridLayout")
 		layout.SortOrder = Enum.SortOrder.LayoutOrder
-		layout.CellPadding = UDim2.fromOffset(16, 16)
+		layout.CellPadding = UDim2.fromOffset(isPackTab and 12 or 16, 16)
 		layout.FillDirection = Enum.FillDirection.Horizontal
 		layout.FillDirectionMaxCells = math.max(1, #cards)
-		layout.CellSize = activeTab.Id == "Packs" and UDim2.fromOffset(198, 320) or UDim2.fromOffset(252, 218)
+		layout.CellSize = isPackTab and UDim2.fromOffset(206, 342) or UDim2.fromOffset(252, 218)
 		layout.Parent = grid
 
 		if #cards == 0 then
@@ -370,15 +481,26 @@ function Page.new(context: any): Frame
 		end
 
 		for index, cardData in ipairs(cards) do
-			local accent = activeTab.Id == "Packs" and packAccent(cardData) or (cardData.Accent and C.Electric or C.Silver)
+			local accent = isPackTab and packAccent(cardData) or (cardData.Accent and C.Electric or C.Silver)
 			local card = panel(grid, tostring(cardData.Id or cardData.Title), UDim2.new(), UDim2.new(1, 0, 1, 0), Color3.fromHex("090B08"), 0.04)
 			card.LayoutOrder = index
-			stroke(card, accent, activeTab.Id == "Packs" and 0.18 or 0.42, activeTab.Id == "Packs" and 1.5 or 1)
-			if activeTab.Id == "Packs" then
-				text(card, "●  " .. string.upper((cardData.Title or "PACK"):gsub(" PACK", "")), UDim2.fromOffset(16, 12), UDim2.new(1, -32, 0, 20), 11, accent, Theme.Fonts.Strong)
-				drawPack(card, accent)
-				text(card, string.upper(cardData.Title), UDim2.fromOffset(18, 242), UDim2.new(1, -36, 0, 26), 17, C.White, Theme.Fonts.Display)
-				text(card, tostring(cardData.Subtitle), UDim2.fromOffset(18, 270), UDim2.new(1, -36, 0, 18), 11, C.Silver, Theme.Fonts.Strong)
+			stroke(card, accent, isPackTab and 0.18 or 0.42, isPackTab and 1.5 or 1)
+			if isPackTab then
+				local rarity = text(card, ".  " .. string.upper((cardData.Title or "PACK"):gsub(" PACK", "")), UDim2.fromOffset(16, 12), UDim2.new(1, -96, 0, 20), 11, accent, Theme.Fonts.Strong)
+				fitText(rarity, 7, 11)
+				local ratesButton = Button.new({Text = "% RATES", Variant = "Secondary", Size = UDim2.fromOffset(70, 24), OnActivated = function()
+					selectedRatesPack = cardData
+					selectedRatesDefinition = packDefinitionFrom(context, cardData)
+					render()
+				end})
+				ratesButton.Position = UDim2.new(1, -84, 0, 10)
+				ratesButton.Parent = card
+				fitText(ratesButton, 7, 10)
+				drawPack(card, accent, cardData)
+				local title = text(card, string.upper(cardData.Title), UDim2.fromOffset(18, 244), UDim2.new(1, -36, 0, 26), 17, C.White, Theme.Fonts.Display)
+				fitText(title, 10, 17)
+				local subtitle = text(card, tostring(cardData.Subtitle), UDim2.fromOffset(18, 272), UDim2.new(1, -36, 0, 18), 11, C.Silver, Theme.Fonts.Strong)
+				fitText(subtitle, 7, 11)
 			else
 				local iconText = text(card, TabIcons[activeTab.Id] or "V", UDim2.fromOffset(18, 18), UDim2.fromOffset(56, 56), 22, accent, Theme.Fonts.Display)
 				iconText.TextXAlignment = Enum.TextXAlignment.Center
@@ -399,7 +521,7 @@ function Page.new(context: any): Frame
 			if action.Operation == "Select" and (state.Selections[action.Key] == action.Item or state.Equipped[action.Key] == action.Item) then
 				action.Label = "EQUIPPED"
 			end
-			local price = activeTab.Id == "Packs" and tostring(cardData.Meta or action.Label or "BUY") or tostring(action.Label or "VIEW")
+			local price = isPackTab and tostring(cardData.Meta or action.Label or "BUY") or tostring(action.Label or "VIEW")
 			local actionButton = Button.new({Text = price, Variant = "Primary", Size = UDim2.new(1, -36, 0, 44), OnActivated = function()
 				context.Flow:Handle(cardData, action, function()
 					local persisted = context.Persist(spec.Id, action, state)
@@ -412,13 +534,14 @@ function Page.new(context: any): Frame
 				end, render, setTab)
 			end})
 			actionButton.Position = UDim2.new(0, 18, 1, -58)
+			fitText(actionButton, 9, 15)
 			actionButton.Parent = card
 		end
 
 		local info = Instance.new("Frame")
 		info.Name = "StoreInfoRail"
 		info.BackgroundTransparency = 1
-		info.Position = UDim2.fromOffset(0, activeTab.Id == "Packs" and 374 or 256)
+		info.Position = UDim2.fromOffset(0, isPackTab and 396 or 256)
 		info.Size = UDim2.new(1, 0, 0, 110)
 		info.Parent = body
 		infoCard(info, 0, 0.25, "SMART ODDS", "Higher rarity packs have better odds for top players.", "^")

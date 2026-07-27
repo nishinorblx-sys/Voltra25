@@ -725,13 +725,13 @@ function Service:_beginAIGoalkeeperDistribution(keeper: Model, side: string?, du
 	if teamSide ~= "Home" and teamSide ~= "Away" then return end
 	local now = os.clock()
 	local window = duration or AI_KEEPER_DISTRIBUTION_WINDOW
-	if self.AI and self.AI.BeginGoalkeeperDistribution then
+	if self.PlayMode~=true and self.AI and self.AI.BeginGoalkeeperDistribution then
 		self.AI:BeginGoalkeeperDistribution(keeper, teamSide, window)
 	end
 	local autoPassDelay = keeper:GetAttribute("VTRFiveVFiveAIKeeper") == true and 0 or AI_KEEPER_DISTRIBUTION_DELAY
 	keeper:SetAttribute("VTRNoAutoPassUntil", now + autoPassDelay)
 	keeper:SetAttribute("VTRKeeperMustDistributeUntil", now + window)
-	keeper:SetAttribute("AIAssignment", "GoalkeeperDistribution")
+	keeper:SetAttribute("AIAssignment", self.PlayMode==true and "GoalkeeperPosition" or "GoalkeeperDistribution")
 end
 
 function Service:_keeperSafety(defendingSide: string)
@@ -745,8 +745,7 @@ function Service:_keeperSafety(defendingSide: string)
 		keeperRoot.AssemblyLinearVelocity = Vector3.zero
 		keeperRoot.AssemblyAngularVelocity = Vector3.zero
 	end
-	local attackingSide = self:_scoringSideForDefendedGoal(defendingSide)
-	local rectangle = GoalModelResolver.ResolveSide(attackingSide, self.PitchCFrame, self.Width, self.Length)
+	local rectangle = self:_rectangleForKeeper(defendingSide, keeper)
 	local localRoot = self.PitchCFrame:PointToObjectSpace(keeperRoot.Position)
 	local userControlled = userControlledKeeper(keeper)
 	if keeper:GetAttribute("VTRGoalkeeperHolding") == true and userControlled then
@@ -1013,6 +1012,23 @@ function Service.new(ball: BasePart, teams: any, pitchCFrame: CFrame, width: num
 	return self
 end
 
+function Service:SetPlayMode(active:boolean)
+	self.PlayMode=active==true
+	if self.PlayMode then
+		for _,side in{"Home","Away"}do
+			local keeper=goalkeeper(self.Teams[side])
+			local keeperRoot=keeper and root(keeper)
+			if keeper and keeperRoot and keeper:GetAttribute("VTRFiveVFiveAIKeeper")==true then
+				keeper:SetAttribute("AIAssignment","GoalkeeperPosition")
+				keeper:SetAttribute("AIGoalkeeperLooseClaim",false)
+				keeper:SetAttribute("VTRGoalkeeperLooseBallTarget",nil)
+				keeper:SetAttribute("VTRKeeperMustDistributeUntil",nil)
+				keeper:SetAttribute("VTRPlayKeeperHomePosition",keeperRoot.Position)
+			end
+		end
+	end
+end
+
 
 
 function Service:_vtrFallingShotPointAtKeeper(keeperRoot: BasePart): Vector3?
@@ -1155,8 +1171,22 @@ function Service:_physicalScoringSide(attackingSide:string):string
 	return attackingSide
 end
 
-function Service:_prediction(attackingSide: string,gravityOverride:number?): (any?, Vector3?, number?)
-	local rectangle = GoalModelResolver.ResolveSide(self:_physicalScoringSide(attackingSide), self.PitchCFrame, self.Width, self.Length)
+function Service:_rectangleForKeeper(defendingSide:string,keeper:Model?):any
+	if self.PlayMode==true and keeper then
+		local keeperRoot=root(keeper)
+		local homePosition=keeper:GetAttribute("VTRPlayKeeperHomePosition")
+		local reference=typeof(homePosition)=="Vector3"and homePosition or(keeperRoot and keeperRoot.Position)
+		if reference then
+			local localReference=self.PitchCFrame:PointToObjectSpace(reference)
+			return GoalModelResolver.ResolveByAttackSign(localReference.Z>=0 and 1 or-1,self.PitchCFrame,self.Width,self.Length)
+		end
+	end
+	local attackingSide=self:_scoringSideForDefendedGoal(defendingSide)
+	return GoalModelResolver.ResolveSide(attackingSide,self.PitchCFrame,self.Width,self.Length)
+end
+
+function Service:_prediction(attackingSide: string,gravityOverride:number?,rectangleOverride:any?): (any?, Vector3?, number?)
+	local rectangle = rectangleOverride or GoalModelResolver.ResolveSide(self:_physicalScoringSide(attackingSide), self.PitchCFrame, self.Width, self.Length)
 	local position = self.Ball.Position
 	local velocity = self.Ball.AssemblyLinearVelocity
 	local forward=fieldDirection(rectangle,self.PitchCFrame)
@@ -1190,7 +1220,8 @@ end
 function Service:_begin(attackingSide: string, shotId: number)
 	local defendingSide = attackingSide == "Home" and "Away" or "Home"
 	local keeper = goalkeeper(self.Teams[defendingSide])
-	local rectangle, target, time = self:_prediction(attackingSide)
+	local playRectangle=self.PlayMode==true and self:_rectangleForKeeper(defendingSide,keeper)or nil
+	local rectangle, target, time = self:_prediction(attackingSide,nil,playRectangle)
 	if not keeper or not rectangle or not target or not time then return end
 	local frameStatus = goalFrameStatus(rectangle, target - fieldDirection(rectangle, self.PitchCFrame) * saveLineOffset(rectangle, self.Ball.Size.X * .5), self.Ball.Size.X * .5)
 	local shotPlan=self.BallService and self.BallService.ShotPlan
@@ -1244,6 +1275,7 @@ function Service:_begin(attackingSide: string, shotId: number)
 		DefendingSide = defendingSide,
 		Keeper = keeper,
 		Rectangle = rectangle,
+		PlayRectangle = playRectangle,
 		Target = target,
 		LockedTarget = target,
 		PlannedRootTarget = evaluation.RootTarget,
@@ -1365,7 +1397,7 @@ function Service:_finish(save: any)
 	self.BallService:GoalkeeperSave(keeper, save.ContactPoint or self.Ball.Position, true)
 	local parriedSave = self.Ball:GetAttribute("VTRGoalkeeperHeld") ~= true
 	self.Ball:SetAttribute("VTRPenaltyShotActive",nil)
-	self.BallService.Stats:RecordSave(keeper,self.BallService.LastShotXG)
+	self.BallService.Stats:RecordSave(keeper,self.BallService.LastShotXG,self.BallService.LastShotDistance)
 	if self.BallService.LastShooter and(self.BallService.LastShotXG or 0)>=.3 then self.BallService.Stats:Event(self.BallService.LastShooter,"BigChanceMissed")end
 	keeper:SetAttribute("VTRSaveTarget", nil)
 	keeper:SetAttribute("VTRGoalkeeperState", "Saved")
@@ -1430,7 +1462,9 @@ function Service:_faceBall(keeper:Model,rectangle:any)
 		local align=Instance.new("AlignOrientation");align.Name="VTRKeeperFacing";align.Mode=Enum.OrientationAlignmentMode.OneAttachment;align.Attachment0=attachment;align.MaxTorque=350000;align.MaxAngularVelocity=12;align.Responsiveness=14;align.RigidityEnabled=false;align.Parent=keeperRoot
 		state={Attachment=attachment,Align=align};self.LineFacing[keeper]=state
 	end
-	local baseForward=fieldDirection(rectangle,self.PitchCFrame)
+	local toBall=self.Ball.Position-keeperRoot.Position
+	toBall-=rectangle.Up*toBall:Dot(rectangle.Up)
+	local baseForward=toBall.Magnitude>.1 and toBall.Unit or fieldDirection(rectangle,self.PitchCFrame)
 	state.Align.CFrame=CFrame.lookAt(Vector3.zero,baseForward,rectangle.Up).Rotation
 	state.Align.Enabled=true
 end
@@ -1438,12 +1472,22 @@ end
 function Service:_positionOnLine(defendingSide:string)
 	local keeper=goalkeeper(self.Teams[defendingSide]);if not keeper or keeper:GetAttribute("VTRGoalkeeperSaving")==true or keeper:GetAttribute("controlledByUser")==true or self.BallService.Possession:GetOwner()==keeper then return end
 	local assignment = tostring(keeper:GetAttribute("AIAssignment")or"")
+	if self.PlayMode==true and keeper:GetAttribute("VTRFiveVFiveAIKeeper")==true then
+		if assignment=="ShotGoalkeeperClaim" or assignment=="ChaseLooseBall" or assignment=="AttackLooseBall" then
+			assignment="GoalkeeperPosition"
+			keeper:SetAttribute("AIAssignment", assignment)
+		end
+		keeper:SetAttribute("AIGoalkeeperLooseClaim", false)
+		keeper:SetAttribute("VTRGoalkeeperLooseBallTarget", nil)
+		keeper:SetAttribute("VTRAISprintRequested", false)
+		keeper:SetAttribute("AIShotEmergencyDefense", false)
+		keeper:SetAttribute("AIShotEmergencyTarget", nil)
+	end
 	if keeper:GetAttribute("AIGoalkeeperLooseClaim")==true or assignment=="ShotGoalkeeperClaim" or assignment=="ChaseLooseBall" or assignment=="AttackLooseBall" then return end
 	local keeperRoot=root(keeper)
 	if not keeperRoot then return end
 
-	local attackingSide=self:_scoringSideForDefendedGoal(defendingSide)
-	local rectangle=GoalModelResolver.ResolveSide(attackingSide,self.PitchCFrame,self.Width,self.Length)
+	local rectangle=self:_rectangleForKeeper(defendingSide,keeper)
 	local width=rectangle.RightBound-rectangle.Left
 	local center=(rectangle.Left+rectangle.RightBound)*.5
 	local owner=self.BallService.Possession:GetOwner()
@@ -1475,8 +1519,20 @@ function Service:_positionOnLine(defendingSide:string)
 	local maxDepth=lineDepth+8
 	targetDepth=math.clamp(targetDepth,minDepth,maxDepth)
 	local target=GoalModelResolver.Point(rectangle,targetHorizontal,height)+forward*targetDepth
-	target=vtrKeeperGoalLineSidewaysTarget(rectangle,keeperRoot,forward,target)
-	target=vtrKeeperSidewaysOnlyTarget(keeperRoot,rectangle,forward,target)
+	if self.PlayMode==true and keeper:GetAttribute("VTRFiveVFiveAIKeeper")==true then
+		local homePosition=keeper:GetAttribute("VTRPlayKeeperHomePosition")
+		if typeof(homePosition)=="Vector3"then
+			local homeLocal=self.PitchCFrame:PointToObjectSpace(homePosition)
+			local ballLocal=self.PitchCFrame:PointToObjectSpace(self.Ball.Position)
+			local follow=opposingCarrier and(.32+.42*pressureAlpha)or .34
+			local lateralLimit=math.max(2.5,width*.3)
+			local localX=homeLocal.X+math.clamp((ballLocal.X-homeLocal.X)*follow,-lateralLimit,lateralLimit)
+			target=self.PitchCFrame:PointToWorldSpace(Vector3.new(localX,homeLocal.Y,homeLocal.Z))
+		end
+	else
+		target=vtrKeeperGoalLineSidewaysTarget(rectangle,keeperRoot,forward,target)
+		target=vtrKeeperSidewaysOnlyTarget(keeperRoot,rectangle,forward,target)
+	end
 	local humanoid=keeper:FindFirstChildOfClass("Humanoid")
 	if humanoid then
 		self:_faceBall(keeper,rectangle)
@@ -1485,6 +1541,9 @@ function Service:_positionOnLine(defendingSide:string)
 		local distanceToMove=(Vector3.new(flatTarget.X,0,flatTarget.Z)-Vector3.new(keeperRoot.Position.X,0,keeperRoot.Position.Z)).Magnitude
 
 		local maxSpeed=opposingCarrier and (7+pressureAlpha*8) or 11
+		if self.PlayMode==true and keeper:GetAttribute("VTRFiveVFiveAIKeeper")==true then
+			maxSpeed=8
+		end
 		if distanceToMove < .75 then
 			humanoid:Move(Vector3.zero,false)
 		else
@@ -1554,8 +1613,27 @@ function Service:_rushLooseBall(defendingSide: string): boolean
 		keeper:SetAttribute("VTRGoalkeeperLooseBallTarget", nil)
 		return false
 	end
-	local attackingSide = self:_scoringSideForDefendedGoal(defendingSide)
-	local rectangle = GoalModelResolver.ResolveSide(attackingSide, self.PitchCFrame, self.Width, self.Length)
+	if self.PlayMode==true and keeper:GetAttribute("VTRFiveVFiveAIKeeper")==true then
+		keeper:SetAttribute("AIGoalkeeperLooseClaim",false)
+		keeper:SetAttribute("VTRGoalkeeperLooseBallTarget",nil)
+		keeper:SetAttribute("VTRAISprintRequested",false)
+		local assignment=tostring(keeper:GetAttribute("AIAssignment")or"")
+		if assignment=="ShotGoalkeeperClaim"or assignment=="ChaseLooseBall"or assignment=="AttackLooseBall"then
+			keeper:SetAttribute("AIAssignment","GoalkeeperPosition")
+		end
+		local home=keeper:GetAttribute("VTRPlayKeeperHomePosition")
+		if typeof(home)=="Vector3"then
+			local flatHome=Vector3.new(home.X,0,home.Z)
+			local flatRoot=Vector3.new(keeperRoot.Position.X,0,keeperRoot.Position.Z)
+			if (flatRoot-flatHome).Magnitude>18 then
+				local lookAt=Vector3.new(self.Ball.Position.X,home.Y,self.Ball.Position.Z)
+				keeper:PivotTo(CFrame.lookAt(home,lookAt))
+				keeperRoot.AssemblyLinearVelocity=Vector3.zero
+				keeperRoot.AssemblyAngularVelocity=Vector3.zero
+			end
+		end
+	end
+	local rectangle = self:_rectangleForKeeper(defendingSide, keeper)
 	local humanoid = keeper:FindFirstChildOfClass("Humanoid")
 	if not humanoid then return false end
 	self:_faceBall(keeper, rectangle)
@@ -1912,10 +1990,15 @@ function Service:_continueDiveAftermath(save:any,outcome:string,parriedSave:bool
 		posePlan.WorldTilted=true
 		save.DivePosePlan=posePlan
 		local startedAt=tonumber(save.DiveStartedAt)or os.clock()
+		local playRecoveryDeadline=self.PlayMode==true and outcome=="Held"and((tonumber(save.FinishTime)or os.clock())+1)or nil
 		local interceptTime=math.max(.1,tonumber(save.DiveDuration)or .35)
 		local totalFlight=interceptTime+DIVE_FALL_THROUGH
+		if playRecoveryDeadline then
+			totalFlight=math.min(totalFlight,math.max(.1,playRecoveryDeadline-os.clock()))
+		end
 		while keeper.Parent do
 			if save.LandedAt then break end
+			if playRecoveryDeadline and os.clock()>=playRecoveryDeadline then break end
 			local elapsed=os.clock()-startedAt
 			if elapsed>=totalFlight then break end
 			save.DiveState="Falling"
@@ -1948,6 +2031,7 @@ function Service:_continueDiveAftermath(save:any,outcome:string,parriedSave:bool
 		keeper:SetAttribute("VTRGoalkeeperState",outcome=="Miss"and"Beaten"or"Landing")
 		liftKeeperAboveFloor(keeper,upAxis,self.PitchCFrame.Position:Dot(upAxis)+.58,.08)
 		local holdUntil=os.clock()+DIVE_LAND_HOLD
+		if playRecoveryDeadline then holdUntil=math.min(holdUntil,playRecoveryDeadline)end
 		while keeper.Parent and os.clock()<holdUntil do
 			keeper:PivotTo(keeperDiveRootFrame(save.LandedPosition or finalPosition,forward,upAxis,lateralAxis,0))
 			if outcome=="Held" then secureHeldBall(self.Ball,keeper)end
@@ -1960,13 +2044,14 @@ function Service:_continueDiveAftermath(save:any,outcome:string,parriedSave:bool
 		keeper:SetAttribute("VTRGoalkeeperState","Recovering")
 		local recoverStarted=os.clock()
 		while keeper.Parent do
-			local alpha=math.clamp((os.clock()-recoverStarted)/DIVE_RECOVER,0,1)
+			local recoverDuration=playRecoveryDeadline and math.max(.01,playRecoveryDeadline-recoverStarted)or DIVE_RECOVER
+			local alpha=math.clamp((os.clock()-recoverStarted)/recoverDuration,0,1)
 			if outcome=="Held" then secureHeldBall(self.Ball,keeper)end
 			if alpha>=1 then break end
 			task.wait()
 		end
 		save.DiveState="ReturnHome"
-		task.wait(DIVE_RETURN_HOME)
+		if not playRecoveryDeadline then task.wait(DIVE_RETURN_HOME)end
 		clearKeeperDivePose(keeper)
 		keeperRoot=root(keeper)
 		if keeperRoot then
@@ -1989,6 +2074,8 @@ function Service:_continueDiveAftermath(save:any,outcome:string,parriedSave:bool
 				keeper:SetAttribute("AIAssignment","GoalkeeperPosition")
 				self:_monitorControlledHold(keeper,rectangle,save.DefendingSide)
 			else
+				keeper:SetAttribute("VTRKeeperDiveAnimationLocked",nil)
+				if self.Animations then self.Animations:StopAction(keeper,.05)end
 				self:_beginAIGoalkeeperDistribution(keeper,save.DefendingSide,AI_KEEPER_DISTRIBUTION_WINDOW)
 			end
 			keeper:SetAttribute("VTRGoalkeeperState","Held")
@@ -2166,8 +2253,10 @@ function Service:Step(dt:number?)
 		if not(awayKeeper and awayKeeper:GetAttribute("VTRTutorialFrozen")==true)then self:_keeperSafety("Away")end
 		local homeRushing = false
 		local awayRushing = false
-		if not(homeKeeper and homeKeeper:GetAttribute("VTRTutorialFrozen")==true)then homeRushing = self:_rushLooseBall("Home") end
-		if not(awayKeeper and awayKeeper:GetAttribute("VTRTutorialFrozen")==true)then awayRushing = self:_rushLooseBall("Away") end
+		if self.PlayMode~=true then
+			if not(homeKeeper and homeKeeper:GetAttribute("VTRTutorialFrozen")==true)then homeRushing = self:_rushLooseBall("Home") end
+			if not(awayKeeper and awayKeeper:GetAttribute("VTRTutorialFrozen")==true)then awayRushing = self:_rushLooseBall("Away") end
+		end
 		if not homeRushing and not(homeKeeper and homeKeeper:GetAttribute("VTRTutorialFrozen")==true)then self:_positionOnLine("Home")end
 		if not awayRushing and not(awayKeeper and awayKeeper:GetAttribute("VTRTutorialFrozen")==true)then self:_positionOnLine("Away")end
 		return
@@ -2196,7 +2285,7 @@ function Service:Step(dt:number?)
 		return
 		end
 	end
-	local rectangle, target, time = self:_prediction(save.AttackingSide,save.EffectiveGravity)
+	local rectangle, target, time = self:_prediction(save.AttackingSide,save.EffectiveGravity,save.PlayRectangle)
 	if not rectangle or not target or not time then
 		if save.WillSave==false and not save.Launched and save.Rectangle and save.Target then
 			rectangle=save.Rectangle

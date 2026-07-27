@@ -4,6 +4,7 @@ local PackRouletteAlignmentService = require(script.Parent.Parent.Services:WaitF
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Theme = require(ReplicatedStorage.VTR.Shared.Theme)
@@ -11,7 +12,6 @@ local BadgePreview = require(script.Parent.Parent.Components.BadgePreview)
 local AvatarPortraitGenerator = require(script.Parent.Parent.Services.PlayerPortraitService)
 local SettingsRuntimeService = require(script.Parent.Parent.Services.SettingsRuntimeService)
 local ControlGlyphService = require(script.Parent.Parent.Services.ControlGlyphService)
-local MatchMomentumGraph = require(script.Parent.Parent.Components.MatchMomentumGraph)
 
 local matchSetupService = nil
 local uiStateService = nil
@@ -93,6 +93,78 @@ local function badgeColor(value: any, fallback: Color3): Color3
 		if ok then return result end
 	end
 	return fallback
+end
+
+local function playerEntries(lineup: any): {any}
+	local entries = {}
+	for _, card in ipairs(lineup or {}) do
+		local userId = tonumber(card.UserId or card.userId or card.PlayerUserId or 0) or 0
+		if userId > 0 then
+			table.insert(entries, card)
+		end
+	end
+	return entries
+end
+
+local function playSideName(lineup: any, fallback: string): string
+	local entries = playerEntries(lineup)
+	if #entries == 1 then
+		local card = entries[1]
+		return string.upper(tostring(card.DisplayName or card.displayName or card.Name or card.name or fallback))
+	end
+	return string.upper(fallback)
+end
+
+local function playSideMode(homeLineup: any, awayLineup: any): string
+	local homeCount = math.max(1, #playerEntries(homeLineup))
+	local awayCount = math.max(1, #playerEntries(awayLineup))
+	local size = math.max(homeCount, awayCount)
+	return tostring(size) .. "V" .. tostring(size)
+end
+
+local function avatarThumbnail(userId: number): string
+	local ok, image = pcall(function()
+		return Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+	end)
+	if ok and type(image) == "string" then
+		return image
+	end
+	return ""
+end
+
+local function createAvatarStack(parent: Instance, lineup: any, position: UDim2, alignRight: boolean, tint: Color3): Frame
+	local entries = playerEntries(lineup)
+	local count = math.max(1, math.min(#entries, 5))
+	local frame = Instance.new("Frame")
+	frame.Name = alignRight and "AwayAvatarStack" or "HomeAvatarStack"
+	frame.BackgroundTransparency = 1
+	frame.Position = position
+	frame.Size = count == 1 and UDim2.fromOffset(72, 72) or UDim2.fromOffset(34 + (count - 1) * 24, 46)
+	frame.ZIndex = parent:IsA("GuiObject") and parent.ZIndex + 4 or 4
+	frame.Parent = parent
+	for index = 1, count do
+		local card = entries[index]
+		local userId = tonumber(card and (card.UserId or card.userId) or 0) or 0
+		local image = Instance.new("ImageLabel")
+		image.Name = "Avatar" .. tostring(index)
+		image.BackgroundColor3 = Color3.fromHex("050706")
+		image.BorderSizePixel = 0
+		image.Size = count == 1 and UDim2.fromOffset(72, 72) or UDim2.fromOffset(42, 42)
+		local offset = (index - 1) * 24
+		if alignRight then
+			image.Position = UDim2.new(1, -image.Size.X.Offset - offset, 0, count == 1 and 0 or 2)
+		else
+			image.Position = UDim2.fromOffset(offset, count == 1 and 0 or 2)
+		end
+		image.Image = userId > 0 and avatarThumbnail(userId) or ""
+		image.ScaleType = Enum.ScaleType.Crop
+		image.ZIndex = frame.ZIndex + index
+		image.Parent = frame
+		corner(image, 999)
+		local outline = stroke(image, tint, .08)
+		outline.Thickness = count == 1 and 3 or 2
+	end
+	return frame
 end
 
 local function teamBadgeIdentity(data: any, side: string): any
@@ -312,6 +384,7 @@ function Controller.new(data: any)
 
 	local topInset = GuiService:GetGuiInset()
 	local touchDevice=UserInputService.TouchEnabled
+	local playMode = data.FiveVFive == true or (data.Setup and data.Setup.FiveVFive == true)
 	local completedMatches=math.max(0,math.floor(tonumber(data.Setup and data.Setup.PlayabilityCompletedMatches)or 0))
 	local firstSession=data.WatchMode~=true and data.Setup and data.Setup.PlayabilityLegacyAccess~=true and(data.PresentationProfile=="Acquisition"or completedMatches<3)
 	local touchFirstSession=touchDevice and firstSession
@@ -365,6 +438,68 @@ function Controller.new(data: any)
 	local possession = label(board, "", UDim2.fromOffset(84, 78), UDim2.new(1, -96, 0, 20), 12)
 	possession.TextColor3 = Theme.Colors.Silver
 	possession.Visible = false
+	local playTitle: TextLabel? = nil
+	local playModeLabel: TextLabel? = nil
+	local homeAvatarStack: Frame? = nil
+	local awayAvatarStack: Frame? = nil
+	if playMode then
+		main.Position = UDim2.fromOffset(10, 18)
+		clockPanel.Position = UDim2.fromOffset(10, 54)
+		playTitle = label(board, "SHOWDOWN", UDim2.fromOffset(0, 4), UDim2.new(1, 0, 0, 13), 8)
+		playTitle.TextXAlignment = Enum.TextXAlignment.Center
+		playTitle.TextColor3 = Theme.Colors.Electric
+		playTitle.ZIndex = board.ZIndex + 5
+		playModeLabel = label(board, playSideMode(data.HomeLineup, data.AwayLineup), UDim2.new(.5, -28, 0, 70), UDim2.fromOffset(56, 11), 7)
+		playModeLabel.TextXAlignment = Enum.TextXAlignment.Center
+		playModeLabel.TextColor3 = Theme.Colors.Silver
+		playModeLabel.ZIndex = board.ZIndex + 5
+
+		homeCode.Text = playSideName(data.HomeLineup, "HOME")
+		homeCode.Position = UDim2.fromOffset(0, 5)
+		homeCode.Size = UDim2.fromOffset(60, 28)
+		homeCode.TextSize = touchDevice and 11 or 12
+		homeCode.TextScaled = true
+		homeCode.ZIndex = board.ZIndex + 6
+		local homeConstraint = Instance.new("UITextSizeConstraint")
+		homeConstraint.MaxTextSize = touchDevice and 11 or 12
+		homeConstraint.MinTextSize = 8
+		homeConstraint.Parent = homeCode
+		awayCode.Text = playSideName(data.AwayLineup, "AWAY")
+		awayCode.Position = UDim2.new(1, -60, 0, 5)
+		awayCode.Size = UDim2.fromOffset(60, 28)
+		awayCode.TextSize = touchDevice and 11 or 12
+		awayCode.TextScaled = true
+		awayCode.ZIndex = board.ZIndex + 6
+		local awayConstraint = Instance.new("UITextSizeConstraint")
+		awayConstraint.MaxTextSize = touchDevice and 11 or 12
+		awayConstraint.MinTextSize = 8
+		awayConstraint.Parent = awayCode
+
+		homeBadge.Visible = false
+		awayBadge.Visible = false
+		homeAvatarStack = createAvatarStack(main, data.HomeLineup, UDim2.fromOffset(62, 4), false, Theme.Colors.Electric)
+		local homeAvatarScale = Instance.new("UIScale")
+		homeAvatarScale.Scale = touchDevice and .27 or .3
+		homeAvatarScale.Parent = homeAvatarStack
+		awayAvatarStack = createAvatarStack(main, data.AwayLineup, UDim2.new(1, -68, 0, 4), true, Color3.fromHex("2F6BFF"))
+		local awayAvatarScale = Instance.new("UIScale")
+		awayAvatarScale.Scale = touchDevice and .27 or .3
+		awayAvatarScale.Parent = awayAvatarStack
+		homeScoreLabel.Position = UDim2.new(.5, -44, 0, 0)
+		homeScoreLabel.Size = UDim2.fromOffset(34, 38)
+		homeScoreLabel.TextSize = touchDevice and 25 or 27
+		homeScoreLabel.ZIndex = board.ZIndex + 6
+		separator.Text = "-"
+		separator.Position = UDim2.new(.5, -8, 0, 0)
+		separator.Size = UDim2.fromOffset(16, 38)
+		separator.TextSize = 24
+		separator.TextColor3 = Theme.Colors.Silver
+		separator.ZIndex = board.ZIndex + 6
+		awayScoreLabel.Position = UDim2.new(.5, 10, 0, 0)
+		awayScoreLabel.Size = UDim2.fromOffset(34, 38)
+		awayScoreLabel.TextSize = touchDevice and 25 or 27
+		awayScoreLabel.ZIndex = board.ZIndex + 6
+	end
 	local shotModePanel=panel(gui,UDim2.fromOffset(18,math.max(166,topInset.Y+146)),UDim2.fromOffset(172,104))
 	shotModePanel.Name="ShotModePanel"
 	shotModePanel.BackgroundTransparency=.16
@@ -550,7 +685,7 @@ function Controller.new(data: any)
 	queuedAction.Visible = false
 	corner(queuedAction, 4)
 	local diagnostics: TextLabel? = nil
-	if data.DeveloperAccess == true then
+	if data.DeveloperAccess == true and not (playMode and not touchDevice) then
 		diagnostics = label(gui, "PLAYABILITY  /  WAITING FOR CONTROL", UDim2.fromOffset(22, 112), UDim2.fromOffset(330, 24), 8)
 		diagnostics.Name = "InteractionTimeDebugPanel"
 		diagnostics.BackgroundColor3 = Theme.Colors.Black
@@ -611,11 +746,18 @@ function Controller.new(data: any)
 		AwayCodeLabel = awayCode,
 		HomeBadge = homeBadge,
 		AwayBadge = awayBadge,
+		HomeAvatarStack = homeAvatarStack,
+		AwayAvatarStack = awayAvatarStack,
 		Score = score,
 		HomeScoreLabel = homeScoreLabel,
 		AwayScoreLabel = awayScoreLabel,
 		ScoreScale = scoreScale,
+		ScoreScaleTarget = scoreScale.Scale,
+		BoardTargetTransparency = board.BackgroundTransparency,
 		Clock = clock,
+		PlayMode = playMode,
+		PlayTitle = playTitle,
+		PlayModeLabel = playModeLabel,
 		BoardPossession = possession,
 		Phase = phase,
 		PhasePanel = phasePanel,
@@ -663,6 +805,7 @@ function Controller.new(data: any)
 		AwayBadgeIdentity = data.AwayBadgeIdentity or (data.AwaySummary and (data.AwaySummary.BadgeIdentity or data.AwaySummary.badgeIdentity)),
 		HomeLineup = data.HomeLineup or {},
 		AwayLineup = data.AwayLineup or {},
+		FiveVFive = data.FiveVFive == true or (data.Setup and data.Setup.FiveVFive == true),
 		HomeCode = shortCode(data.Home),
 		AwayCode = shortCode(data.Away),
 		PitchWidth = data.PitchWidth or 80,
@@ -883,7 +1026,7 @@ function Controller:PlayScoreboardIntro(force: boolean?)
 	scanner.ZIndex = 19
 	scanner.Parent = assembly
 
-	tween(board, 0.28, {Position = targetPosition, BackgroundTransparency = 0.12}, Enum.EasingStyle.Back)
+	tween(board, 0.28, {Position = targetPosition, BackgroundTransparency = self.BoardTargetTransparency or 0.12}, Enum.EasingStyle.Back)
 	tween(scanner, 0.5, {Position = UDim2.new(1, -14, 0, 8), BackgroundTransparency = 1}, Enum.EasingStyle.Sine)
 	task.delay(0.2, function()
 		for _, item in textParts do
@@ -892,9 +1035,10 @@ function Controller:PlayScoreboardIntro(force: boolean?)
 		for _, item in {self.HomeBadge, self.AwayBadge} do
 			if item and item:IsA("TextLabel") then tween(item, 0.18, {TextTransparency = 0, BackgroundTransparency = 0}, Enum.EasingStyle.Quad) end
 		end
-		tween(self.ScoreScale, 0.22, {Scale = UserInputService.TouchEnabled and 1.1 or 1.06}, Enum.EasingStyle.Back)
+		local targetScale = tonumber(self.ScoreScaleTarget) or (UserInputService.TouchEnabled and 1.08 or 1.04)
+		tween(self.ScoreScale, 0.22, {Scale = targetScale + .02}, Enum.EasingStyle.Back)
 		task.delay(0.18, function()
-			if self.ScoreScale.Parent then tween(self.ScoreScale, 0.16, {Scale = UserInputService.TouchEnabled and 1.08 or 1.04}, Enum.EasingStyle.Quad) end
+			if self.ScoreScale.Parent then tween(self.ScoreScale, 0.16, {Scale = targetScale}, Enum.EasingStyle.Quad) end
 		end)
 	end)
 	task.delay(0.62, function()
@@ -967,16 +1111,61 @@ function Controller:SetShotMode(mode:string?)
 	end
 end
 
-function Controller:SetClock(seconds: number, home: number?, away: number?, addedMinutes: number?, inAddedTime: boolean?, addedElapsed: number?)
+function Controller:SetGoldenGoalClock(active:boolean)
+	active=active==true
+	if self.GoldenGoalClockActive==active then return end
+	self.GoldenGoalClockActive=active
+	if not self.Clock then return end
+	local gold=Color3.fromHex("FFD84A")
+	local panel=self.ClockPanel
+	local accent=self.ClockAccent
+	if active then
+		if panel and not self.GoldenGoalClockScale then
+			local scale=Instance.new("UIScale")
+			scale.Name="GoldenGoalClockScale"
+			scale.Parent=panel
+			self.GoldenGoalClockScale=scale
+		end
+		if self.Phase then self.Phase.Text="GOLDEN GOAL"end
+		if self.PhasePanel then self.PhasePanel.Visible=true end
+		if accent then accent.BackgroundColor3=gold end
+		self.Clock.TextColor3=gold
+		local token={}
+		self.GoldenGoalClockToken=token
+		task.spawn(function()
+			while self.GoldenGoalClockToken==token and self.Gui and self.Gui.Parent and self.Clock and self.Clock.Parent do
+				local t=os.clock()
+				if self.GoldenGoalClockScale then self.GoldenGoalClockScale.Scale=1+math.sin(t*5.6)*.055 end
+				if panel then panel.Rotation=math.sin(t*4.4)*2.6 end
+				self.Clock.TextColor3=gold:Lerp(Color3.new(1,1,1),.18+.16*(math.sin(t*6.2)*.5+.5))
+				RunService.RenderStepped:Wait()
+			end
+		end)
+	else
+		self.GoldenGoalClockToken=nil
+		if self.GoldenGoalClockScale then self.GoldenGoalClockScale.Scale=1 end
+		if panel then panel.Rotation=0 end
+		if accent then accent.BackgroundColor3=Theme.Colors.Electric end
+		self.Clock.TextColor3=self.PlayMode and Theme.Colors.White or Theme.Colors.Electric
+	end
+end
+
+function Controller:SetClock(seconds: number, home: number?, away: number?, addedMinutes: number?, inAddedTime: boolean?, addedElapsed: number?, goldenGoal:boolean?, goldenGoalElapsed:number?)
 	local value = math.max(0, tonumber(seconds) or 0)
 	local halfBase = value >= 2700 and 45 or 0
 	local minute = math.floor(value / 60)
 	local second = math.floor(value % 60)
-	if inAddedTime then
+	if goldenGoal==true then
+		self:SetGoldenGoalClock(true)
+		local extra=math.max(0,math.floor(tonumber(goldenGoalElapsed)or 0))
+		self.Clock.Text=string.format("0:00 +%d:%02d",math.floor(extra/60),extra%60)
+	elseif inAddedTime then
+		self:SetGoldenGoalClock(false)
 		local base = value >= 5400 and 90 or 45
 		local added = math.max(1, math.ceil((tonumber(addedElapsed) or 0) / 60))
 		self.Clock.Text = string.format("%d+%d", base, added)
 	else
+		self:SetGoldenGoalClock(false)
 		self.Clock.Text = string.format("%02d:%02d", minute, second)
 	end
 	if not self.AddedTimeLabel and self.ClockPanel then
@@ -1003,7 +1192,7 @@ end
 function Controller:SetPhase(value: string)
 	local phase = string.upper(value)
 	self.Phase.Text = phase
-	self.PhasePanel.Visible = phase ~= "IN PLAY"
+	self.PhasePanel.Visible = phase ~= "IN PLAY" and (self.PlayMode ~= true or phase == "GOLDEN GOAL")
 	if phase == "IN PLAY" then
 		self:PlayMatchHudIntro()
 	end
@@ -1471,46 +1660,18 @@ function Controller:ShowHalfTime(payload: any, options: any?)
 end
 
 function Controller:UpdateMomentum(momentum: any)
-	if type(momentum) ~= "table" then return end
-	self.LastMomentum = momentum
-	if self.MomentumDockMode == "Hidden" then return end
-	local frame = self.LiveMomentumGraph
-	if not frame or not frame.Parent then
-		frame = Instance.new("Frame")
-		frame.Name = "LiveMatchMomentumGraph"
-		frame.BackgroundTransparency = 1
-		frame.ZIndex = 38
-		frame.Parent = self.Gui
-		self.LiveMomentumGraph = frame
+	if self.LiveMomentumGraph then
+		self.LiveMomentumGraph:Destroy()
+		self.LiveMomentumGraph = nil
 	end
-	local mode = tostring(self.MomentumDockMode or "Compact")
-	if mode == "Analysis" then
-		frame.AnchorPoint = Vector2.new(1, .5)
-		frame.Position = UDim2.new(1, -18, .5, 10)
-		frame.Size = UDim2.fromOffset(340, 292)
-		frame.ZIndex = 172
-	elseif mode == "Manager" then
-		frame.AnchorPoint = Vector2.new(1, .5)
-		frame.Position = UDim2.new(1, -12, .5, 0)
-		frame.Size = UDim2.fromOffset(430, 360)
-		frame.ZIndex = 140
-	else
-		frame.AnchorPoint = Vector2.new(1, 0)
-		frame.Position = UDim2.new(1, -28, 0, 92)
-		frame.Size = UDim2.fromOffset(330, 94)
-		frame.ZIndex = 38
-	end
-	frame.Visible = true
-	MatchMomentumGraph.Render(frame, momentum, {Title = "LIVE MOMENTUM", HomeColor = badgeColor(self.HomeColor, Theme.Colors.Electric), AwayColor = badgeColor(self.AwayColor, Color3.fromHex("24C6B8"))})
 end
 
 function Controller:SetMomentumDock(mode: string?)
-	self.MomentumDockMode = mode or "Compact"
-	if self.MomentumDockMode == "Hidden" then
-		if self.LiveMomentumGraph then self.LiveMomentumGraph.Visible = false end
-		return
+	self.MomentumDockMode = "Hidden"
+	if self.LiveMomentumGraph then
+		self.LiveMomentumGraph:Destroy()
+		self.LiveMomentumGraph = nil
 	end
-	self:UpdateMomentum(self.LastMomentum or {Samples = {}, Markers = {}, Periods = {{Time = 2700, Label = "HT"}}, MaxTime = 5400})
 end
 
 function Controller:SetPaused(paused: boolean, cameraController: any, onReturn: () -> (), payload: any?, onForfeit: (() -> ())?)
@@ -1689,8 +1850,6 @@ function Controller:SetPaused(paused: boolean, cameraController: any, onReturn: 
 		local left=label(header,self.HomeCode,UDim2.new(.2,-35,0,8),UDim2.fromOffset(70,38),22);left.TextXAlignment=Enum.TextXAlignment.Center;left.BackgroundColor3=Theme.Colors.Electric;left.BackgroundTransparency=.05;left.TextColor3=Theme.Colors.Black;corner(left,19)
 		local score=label(header,tostring(stats.HomeScore or payload.Home or 0).."  -  "..tostring(stats.AwayScore or payload.Away or 0),UDim2.new(.5,-75,0,8),UDim2.fromOffset(150,38),24);score.TextXAlignment=Enum.TextXAlignment.Center
 		local right=label(header,self.AwayCode,UDim2.new(.8,-35,0,8),UDim2.fromOffset(70,38),22);right.TextXAlignment=Enum.TextXAlignment.Center;right.BackgroundColor3=Color3.fromHex("24C6B8");right.BackgroundTransparency=.05;right.TextColor3=Theme.Colors.Black;corner(right,19)
-		local momentumFrame=Instance.new("Frame");momentumFrame.Name="MatchMomentumFacts";momentumFrame.BackgroundTransparency=1;momentumFrame.Size=UDim2.new(1,-8,0,138);momentumFrame.ZIndex=98;momentumFrame.Parent=body
-		MatchMomentumGraph.Render(momentumFrame,stats.Momentum,{Title="LIVE ATTACK MOMENTUM",HomeColor=badgeColor(self.HomeColor,Theme.Colors.Electric),AwayColor=badgeColor(self.AwayColor,Color3.fromHex("24C6B8"))})
 		local rows={{"POSSESSION",home.Possession or 0,away.Possession or 0,"%"},{"SHOTS",home.Shots or 0,away.Shots or 0,""},{"ON TARGET",home.ShotsOnTarget or 0,away.ShotsOnTarget or 0,""},{"EXPECTED GOALS",home.ExpectedGoals or 0,away.ExpectedGoals or 0,""},{"PASS ACCURACY",home.PassAccuracy or 0,away.PassAccuracy or 0,"%"},{"TACKLES",home.TacklesCompleted or 0,away.TacklesCompleted or 0,""},{"FOULS",home.Fouls or 0,away.Fouls or 0,""},{"CARDS",tostring(home.YellowCards or 0).."/"..tostring(home.RedCards or 0),tostring(away.YellowCards or 0).."/"..tostring(away.RedCards or 0),""}}
 		for _,row in rows do local r=addRow(tostring(row[2])..tostring(row[4]).."          "..row[1].."          "..tostring(row[3])..tostring(row[4]),Theme.Colors.White);r.TextXAlignment=Enum.TextXAlignment.Center end
 	end
@@ -2440,6 +2599,9 @@ end
 
 function Controller:ShowResult(payload: any, onReturn: () -> ())
 	self:ClearPause()
+	if self.LiveMomentumGraph then
+		self.LiveMomentumGraph.Visible = false
+	end
 	if self.PenaltyShootoutPanel then
 		self.PenaltyShootoutPanel:Destroy()
 		self.PenaltyShootoutPanel=nil
@@ -2461,6 +2623,7 @@ function Controller:ShowResult(payload: any, onReturn: () -> ())
 		or resultKind == "Loss" and "DEFEAT"
 		or resultKind == "ForfeitWin" and "VICTORY"
 		or resultKind == "ForfeitLoss" and "FORFEIT"
+		or resultKind == "Left" and "LEFT MATCH"
 		or resultKind == "Draw" and "DRAW"
 		or (payload.Home > payload.Away and "VICTORY" or payload.Home < payload.Away and "DEFEAT" or "DRAW")
 	local won = outcome == "VICTORY"
@@ -2521,7 +2684,8 @@ function Controller:ShowResult(payload: any, onReturn: () -> ())
 	local stats = payload.Stats or {}
 	local home = stats.Home or {}
 	local away = stats.Away or {}
-	local motm = stats.MOTM or (stats.PlayerRatings and stats.PlayerRatings[1])
+	local playMatch = payload.FiveVFive == true or self.FiveVFive == true
+	local motm = (not playMatch) and (stats.MOTM or (stats.PlayerRatings and stats.PlayerRatings[1])) or nil
 	if motm then
 		local spotlight = panel(overlay, UDim2.new(.70, 0, .095, 0), UDim2.new(.20, 0, 0, 92))
 		spotlight.ZIndex = 44
@@ -2556,8 +2720,27 @@ function Controller:ShowResult(payload: any, onReturn: () -> ())
 		if math.abs(number-math.floor(number))>.001 then return string.format("%.2f",number) end
 		return tostring(number)
 	end
+	local function resultAvatarHeader(parent: Instance, team: string, position: UDim2, size: UDim2, alignRight: boolean)
+		local holder = Instance.new("Frame")
+		holder.Name = team .. "ResultAvatars"
+		holder.BackgroundColor3 = team == "Home" and Theme.Colors.Electric or Color3.fromHex("2467FF")
+		holder.BackgroundTransparency = .08
+		holder.BorderSizePixel = 0
+		holder.Position = position
+		holder.Size = size
+		holder.ZIndex = parent:IsA("GuiObject") and parent.ZIndex + 1 or 54
+		holder.Parent = parent
+		corner(holder, 14)
+		local avatars = createAvatarStack(holder, team == "Home" and self.HomeLineup or self.AwayLineup, UDim2.fromScale(.5, .5), false, team == "Home" and Theme.Colors.Electric or Color3.fromHex("2F6BFF"))
+		avatars.AnchorPoint = Vector2.new(.5, .5)
+		avatars.Position = UDim2.fromScale(.5, .5)
+		local scale = Instance.new("UIScale")
+		scale.Scale = .34
+		scale.Parent = avatars
+		return holder
+	end
 	local function statRow(parent:Instance,index:number,name:string,homeValue:any,awayValue:any,formatter:((any)->string)?)
-		local y=198+(index-1)*34
+		local y=54+(index-1)*34
 		local row=Instance.new("Frame");row.BackgroundColor3=index%2==0 and Theme.Colors.Gunmetal or Theme.Colors.Black;row.BackgroundTransparency=index%2==0 and .62 or .82;row.BorderSizePixel=0;row.Position=UDim2.fromOffset(0,y);row.Size=UDim2.new(1,-8,0,32);row.ZIndex=53;row.Parent=parent;corner(row,6)
 		local format=formatter or numberText
 		local left=label(row,format(homeValue),UDim2.new(.10,0,0,5),UDim2.new(.18,0,0,22),14);left.TextXAlignment=Enum.TextXAlignment.Center;left.TextColor3=Theme.Colors.White
@@ -2566,11 +2749,19 @@ function Controller:ShowResult(payload: any, onReturn: () -> ())
 	end
 	local teamStats=Instance.new("ScrollingFrame");teamStats.BackgroundTransparency=1;teamStats.BorderSizePixel=0;teamStats.Position=UDim2.fromOffset(26,18);teamStats.Size=UDim2.new(1,-52,1,-34);teamStats.AutomaticCanvasSize=Enum.AutomaticSize.Y;teamStats.CanvasSize=UDim2.new();teamStats.ScrollBarThickness=3;teamStats.ScrollBarImageColor3=Theme.Colors.Electric;teamStats.ZIndex=52;teamStats.Parent=content
 	local header=Instance.new("Frame");header.BackgroundTransparency=1;header.Position=UDim2.fromOffset(0,0);header.Size=UDim2.new(1,-8,0,44);header.ZIndex=53;header.Parent=teamStats
-	local homeHeader=label(header,self.HomeCode,UDim2.new(.09,0,0,4),UDim2.new(.20,0,0,28),15);homeHeader.TextXAlignment=Enum.TextXAlignment.Center;homeHeader.BackgroundColor3=Theme.Colors.Electric;homeHeader.BackgroundTransparency=.06;homeHeader.TextColor3=Theme.Colors.Black;homeHeader.ZIndex=54;corner(homeHeader,14);renderTeamBadge(homeHeader,self,"Home",2)
+	local homeHeader
+	if playMatch then
+		homeHeader = resultAvatarHeader(header, "Home", UDim2.new(.09,0,0,4), UDim2.new(.20,0,0,28), false)
+	else
+		homeHeader=label(header,self.HomeCode,UDim2.new(.09,0,0,4),UDim2.new(.20,0,0,28),15);homeHeader.TextXAlignment=Enum.TextXAlignment.Center;homeHeader.BackgroundColor3=Theme.Colors.Electric;homeHeader.BackgroundTransparency=.06;homeHeader.TextColor3=Theme.Colors.Black;homeHeader.ZIndex=54;corner(homeHeader,14);renderTeamBadge(homeHeader,self,"Home",2)
+	end
 	local titleHeader=label(header,"TEAM STATS",UDim2.new(.35,0,0,5),UDim2.new(.30,0,0,24),15);titleHeader.TextXAlignment=Enum.TextXAlignment.Center;titleHeader.TextColor3=Theme.Colors.White
-	local awayHeader=label(header,self.AwayCode,UDim2.new(.71,0,0,4),UDim2.new(.20,0,0,28),15);awayHeader.TextXAlignment=Enum.TextXAlignment.Center;awayHeader.BackgroundColor3=Color3.fromHex("24C6B8");awayHeader.BackgroundTransparency=.06;awayHeader.TextColor3=Theme.Colors.Black;awayHeader.ZIndex=54;corner(awayHeader,14);renderTeamBadge(awayHeader,self,"Away",2)
-	local momentumFrame=Instance.new("Frame");momentumFrame.Name="MatchMomentumFullTime";momentumFrame.BackgroundTransparency=1;momentumFrame.Position=UDim2.fromOffset(0,50);momentumFrame.Size=UDim2.new(1,-8,0,132);momentumFrame.ZIndex=53;momentumFrame.Parent=teamStats
-	MatchMomentumGraph.Render(momentumFrame,stats.Momentum,{Title="ATTACK MOMENTUM",HomeColor=badgeColor(self.HomeColor,Theme.Colors.Electric),AwayColor=badgeColor(self.AwayColor,Color3.fromHex("24C6B8"))})
+	local awayHeader
+	if playMatch then
+		awayHeader = resultAvatarHeader(header, "Away", UDim2.new(.71,0,0,4), UDim2.new(.20,0,0,28), true)
+	else
+		awayHeader=label(header,self.AwayCode,UDim2.new(.71,0,0,4),UDim2.new(.20,0,0,28),15);awayHeader.TextXAlignment=Enum.TextXAlignment.Center;awayHeader.BackgroundColor3=Color3.fromHex("24C6B8");awayHeader.BackgroundTransparency=.06;awayHeader.TextColor3=Theme.Colors.Black;awayHeader.ZIndex=54;corner(awayHeader,14);renderTeamBadge(awayHeader,self,"Away",2)
+	end
 	local rows={
 		{"POSSESSION",teamValue(home,"Possession"),teamValue(away,"Possession"),pctText},
 		{"SHOTS",teamValue(home,"Shots"),teamValue(away,"Shots")},
@@ -2608,7 +2799,11 @@ function Controller:ShowResult(payload: any, onReturn: () -> ())
 	local columns={{"TEAM",0,54},{"POS",58,42},{"PLAYER",104,210},{"MR",318,44},{"KP",366,40},{"BC",410,40},{"SOT",454,44},{"SH",502,42},{"DRB",548,72},{"PASS",624,88},{"CROSS",716,80},{"INT",802,44},{"BLK",850,44},{"ERR",898,44}}
 	local function headerRow(y:number,title:string,team:string)
 		local sep=Instance.new("Frame");sep.Position=UDim2.fromOffset(0,y);sep.Size=UDim2.fromOffset(960,38);sep.BackgroundColor3=team=="Home"and Theme.Colors.Electric or Color3.fromHex("24C6B8");sep.BackgroundTransparency=.08;sep.BorderSizePixel=0;sep.ZIndex=53;sep.Parent=ratings;corner(sep,6)
-		local badge=label(sep,team=="Home"and self.HomeCode or self.AwayCode,UDim2.fromOffset(10,6),UDim2.fromOffset(46,24),12);badge.TextXAlignment=Enum.TextXAlignment.Center;badge.TextColor3=Theme.Colors.Black;renderTeamBadge(badge,self,team,1)
+		if playMatch then
+			resultAvatarHeader(sep, team, UDim2.fromOffset(10,6), UDim2.fromOffset(46,24), false)
+		else
+			local badge=label(sep,team=="Home"and self.HomeCode or self.AwayCode,UDim2.fromOffset(10,6),UDim2.fromOffset(46,24),12);badge.TextXAlignment=Enum.TextXAlignment.Center;badge.TextColor3=Theme.Colors.Black;renderTeamBadge(badge,self,team,1)
+		end
 		local titleLabel=label(sep,title,UDim2.fromOffset(66,6),UDim2.fromOffset(250,24),14);titleLabel.TextColor3=Theme.Colors.Black
 		for _,c in columns do if c[1]~="TEAM"then local h=label(sep,c[1],UDim2.fromOffset(c[2],7),UDim2.fromOffset(c[3],22),12);h.TextXAlignment=Enum.TextXAlignment.Center;h.TextColor3=Theme.Colors.Black end end
 	end
@@ -2696,12 +2891,13 @@ function Controller:ShowResult(payload: any, onReturn: () -> ())
 		if not button then return end
 		if returning then return end
 		returning = true
-		button.Text = payload.Ranked and "RETURNING..." or "LOADING MENU..."
+		local requiresTeleport=payload.Ranked==true or payload.FiveVFive==true
+		button.Text = requiresTeleport and "RETURNING..." or "LOADING MENU..."
 		button.AutoButtonColor = false
 		button.Active = false
 		task.spawn(function()
 			local response = getMatchSetupService():ReturnToMenu()
-			if payload.Ranked then
+			if requiresTeleport then
 				if type(response) == "table" and response.Success == false then
 					returning = false
 					button.Active = true

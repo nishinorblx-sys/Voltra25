@@ -54,19 +54,20 @@ function Service.Roll(): any
 	return table.clone(Packs[1])
 end
 
-local function rollReel(length: number, stopIndex: number): ({any}, any)
+local function rollReel(length: number, stopIndex: number, awardedPack: any): {any}
 	local reel = {}
 	for index = 1, length do
 		reel[index] = Service.Roll()
 	end
-	return reel, table.clone(reel[stopIndex])
+	reel[stopIndex] = table.clone(awardedPack)
+	return reel
 end
 
-local function directAddPack(progression: any, player: Player, packId: string): any?
+local function directAddPack(progression: any, player: Player, packId: string, source: string?): any?
 	local profile = progression and progression.Profiles and progression.Profiles:GetProfile(player)
 	if not profile then return nil end
 	profile.PackInventory = profile.PackInventory or {}
-	local instance = PackInstanceFactory.Create(packId, "RankedWin")
+	local instance = PackInstanceFactory.Create(packId, source or "RankedWin")
 	if not instance then return nil end
 	table.insert(profile.PackInventory, instance)
 	if player and typeof(player) == "Instance" and player:IsA("Player") then
@@ -89,13 +90,17 @@ local function publishAll(progression: any, publish: ((Player, string, any) -> (
 	end
 end
 
-function Service.Grant(progression: any, player: Player, publish: ((Player, string, any) -> ())?): any
+function Service.Grant(progression: any, player: Player, publish: ((Player, string, any) -> ())?, options: any?): any
+	options = type(options) == "table" and options or {}
+	local title = tostring(options.Title or "RANKED WIN REWARD")
+	local source = tostring(options.Source or "RankedWin")
 	local stopIndex = math.random(26, 30)
-	local reel, pack = rollReel(38, stopIndex)
+	local pack = Service.Roll()
+	local reel = rollReel(38, stopIndex, pack)
 	local matchReward = progression and progression.GrantMatchRewards and progression:GrantMatchRewards(player, {
-		Title = "RANKED WIN REWARD",
-		Coins = 1500,
-		XP = 350,
+		Title = title,
+		Coins = tonumber(options.Coins) or 1500,
+		XP = tonumber(options.XP) or 350,
 	}) or nil
 	local granted = false
 	local grantedId = pack.PackId
@@ -110,7 +115,7 @@ function Service.Grant(progression: any, player: Player, publish: ((Player, stri
 		for _, packId in attempts do
 			local ok, result = pcall(function()
 				local definition = Catalog.Packs[packId]
-				local addResult = progression.Inventory:AddPack(player, packId, definition and definition.Name or packId, "RankedWin", 1)
+				local addResult = progression.Inventory:AddPack(player, packId, definition and definition.Name or packId, source, 1)
 				if addResult and player and typeof(player) == "Instance" and player:IsA("Player") then
 					VTRPendingPackAnimation.Queue(player, packId)
 				end
@@ -132,7 +137,7 @@ function Service.Grant(progression: any, player: Player, publish: ((Player, stri
 		end
 	end
 	if not granted then
-		grantedInstance = directAddPack(progression, player, pack.PackId)
+		grantedInstance = directAddPack(progression, player, pack.PackId, source)
 		if grantedInstance then
 			granted = true
 			grantedId = pack.PackId
@@ -158,9 +163,9 @@ function Service.Grant(progression: any, player: Player, publish: ((Player, stri
 		}
 	end
 	return {
-		Title = "RANKED WIN REWARD",
-		Coins = matchReward and matchReward.Coins or 1500,
-		XP = matchReward and matchReward.XP or 350,
+		Title = title,
+		Coins = matchReward and matchReward.Coins or tonumber(options.Coins) or 1500,
+		XP = matchReward and matchReward.XP or tonumber(options.XP) or 350,
 		Pack = pack.Name,
 		PackName = pack.Name,
 		PackId = grantedId,
@@ -169,7 +174,7 @@ function Service.Grant(progression: any, player: Player, publish: ((Player, stri
 		Packs = granted and 1 or 0,
 		PackGranted = granted,
 		InventoryStored = granted,
-		Source = "RankedWin",
+		Source = source,
 		RouletteReel = reelPayload,
 		RouletteStopIndex = stopIndex,
 	}

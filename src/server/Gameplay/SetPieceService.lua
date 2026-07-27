@@ -159,6 +159,125 @@ local function isKeeper(model:Model):boolean
 	return tostring(model:GetAttribute("position") or "")=="GK"
 end
 
+local function playLayoutMarker(layout:Instance?,name:string):BasePart?
+	local marker=layout and layout:FindFirstChild(name,true)
+	return marker and marker:IsA("BasePart") and marker or nil
+end
+
+local function playLayoutMarkerAny(layout:Instance?,names:{string}):BasePart?
+	for _,name in names do
+		local marker=playLayoutMarker(layout,name)
+		if marker then return marker end
+	end
+	return nil
+end
+
+local function playLayoutGoal(layout:Instance?,side:string):BasePart?
+	return playLayoutMarker(layout,side=="Away"and"AwayGoal"or"HomeGoal")
+end
+
+local function playPitchPosition(world:any,position:Vector3,height:number):Vector3
+	local pitchCFrame=world and world.PitchCFrame
+	local width=tonumber(world and world.Width)or 0
+	local length=tonumber(world and world.Length)or 0
+	if typeof(pitchCFrame)~="CFrame"then return position+Vector3.new(0,height,0)end
+	local localPoint=pitchCFrame:PointToObjectSpace(position)
+	local halfWidth=math.max(width*.5,0)
+	local halfLength=math.max(length*.5,0)
+	local x=halfWidth>0 and math.clamp(localPoint.X,-halfWidth+.5,halfWidth-.5)or localPoint.X
+	local z=halfLength>0 and math.clamp(localPoint.Z,-halfLength+.5,halfLength-.5)or localPoint.Z
+	return pitchCFrame:PointToWorldSpace(Vector3.new(x,math.max(height,.2),z))
+end
+
+local function playRigClearance(model:Model?):number
+	local modelRoot=model and root(model)
+	local humanoid=model and model:FindFirstChildOfClass("Humanoid")
+	return math.max(2.85,(tonumber(humanoid and humanoid.HipHeight)or 0)+(modelRoot and modelRoot.Size.Y*.5 or 1)+.15)
+end
+
+local function placePlayModelAtMarker(world:any,model:Model?,marker:BasePart?,fallbackTarget:Vector3)
+	local modelRoot=model and root(model)
+	if not model or not modelRoot or not marker then return end
+	local position=playPitchPosition(world,marker.Position,playRigClearance(model))
+	local forward=Vector3.new(fallbackTarget.X-position.X,0,fallbackTarget.Z-position.Z)
+	if forward.Magnitude<.05 then forward=Vector3.zAxis end
+	model:PivotTo(CFrame.lookAt(position,position+forward.Unit))
+	modelRoot.Anchored=false
+	modelRoot.AssemblyLinearVelocity=Vector3.zero
+	modelRoot.AssemblyAngularVelocity=Vector3.zero
+	local humanoid=model:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.PlatformStand=false
+		humanoid.Sit=false
+		humanoid.AutoRotate=true
+		humanoid:Move(Vector3.zero,false)
+	end
+end
+
+local function resetPlayKickoffMarkers(self:any)
+	local layout=self.World and self.World.PlayLobbyLayout
+	if not layout then return end
+	local pitch=self.World and self.World.PitchCFrame
+	local center=typeof(pitch)=="CFrame" and pitch.Position or Vector3.zero
+	local ballMarker=playLayoutMarkerAny(layout,{"MatchBall","PitchCenter","Ball","KickoffBall","CenterBall"})
+	local ballTarget=ballMarker and ballMarker.Position or center
+	local homeGoal=playLayoutGoal(layout,"Home")
+	local awayGoal=playLayoutGoal(layout,"Away")
+	local function attackTargetFor(side:string):Vector3
+		local goal=side=="Home"and awayGoal or homeGoal
+		return goal and goal.Position or center
+	end
+	for _,side in{"Home","Away"}do
+		local team=self.Teams and self.Teams[side]
+		if not team then continue end
+		local keeperMarker=playLayoutMarkerAny(layout,{side.."_AI_GK",side.."_GK",side.."_Keeper",side.."AIKeeper",side.."Goalkeeper"})
+		if keeperMarker and team[1]then placePlayModelAtMarker(self.World,team[1],keeperMarker,ballTarget)end
+		local attackTarget=attackTargetFor(side)
+		for _,model in team do
+			local markerName=tostring(model:GetAttribute("VTRPlayMarkerName")or"")
+			local marker=markerName~="" and playLayoutMarker(layout,markerName) or nil
+			if marker then placePlayModelAtMarker(self.World,model,marker,attackTarget)end
+		end
+	end
+end
+
+local function playKickoffTaker(self:any,restartTeam:string):(Model?,Model?)
+	local layout=self.World and self.World.PlayLobbyLayout
+	if not layout then return nil,nil end
+	local team=self.Teams and self.Teams[restartTeam]
+	if not team then return nil,nil end
+	local teamSize=math.clamp(math.floor(tonumber(self.World.PlayTeamSize or (self.World.Folder and self.World.Folder:GetAttribute("PlayTeamSize")))or 1),1,5)
+	local strikerMarker=playLayoutMarkerAny(layout,{
+		string.format("%s_%dv%d_P1_ST",restartTeam,teamSize,teamSize),
+		string.format("%s_%dv%d_P%d_ST",restartTeam,teamSize,teamSize,teamSize),
+		restartTeam.."_ST",
+	})
+	local best:Model?=nil
+	local bestDistance=math.huge
+	for _,model in team do
+		if model:GetAttribute("VTRSentOff")~=true and not isKeeper(model) then
+			if strikerMarker and tostring(model:GetAttribute("VTRPlayMarkerName")or"")==strikerMarker.Name then
+				best=model
+				break
+			end
+			local modelRoot=root(model)
+			if strikerMarker and modelRoot then
+				local distance=(Vector3.new(modelRoot.Position.X-strikerMarker.Position.X,0,modelRoot.Position.Z-strikerMarker.Position.Z)).Magnitude
+				if distance<bestDistance then bestDistance=distance;best=model end
+			elseif not best and tostring(model:GetAttribute("position")or"")=="ST" then
+				best=model
+			elseif not best then
+				best=model
+			end
+		end
+	end
+	local partner:Model?=nil
+	for _,model in team do
+		if model~=best and model:GetAttribute("VTRSentOff")~=true and not isKeeper(model) then partner=model;break end
+	end
+	return best,partner
+end
+
 local function chooseBest(team:{Model},statKey:string,fallbackKey:string?):Model
 	local bestScore=-math.huge
 	local tied={team[1]}
@@ -1020,15 +1139,23 @@ function Service:Start(player: Player, kind: string, restartTeam: string, locati
 		end
 		setPieceCutscene=freeKickSetupType=="DirectShootingFreeKick"
 	else
-		taker,kickoffPartner = KickoffPositionService.Position(self.Teams, self.Formation, self.World.PitchCFrame, restartTeam or "Home", self.Half)
 		restartTeam = restartTeam or "Home"
+		resetPlayKickoffMarkers(self)
+		local playTaker,playPartner=playKickoffTaker(self,restartTeam)
+		if playTaker then
+			taker=playTaker
+			kickoffPartner=playPartner
+		else
+			taker,kickoffPartner = KickoffPositionService.Position(self.Teams, self.Formation, self.World.PitchCFrame, restartTeam, self.Half)
+		end
 	end
 	local takerRoot = taker:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local ballRadius=math.max(.35,self.World.Ball.Size.Y*.5)
 	local restartLocal=self.World.PitchCFrame:PointToObjectSpace(location)
 	local freeKickBallPosition=self.World.PitchCFrame:PointToWorldSpace(Vector3.new(restartLocal.X,ballRadius,restartLocal.Z))
 	local penaltyBallPosition=location+self.World.PitchCFrame.UpVector*1.15
-	local ballPosition = kind == "Corner"and self.ActiveCorner.Data.BallPosition or kind == "Kickoff" and self.World.PitchCFrame:PointToWorldSpace(Vector3.new(0, 1.3, 0))or kind=="FreeKick"and freeKickBallPosition or kind=="Penalty"and penaltyBallPosition or takerRoot and (takerRoot.Position + takerRoot.CFrame.LookVector * 2.4 + Vector3.new(0, -1.6, 0)) or location
+	local playBallMarker=kind=="Kickoff" and playLayoutMarkerAny(self.World and self.World.PlayLobbyLayout,{"MatchBall","PitchCenter","Ball","KickoffBall","CenterBall"}) or nil
+	local ballPosition = kind == "Corner"and self.ActiveCorner.Data.BallPosition or playBallMarker and playBallMarker.Position or kind == "Kickoff" and self.World.PitchCFrame:PointToWorldSpace(Vector3.new(0, 1.3, 0))or kind=="FreeKick"and freeKickBallPosition or kind=="Penalty"and penaltyBallPosition or takerRoot and (takerRoot.Position + takerRoot.CFrame.LookVector * 2.4 + Vector3.new(0, -1.6, 0)) or location
 	self.World.Ball.CFrame = CFrame.new(ballPosition)
 	self.World.Ball.AssemblyLinearVelocity = Vector3.zero
 	self.World.Ball.AssemblyAngularVelocity = Vector3.zero
@@ -1046,6 +1173,13 @@ function Service:Start(player: Player, kind: string, restartTeam: string, locati
 		self.World.Ball:SetAttribute("VTRSetPieceReady",kind)
 	end
 	local duration = DURATIONS[kind] or 1.6
+	if kind=="Kickoff" and self.World.Ball:GetAttribute("VTRRankedMatch")==true then
+		duration = .35
+	end
+	local playKickoff=kind=="Kickoff" and self.World and self.World.PlayLobbyLayout~=nil
+	if playKickoff then
+		duration=.12
+	end
 	local payloadGoalSign=(kind=="FreeKick"or kind=="Penalty")and setPieceGoalSign(restartTeam)or nil
 	if payloadGoalSign and (self.Half or 1)>=2 then payloadGoalSign=-payloadGoalSign end
 	if kind=="Penalty"then
@@ -1102,7 +1236,24 @@ function Service:Start(player: Player, kind: string, restartTeam: string, locati
 		end
 		self.World.Ball.Anchored = false
 		pcall(function() self.World.Ball:SetNetworkOwner(nil) end)
-		self.Possession:ForcePickup(taker)
+		if playKickoff then
+			if self.Possession.Reset then self.Possession:Reset()end
+			self.World.Ball.CFrame=CFrame.new(ballPosition)
+			self.World.Ball.AssemblyLinearVelocity=Vector3.zero
+			self.World.Ball.AssemblyAngularVelocity=Vector3.zero
+			local takerRoot=root(taker)
+			if takerRoot then
+				local flat=Vector3.new(takerRoot.Position.X-ballPosition.X,0,takerRoot.Position.Z-ballPosition.Z)
+				if flat.Magnitude>.1 then
+					local speed=math.clamp(flat.Magnitude*1.15,18,34)
+					self.World.Ball.AssemblyLinearVelocity=flat.Unit*speed
+					self.World.Ball.AssemblyAngularVelocity=Vector3.new(flat.Unit.Z,0,-flat.Unit.X)*8
+					self.World.Ball:SetAttribute("VTRPlayKickoffRollTeam",restartTeam)
+				end
+			end
+		else
+			self.Possession:ForcePickup(taker)
+		end
 		if kind=="FreeKick" and self.RestartMode=="LongFreeKick" and userControlled~=true then
 			local takerRoot=root(taker)
 			local best:Model?=nil;local bestScore=-math.huge
@@ -1130,7 +1281,7 @@ function Service:Start(player: Player, kind: string, restartTeam: string, locati
 		if kind=="Kickoff" then
 			kickoffPartner=closestKickoffPartner(self.Teams[restartTeam],taker) or kickoffPartner
 		end
-		if kind=="Kickoff" and kickoffPartner and kickoffPartner.Parent and self.OnboardingNoAutoKickoff~=true then
+		if kind=="Kickoff" and kickoffPartner and kickoffPartner.Parent and self.OnboardingNoAutoKickoff~=true and not (self.World and self.World.PlayLobbyLayout) then
 			local takerRoot=root(taker)
 			local partnerRoot=root(kickoffPartner)
 			if takerRoot and partnerRoot then

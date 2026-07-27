@@ -1,12 +1,13 @@
 --!strict
 
 local Config = {}
+local WorldCupConfig = require(script.Parent.WorldCupConfig)
 
 Config.Enabled = true
 Config.SchemaVersion = 1
 Config.MaxLedgerEntries = 160
 Config.Positions = table.freeze({"GK","RB","RWB","CB","LB","LWB","CDM","CM","CAM","RM","LM","RW","LW","CF","ST"})
-Config.Nationalities = table.freeze({"Voltra","England","France","Spain","Germany","Italy","Portugal","Netherlands","Brazil","Argentina","United States","Canada","Japan","Korea","Nigeria","Ghana","Morocco","Senegal"})
+Config.Nationalities = table.freeze(WorldCupConfig.Countries)
 Config.Feet = table.freeze({"Right","Left"})
 Config.Builds = table.freeze({"Lean","Balanced","Powerful","Compact","Tall"})
 Config.PersonalityTones = table.freeze({"Team First","Calm","Ambitious","Honest","Defiant"})
@@ -194,15 +195,15 @@ function Config.NormalizeCreation(payload: any): (boolean, any, string?)
 	local last = cleanText(payload.LastName, 18, "Vale")
 	local short = cleanText(payload.ShortName or payload.DisplayName, 20, first.." "..last)
 	local shirtName = string.upper(cleanText(payload.ShirtName, 14, last))
-	local nationality = cleanText(payload.Nationality, 24, "Voltra")
-	if not contains(Config.Nationalities, nationality) then nationality = "Voltra" end
+	local nationality = cleanText(payload.Nationality, 36, "England")
+	if not contains(Config.Nationalities, nationality) then nationality = "England" end
 	local build = tostring(payload.BodyBuild or "Balanced")
 	if not contains(Config.Builds, build) then build = "Balanced" end
 	local tone = tostring(payload.PersonalityTone or "Team First")
 	if not contains(Config.PersonalityTones, tone) then tone = "Team First" end
 	local camera = tostring(payload.CameraPreference or (position == "GK" and "Goalkeeper Pro" or "Pro"))
 	if not contains(Config.CameraPresets, camera) then camera = position == "GK" and "Goalkeeper Pro" or "Pro" end
-	local overall = clampInt(payload.StartingOverall, origin.Overall[1], origin.Overall[2], math.floor((origin.Overall[1] + origin.Overall[2]) / 2))
+	local overall = clampInt(payload.StartingOverall, 56, 70, 65)
 	local now = os.time()
 	return true, {
 		Identity = {
@@ -243,7 +244,7 @@ end
 function Config.BuildPlayerCareer(slotNumber: number, creation: any): any
 	local origin = Config.Origins[creation.Origin.OriginId]
 	local attributes = Config.BaseAttributes(creation.Identity.PrimaryPosition, creation.StartingOverall, creation.Archetype.ArchetypeId, creation.Identity.HeightCm, creation.Identity.WeightKg)
-	local overall = Config.PositionOverall(creation.Identity.PrimaryPosition, attributes)
+	local overall = math.clamp(math.floor(tonumber(creation.StartingOverall) or Config.PositionOverall(creation.Identity.PrimaryPosition, attributes) or 65), 1, 99)
 	local now = os.time()
 	return {
 		Slot = slotNumber,
@@ -265,10 +266,11 @@ function Config.BuildPlayerCareer(slotNumber: number, creation: any): any
 		Condition = {Fitness = 92, Fatigue = 8, Workload = 12, Sharpness = 58, Form = 50, Morale = origin.Morale, InjuryRisk = 8, Injury = nil, Suspension = nil},
 		ClubState = {ClubId = "voltra_academy", ManagerId = "mgr_foundation", SquadRole = origin.Role, ManagerTrust = origin.Trust, TacticalFit = 58, ShirtNumber = creation.Identity.ShirtNumber, Captaincy = 0, Hierarchy = {}},
 		Contract = {ClubId = "voltra_academy", StartDate = "2026-07-01", EndDate = "2028-06-30", SquadRole = origin.Role, WageBand = "Prospect", Objectives = {}, PromiseState = {}, Negotiation = {State = "None"}},
-		Calendar = {CurrentDate = "2026-07-01", SeasonId = "2026", Fixtures = {}, CompletedFixtureIds = {}, Standings = {}, CupState = {}, NextActivity = "training_week_1"},
+		Calendar = {CurrentDate = "2026-07-01", SeasonId = "2026", DayIndex = 0, Fixtures = {}, CompletedFixtureIds = {}, Standings = {}, CupState = {}, NextActivity = "training_week_1"},
 		Training = {WeeklyPlan = {}, CompletedSessionIds = {}, DrillMastery = {}, ActiveSession = nil},
-		Relationships = {Manager = origin.Trust, Coach = 50, Captain = 48, Mentor = 40, RivalTeammate = 35, CloseTeammate = 45, Agent = 50, Supporters = origin.Reputation, Media = origin.Reputation},
+		Relationships = {Manager = origin.Trust, TacticalTrust = origin.Trust, ProfessionalTrust = origin.Trust + 4, PerformanceTrust = origin.Trust, BigMatchTrust = math.max(20, origin.Trust - 6), Coach = 50, Captain = 48, Mentor = 40, RivalTeammate = 35, CloseTeammate = 45, Agent = 50, Supporters = origin.Reputation, LocalMedia = origin.Reputation, NationalMedia = math.max(0, origin.Reputation - 6), Board = 35, OtherClubs = origin.Reputation, Sponsors = math.max(0, origin.Reputation - 4), Media = origin.Reputation},
 		Story = {ActiveArcs = {[origin.StoryArc] = {Stage = 1, StartedAt = now}}, CompletedNodes = {}, Cooldowns = {}, Flags = creation.Origin.Flags, Inbox = {}, SocialFeed = {}, PendingInterview = nil},
+		World = {News = {}, Social = {}, Activities = {}, Notifications = {}, LeagueTable = {}, ActivityCooldowns = {}, Memory = {}},
 		Agent = {Preferences = {PlayingTimePriority = 60, DevelopmentPriority = 70, TacticalStyle = "Flexible", LoanPreference = "Open"}, Interest = {}, Requests = {}, Offers = {}, Negotiations = {}},
 		Statistics = {CurrentSeason = {Appearances = 0, Starts = 0, Minutes = 0, Goals = 0, Assists = 0, AverageRating = 6}, Career = {Appearances = 0, Starts = 0, Minutes = 0, Goals = 0, Assists = 0, AverageRating = 6}, RecentMatches = {}, Records = {}, Awards = {}},
 		MatchState = {PendingFixture = nil, PendingMatchToken = nil, LaunchState = "None", ReturnState = nil, LastConsumedResult = nil, PlayerLockState = "Spectating"},
@@ -281,6 +283,21 @@ end
 function Config.ClientSummary(slot: any): any
 	if type(slot) ~= "table" then return {Type = "Empty"} end
 	if slot.Type ~= "Player" then return table.clone(slot) end
+	local archetype = Config.ResolveArchetype(slot.Archetype and slot.Archetype.ArchetypeId)
+	local origin = Config.Origins[slot.Origin and slot.Origin.OriginId or ""]
+	local clubId = tostring(slot.ClubState and slot.ClubState.ClubId or slot.Contract and slot.Contract.ClubId or "")
+	local clubDisplay = clubId == "voltra_academy" and "Voltra Academy" or tostring(slot.Club or "Free Agent")
+	local nextActivity = slot.Calendar and slot.Calendar.NextActivity or ""
+	local nextActivityLabel = tostring(nextActivity) == "training_week_1" and "Training Week" or tostring(nextActivity)
+	local nextFixture = nil
+	if type(slot.Calendar) == "table" and type(slot.Calendar.Fixtures) == "table" then
+		for _, fixture in slot.Calendar.Fixtures do
+			if type(fixture) == "table" and fixture.Completed ~= true then
+				nextFixture = table.clone(fixture)
+				break
+			end
+		end
+	end
 	return {
 		Slot = slot.Slot,
 		Type = "Player",
@@ -290,20 +307,26 @@ function Config.ClientSummary(slot: any): any
 		Name = slot.Name,
 		Season = slot.Season,
 		Overall = slot.Overall,
-		Club = slot.Club,
+		Club = clubDisplay,
+		Identity = table.clone(slot.Identity or {}),
 		Position = slot.Identity and slot.Identity.PrimaryPosition or "ST",
 		Age = slot.Identity and ((tonumber(os.date("!*t").year) or 2026) - (tonumber(slot.Identity.BirthYear) or 2008)) or 18,
 		Archetype = slot.Archetype and slot.Archetype.ArchetypeId or "",
+		ArchetypeName = archetype and archetype.Name or "",
 		Origin = slot.Origin and slot.Origin.OriginId or "",
+		OriginName = origin and origin.Name or "",
 		Condition = table.clone(slot.Condition or {}),
 		ClubState = table.clone(slot.ClubState or {}),
 		Contract = table.clone(slot.Contract or {}),
-		Calendar = {CurrentDate = slot.Calendar and slot.Calendar.CurrentDate or "2026-07-01", NextActivity = slot.Calendar and slot.Calendar.NextActivity or ""},
+		Calendar = {CurrentDate = slot.Calendar and slot.Calendar.CurrentDate or "2026-07-01", NextActivity = nextActivity, NextActivityLabel = nextActivityLabel, NextFixture = nextFixture, Fixtures = table.clone(slot.Calendar and slot.Calendar.Fixtures or {})},
 		Training = table.clone(slot.Training or {}),
+		Relationships = table.clone(slot.Relationships or {}),
 		Story = {ActiveArcs = table.clone(slot.Story and slot.Story.ActiveArcs or {}), Inbox = table.clone(slot.Story and slot.Story.Inbox or {}), SocialFeed = table.clone(slot.Story and slot.Story.SocialFeed or {})},
 		Agent = table.clone(slot.Agent or {}),
 		Statistics = table.clone(slot.Statistics or {}),
 		Settings = table.clone(slot.Settings or {}),
+		World = table.clone(slot.World or {}),
+		Development = table.clone(slot.Development or {}),
 		UpdatedAt = slot.UpdatedAt,
 	}
 end
@@ -347,11 +370,17 @@ function Config.NormalizeSlot(slot: any, slotNumber: number): any
 		normalized.Season = cleanText(slot.Season, 16, normalized.Season)
 		normalized.Club = cleanText(slot.Club, 32, normalized.Club)
 		if type(slot.Development) == "table" and type(slot.Development.Attributes) == "table" then normalized.Development.Attributes = slot.Development.Attributes end
-		normalized.Overall = Config.PositionOverall(normalized.Identity.PrimaryPosition, normalized.Development.Attributes)
+		normalized.Overall = clampInt(slot.Overall, 1, 99, Config.PositionOverall(normalized.Identity.PrimaryPosition, normalized.Development.Attributes))
 		normalized.Development.DisplayedOverall = normalized.Overall
-		for _, key in {"Condition","ClubState","Contract","Calendar","Training","Relationships","Story","Agent","Statistics","MatchState","Ledgers","Settings","Stats"} do
+		for _, key in {"Condition","ClubState","Contract","Calendar","Training","Relationships","Story","World","Agent","Statistics","MatchState","Ledgers","Settings","Stats"} do
 			if type(slot[key]) == "table" then normalized[key] = slot[key] end
 		end
+		normalized.Calendar.DayIndex = math.max(0, math.floor(tonumber(normalized.Calendar.DayIndex) or 0))
+		normalized.World = type(normalized.World) == "table" and normalized.World or {News = {}, Social = {}, Activities = {}, Notifications = {}, LeagueTable = {}, ActivityCooldowns = {}, Memory = {}}
+		normalized.Relationships.TacticalTrust = tonumber(normalized.Relationships.TacticalTrust) or tonumber(normalized.Relationships.Manager) or 34
+		normalized.Relationships.ProfessionalTrust = tonumber(normalized.Relationships.ProfessionalTrust) or tonumber(normalized.Relationships.Manager) or 34
+		normalized.Relationships.PerformanceTrust = tonumber(normalized.Relationships.PerformanceTrust) or tonumber(normalized.Relationships.Manager) or 34
+		normalized.Relationships.BigMatchTrust = tonumber(normalized.Relationships.BigMatchTrust) or math.max(20, (tonumber(normalized.Relationships.Manager) or 34) - 6)
 		normalized.SchemaVersion = Config.SchemaVersion
 	end
 	return normalized

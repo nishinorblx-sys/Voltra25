@@ -23,7 +23,7 @@ end
 
 function Resolver.Resolve(input: any): any
 	local slide = input.Slide == true
-	local reach = slide and GameplayConfig.Ball.SlideTackleRange or GameplayConfig.Ball.StandingTackleRange
+	local reach = (slide and GameplayConfig.Ball.SlideTackleRange or GameplayConfig.Ball.StandingTackleRange) + (slide and 0.9 or 1.35)
 	local start = typeof(input.StartPosition) == "Vector3" and input.StartPosition or Vector3.zero
 	local finish = typeof(input.EndPosition) == "Vector3" and input.EndPosition or start
 	local ballPosition = typeof(input.BallPosition) == "Vector3" and input.BallPosition or finish
@@ -40,7 +40,7 @@ function Resolver.Resolve(input: any): any
 	local toTackler = flat(finish - ownerPosition)
 	local approachDot = ownerFacing.Magnitude > 0.01 and toTackler.Magnitude > 0.01 and ownerFacing.Unit:Dot(toTackler.Unit) or 0
 	local approach = approachDot < -0.35 and "Behind" or approachDot > 0.35 and "Front" or "Side"
-	if ballContactDistance > reach or facingDot < (slide and -0.2 or 0.05) then
+	if ballContactDistance > reach or facingDot < (slide and -0.32 or -0.08) then
 		return {Outcome = "TackleMiss", Quality = 0, Approach = approach, BallDistance = ballContactDistance, GeometryBand = "Outside"}
 	end
 	local tackle = math.clamp((tonumber(input.Tackle) or 55) / 100, 0.1, 0.99)
@@ -53,11 +53,11 @@ function Resolver.Resolve(input: any): any
 	local quality = timing * 0.34 + math.max(0, facingDot) * 0.17 + tackle * 0.23 + strength * 0.1 + stamina * 0.08 + exposure * 0.18 - dribbling * 0.13 - balance * 0.08
 	if input.ActiveSkill == true then quality -= 0.25 end
 	if input.PostSkillExposure == true then quality += 0.24 end
-	local bodyFirst = bodyDistance + 0.28 < ballContactDistance
-	local foul = bodyFirst and (approach ~= "Front" or slide) or approach == "Behind" and ballContactDistance > reach * 0.45
+	local bodyFirst = bodyDistance + 0.46 < ballContactDistance
+	local foul = bodyFirst and ballContactDistance > reach * 0.34 and (approach ~= "Front" or slide) or approach == "Behind" and ballContactDistance > reach * 0.58
 	if foul then return {Outcome = "TackleFoul", Quality = quality, Approach = approach, BallDistance = ballContactDistance, GeometryBand = "BodyFirst"} end
-	if quality >= 0.64 then return {Outcome = "TackleWonPossession", Quality = quality, Approach = approach, BallDistance = ballContactDistance, GeometryBand = "Clean"} end
-	if quality >= 0.43 then return {Outcome = "TackleWonLooseBall", Quality = quality, Approach = approach, BallDistance = ballContactDistance, GeometryBand = "Glancing"} end
+	if quality >= 0.58 then return {Outcome = "TackleWonPossession", Quality = quality, Approach = approach, BallDistance = ballContactDistance, GeometryBand = "Clean"} end
+	if quality >= 0.36 then return {Outcome = "TackleWonLooseBall", Quality = quality, Approach = approach, BallDistance = ballContactDistance, GeometryBand = "Glancing"} end
 	return {Outcome = "TackleBlocked", Quality = quality, Approach = approach, BallDistance = ballContactDistance, GeometryBand = "Marginal"}
 end
 

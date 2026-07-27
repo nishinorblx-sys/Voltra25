@@ -49,6 +49,8 @@ local PageModules = {
 	WorldCup = require(script.Parent.Parent.Pages.WorldCupPage),
 	Inventory = require(script.Parent.Parent.Pages.InventoryPage),
 	Campaign = require(script.Parent.Parent.Pages.CampaignPage),
+	Dynasty = require(script.Parent.Parent.Pages.DynastyPage),
+	Play = require(script.Parent.Parent.Pages.FiveVFivePage),
 	MyPlayer = require(script.Parent.Parent.Pages.MyPlayerPage),
 	FiveVFive = require(script.Parent.Parent.Pages.FiveVFivePage),
 	Ranked = require(script.Parent.Parent.Pages.RankedPage),
@@ -62,13 +64,11 @@ local UIController = {}
 UIController.__index = UIController
 
 local HiddenNavigation = {
-	MyPlayer = true,
 	FiveVFive = true,
-	Play = true,
 }
 
 local function normalizeRoute(id: string): string
-	return id == "Play" and "Campaign" or id
+	return id
 end
 
 local function progressionRouteUnlocked(progression: any, id: string): boolean
@@ -82,6 +82,17 @@ local function aiLabRouteVisible(player: Player): boolean
 	if game.CreatorType == Enum.CreatorType.Group then
 		local ok, rank = pcall(player.GetRankInGroup, player, game.CreatorId)
 		if ok and rank >= 200 then return true end
+	end
+	return table.find(DeveloperConfig.UserIds, player.UserId) ~= nil
+end
+
+local function ownerRouteVisible(player: Player): boolean
+	if RunService:IsStudio() then return true end
+	if game.PrivateServerOwnerId ~= 0 and player.UserId == game.PrivateServerOwnerId then return true end
+	if game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId then return true end
+	if game.CreatorType == Enum.CreatorType.Group then
+		local ok, rank = pcall(player.GetRankInGroup, player, game.CreatorId)
+		if ok and rank >= 255 then return true end
 	end
 	return table.find(DeveloperConfig.UserIds, player.UserId) ~= nil
 end
@@ -105,11 +116,6 @@ local function formatNumber(value: number): string
 		formatted = nextValue
 	until substitutions == 0
 	return formatted
-end
-
-local function crispScale(value: number): number
-	local step = 0.125
-	return math.max(Theme.Layout.MinimumScale, math.floor(value / step + 1e-6) * step)
 end
 
 function UIController.new()
@@ -193,9 +199,7 @@ function UIController:Start()
 		MenuMusicService.Start()
 	end
 
-	local scale = Instance.new("UIScale")
-	scale.Parent = root
-	self.Scale = scale
+	self.Scale = DeviceScaleService.Apply(root, "VTRRootScale")
 
 	local backgroundEnergy = BackgroundEffects.new(root)
 	backgroundEnergy.Visible = not needsWorldCupOnboarding
@@ -402,6 +406,9 @@ function UIController:Start()
 				self:_showNotification({Title = "AI LAB", Message = "Developer access required.", Kind = "Info"})
 				return
 			end
+			if id == "Career" and not ownerRouteVisible(localPlayer) then
+				return
+			end
 			if not progressionRouteUnlocked(self.Data and self.Data.Progression, id) then
 				self:_showNotification({Title = "KEEP PLAYING", Message = PlayabilityUnlockConfig.RouteRequirement(id), Kind = "Info"})
 				return
@@ -412,7 +419,7 @@ function UIController:Start()
 		item.Instance:SetAttribute("VTRFullText", tostring(navData.Icon) .. "    " .. tostring(navData.Label))
 		item.Instance:SetAttribute("VTRIconText", tostring(navData.Icon))
 		navigation:RegisterItem(navData.Id, item)
-		local visible = not HiddenNavigation[navData.Id] and progressionRouteUnlocked(data.Progression, navData.Id) and (navData.Id ~= "AILab" or aiLabRouteVisible(localPlayer))
+		local visible = not HiddenNavigation[navData.Id] and progressionRouteUnlocked(data.Progression, navData.Id) and (navData.Id ~= "AILab" or aiLabRouteVisible(localPlayer)) and (navData.Id ~= "Career" or ownerRouteVisible(localPlayer))
 		item.Instance.Visible = visible
 		item.Instance.Selectable = visible
 		if visible then table.insert(order, navData.Id) end
@@ -426,11 +433,14 @@ function UIController:Start()
 		Navigate = function(id: string)
 			local route = normalizeRoute(id)
 			if HiddenNavigation[route] then
-				route = "Home"
+				route = "Play"
 			end
 			if route == "AILab" and not aiLabRouteVisible(localPlayer) then
 				self:_showNotification({Title = "AI LAB", Message = "Developer access required.", Kind = "Info"})
 				return
+			end
+			if route == "Career" and not ownerRouteVisible(localPlayer) then
+				route = "Play"
 			end
 			if not progressionRouteUnlocked(self.Data and self.Data.Progression, route) then
 				self:_showNotification({Title = "KEEP PLAYING", Message = PlayabilityUnlockConfig.RouteRequirement(route), Kind = "Info"})
@@ -461,6 +471,7 @@ function UIController:Start()
 		Persist = function(mode: string, action: any, state: any)
 			if mode=="Ranked"and action.Operation=="RankedQueue"then return MatchSetupService:JoinRankedQueue()
 			elseif mode=="Ranked"and action.Operation=="RankedQueueCancel"then return MatchSetupService:LeaveRankedQueue()
+			elseif mode=="Ranked"and action.Operation=="GetRankedLeaderboards"then return MatchSetupService:GetRankedLeaderboards()
 			elseif action.ServerAction == "DeveloperGrantCoins" or action.ServerAction == "DeveloperResetProfile" then return LaunchService:Request(action.ServerAction,{})
 			elseif action.ServerAction == "BuyCoins" and action.ServerId then return LaunchService:Request("BuyCoins",{Id=action.ServerId})
 			elseif action.Operation == "Claim" and action.ServerId then return ProgressionService:Claim(action.ServerKind, action.ServerId)
@@ -490,11 +501,13 @@ function UIController:Start()
 		navigation:RegisterPage(id, page)
 	end
 	navigation:FinalizeSelectionOrder(order)
-	local lastPage = tostring(data.UIState.LastPage or "Home")
+	local lastPage = tostring(data.UIState.LastPage or "Play")
 	lastPage = normalizeRoute(lastPage)
-	if HiddenNavigation[lastPage] then lastPage = "Home" end
-	if lastPage == "Shooting" or not PageModules[lastPage] then lastPage = "Home" end
-	if not progressionRouteUnlocked(data.Progression, lastPage) then lastPage = "Home" end
+	if lastPage == "Home" then lastPage = "Play" end
+	if HiddenNavigation[lastPage] then lastPage = "Play" end
+	if lastPage == "Career" and not ownerRouteVisible(localPlayer) then lastPage = "Play" end
+	if lastPage == "Shooting" or not PageModules[lastPage] then lastPage = "Play" end
+	if not progressionRouteUnlocked(data.Progression, lastPage) then lastPage = "Play" end
 	if needsWorldCupOnboarding then
 		lastPage="WorldCup"
 	end
@@ -521,9 +534,9 @@ function UIController:Start()
 	else
 		LoadingScreen.complete(loading, function()
 			task.spawn(function()
-				MatchSetupService:ReportPlayability("FirstMenuVisible",{route=tostring(navigation.Current or"Home")})
+				MatchSetupService:ReportPlayability("FirstMenuVisible",{route=tostring(navigation.Current or"Play")})
 				local joinData=Players.LocalPlayer:GetJoinData()
-				if type(joinData.TeleportData)=="table"then MatchSetupService:ReportPlayability("DestinationJoined",{route=tostring(navigation.Current or"Home")})end
+				if type(joinData.TeleportData)=="table"then MatchSetupService:ReportPlayability("DestinationJoined",{route=tostring(navigation.Current or"Play")})end
 			end)
 			task.delay(0.35, maybeShowTutorial)
 		end)
@@ -633,9 +646,12 @@ end
 function UIController:_syncProgressionNavigation()
 	if not self.Navigation then return end
 	local order = {}
+	local localPlayer = Players.LocalPlayer
+	local careerVisible = ownerRouteVisible(localPlayer)
+	local keepCareerVisible = self.Navigation.Current == "Career" and careerVisible
 	for _, navData in Config.Navigation do
 		local item = self.Navigation.Items[navData.Id]
-		local unlocked = not HiddenNavigation[navData.Id] and progressionRouteUnlocked(self.Data and self.Data.Progression, navData.Id)
+		local unlocked = not HiddenNavigation[navData.Id] and (progressionRouteUnlocked(self.Data and self.Data.Progression, navData.Id) or keepCareerVisible and navData.Id == "Career") and (navData.Id ~= "Career" or careerVisible)
 		if item and item.Instance then
 			item.Instance.Visible = unlocked
 			item.Instance.Selectable = unlocked
@@ -643,9 +659,13 @@ function UIController:_syncProgressionNavigation()
 		if unlocked then table.insert(order, navData.Id) end
 	end
 	self.Navigation:FinalizeSelectionOrder(order)
-	if self.Navigation.Current and not progressionRouteUnlocked(self.Data and self.Data.Progression, self.Navigation.Current) then
-		self.Navigation:Navigate("Home")
-		UIStateService:SetLastPage("Home")
+	if keepCareerVisible then return end
+	if self.Navigation.Current == "Career" and not careerVisible then
+		self.Navigation:Navigate("Play")
+		UIStateService:SetLastPage("Play")
+	elseif self.Navigation.Current and not progressionRouteUnlocked(self.Data and self.Data.Progression, self.Navigation.Current) then
+		self.Navigation:Navigate("Play")
+		UIStateService:SetLastPage("Play")
 	end
 end
 
@@ -658,7 +678,7 @@ function UIController:_bindDataUpdates()
 	PlayerProfileService:Observe(function(value)
 		self.Data.Profile = value
 		self.ProfileName.Text = string.upper(value.Username)
-		for _, id in { "Home" } do self:_replacePage(id) end
+		for _, id in { "Dynasty" } do self:_replacePage(id) end
 	end)
 	CurrencyService:Observe(function(value)
 		self.Data.Currency = value
@@ -684,16 +704,16 @@ function UIController:_bindDataUpdates()
 	end)
 	RankedService:Observe(function(value)
 		self.Data.Ranked = value
-		self:_replacePage("Home")
+		self:_replacePage("Dynasty")
 		self:_replacePage("Ranked")
 	end)
 	ObjectiveService:Observe(function(value)
 		self.Data.Objectives = value
-		self:_replacePage("Home")
+		self:_replacePage("Dynasty")
 	end)
 	FixtureService:Observe(function(value)
 		self.Data.Fixtures = value
-		self:_replacePage("Home")
+		self:_replacePage("Dynasty")
 	end)
 	UIStateService:Observe(function(value)
 		self.Data.UIState = value
@@ -703,7 +723,7 @@ function UIController:_bindDataUpdates()
 	ProgressionService:Observe(function(value)
 		self.Data.Progression = value
 		self:_syncProgressionNavigation()
-		for _, id in {"Home","UltimateTeam","AILab","Inventory","Campaign","Ranked","Store","Settings"} do self:_replacePage(id) end
+		for _, id in {"UltimateTeam","Dynasty","Campaign","Ranked","Store","Settings","Play"} do self:_replacePage(id) end
 	end)
 end
 
@@ -860,13 +880,10 @@ function UIController:_bindResponsive()
 		local viewport = camera and camera.ViewportSize or Vector2.new(1280, 720)
 		local compact = viewport.X < Theme.Layout.CompactBreakpoint
 		local safeTop = math.max(46, GuiService.TopbarInset.Height)
-		local widthFit = viewport.X / Theme.Layout.DesignWidth
-		local heightFit = viewport.Y / Theme.Layout.DesignHeight
-		local scaleValue = math.clamp(math.min(widthFit, heightFit), Theme.Layout.MinimumScale, Theme.Layout.MaximumScale)
+		local scaleValue = DeviceScaleService.GetScale()
 		if UserInputService.TouchEnabled then
 			scaleValue = math.clamp(scaleValue * 1.2, Theme.Layout.MinimumScale, Theme.Layout.MaximumScale * 1.2)
 		end
-		scaleValue = crispScale(scaleValue)
 		local sidebarWidth = compact and Theme.Layout.CompactSidebarWidth or Theme.Layout.SidebarWidth
 		self.Scale.Scale = scaleValue
 		self.Root.Size = UDim2.fromScale(1 / scaleValue, 1 / scaleValue)

@@ -37,7 +37,7 @@ local PlayabilityUnlockConfig=require(ReplicatedStorage.VTR.Shared.PlayabilityUn
 local AIPlayerInstructionConfig=require(ReplicatedStorage.VTR.Shared.AIPlayerInstructionConfig)
 
 local UltimateTeamPage={}
-local TABS={"Starting XI","Bench","Reserves","Club","Customize"}
+local TABS={"Starting XI","Packs","Bench","Reserves","Club","Customize"}
 local POSITIONS={"ALL","GK","LB","CB","RB","CDM","CM","CAM","LW","ST","RW"}
 local RARITIES={"ALL","STARTER","COMMON","BRONZE","SILVER","GOLD","RARE","ELITE","LEGENDARY","ICON","MYTHIC"}
 local RARITY_RANK={COMMON=1,STARTER=2,BRONZE=3,SILVER=4,GOLD=5,RARE=6,ELITE=7,LEGENDARY=8,ICON=9,MYTHIC=10}
@@ -442,7 +442,7 @@ end
 
 function UltimateTeamPage.new(context:any):Frame
 	local group,scroll=PageBase.new("UltimateTeam",930)
-	PageBase.heading(scroll,"VOLTRA ULTIMATE TEAM","SQUAD BUILDER","Build, move and manage the complete matchday roster.")
+	PageBase.heading(scroll,"VTR X","SQUAD","Build your XI, manage club depth, and open sealed packs.")
 	local response=SquadService:GetSquad();local snapshot=response.Success and response.Data or {Slots={},SlotOrder={},Bench={},Reserves={},Club={},Rating=0,Chemistry=0,Filled=0,Formation="4-3-3",FormationOptions={"4-3-3"},CardMeta={}}
 	local function lineupComplete(data:any):boolean
 		if type(data)~="table"then return false end
@@ -789,11 +789,11 @@ function UltimateTeamPage.new(context:any):Frame
 		clearShortcutOverlays("PackHubOverlay")
 		local existing=group:FindFirstChild("PackHubOverlay")
 		if existing then existing:Destroy() end
-		local packData={Packs={},History={}};local selectedTab="My Packs";local packTabs={"My Packs","Store Packs","Pack Odds","History"};local storeOrder={"starter_pack","bronze_pack","silver_pack","gold_pack","elite_pack","voltra_pack"}
+		local packData={Packs={},History={}};local selectedTab="My Packs";local packTabs={"My Packs","History"}
 		local overlay=Instance.new("TextButton");overlay.Name="PackHubOverlay";overlay.AutoButtonColor=false;overlay.BackgroundColor3=Theme.Colors.Black;overlay.BackgroundTransparency=.12;overlay.BorderSizePixel=0;overlay.Size=UDim2.fromScale(1,1);overlay.Text="";overlay.ZIndex=70;overlay.Parent=group
 		local hub=Panel.new({Name="PackHub",Size=UDim2.fromOffset(900,580),ClipsDescendants=true});hub.AnchorPoint=Vector2.new(.5,.5);hub.Position=UDim2.fromScale(.5,.5);hub.ZIndex=71;hub.Parent=overlay
-		text(hub,"ULTIMATE TEAM PACKS",UDim2.fromOffset(24,16),UDim2.new(1,-150,0,34),21,Theme.Colors.White,Theme.Fonts.Display).ZIndex=73
-		text(hub,"UNOPENED INVENTORY  /  STORE  /  TRANSPARENT ODDS  /  OPEN HISTORY",UDim2.fromOffset(24,50),UDim2.new(1,-48,0,18),8,Theme.Colors.Electric,Theme.Fonts.Strong).ZIndex=73
+		text(hub,"DYNASTY PACKS",UDim2.fromOffset(24,16),UDim2.new(1,-150,0,34),21,Theme.Colors.White,Theme.Fonts.Display).ZIndex=73
+		text(hub,"UNOPENED INVENTORY  /  OPEN HISTORY",UDim2.fromOffset(24,50),UDim2.new(1,-48,0,18),8,Theme.Colors.Electric,Theme.Fonts.Strong).ZIndex=73
 		local close=Button.new({Text="CLOSE",Variant="Secondary",Size=UDim2.fromOffset(96,34),OnActivated=function() overlay:Destroy() end});close.Position=UDim2.new(1,-120,0,20);close.ZIndex=74;close.Parent=hub
 		local tabBar=Instance.new("Frame");tabBar.BackgroundTransparency=1;tabBar.Position=UDim2.fromOffset(24,78);tabBar.Size=UDim2.new(1,-48,0,36);tabBar.ZIndex=73;tabBar.Parent=hub;local tabLayout=Instance.new("UIListLayout");tabLayout.FillDirection=Enum.FillDirection.Horizontal;tabLayout.Padding=UDim.new(0,8);tabLayout.Parent=tabBar
 		local body=Instance.new("Frame");body.BackgroundTransparency=1;body.Position=UDim2.fromOffset(24,124);body.Size=UDim2.new(1,-48,1,-148);body.ZIndex=72;body.Parent=hub
@@ -802,24 +802,17 @@ function UltimateTeamPage.new(context:any):Frame
 		if loading.Parent then loading:Destroy() end
 		packData=response.Data or packData
 		local tabButtons={};local renderTab:()->()
-		local function oddsFor(definition:any):string local values={};for _,rarity in {"Starter","Common","Bronze","Silver","Gold","Rare","Elite","Legendary","Icon","Mythic"} do local chance=definition.Odds and definition.Odds[rarity];if chance and chance>0 then table.insert(values,string.format("%s %.2g%%",string.upper(rarity),chance)) end end;return table.concat(values,"   ")..(definition.GuaranteedMinRarity and ("   /   GUARANTEED "..string.upper(definition.GuaranteedMinRarity).."+") or "") end
-		local function refreshData() local fresh=PackService:GetInventory();if fresh.Success then packData=fresh.Data end end
 		local function openOwned(pack:any)
-			local oddsText=oddsFor(pack);context.Flow:PackPreview({Title=pack.name,Subtitle=pack.CardCount.." PLAYER CARDS",Detail=(pack.description or "VTR player pack").."\n\n"..oddsText},{Label="OPEN PACK"},function()
+			context.Flow:PackPreview({Title=pack.name,Subtitle=pack.CardCount.." PLAYER CARDS",Detail=pack.description or "VTR player pack"},{Label="OPEN PACK"},function()
 				local opened=PackService:Open(pack.packInstanceId);if not opened.Success then toast(opened.Message or "Pack opening failed.","Error");return end
 				overlay:Destroy();local revealData=opened.Data and (opened.Data.Reveals or opened.Data) or opened.Data;context.Flow:PackOpening(pack.name,function() local refreshed=SquadService:GetSquad();if refreshed.Success then snapshot=refreshed.Data;renderAll() end;toast("Pack contents secured in your Club.","Reward") end,revealData)
 			end)
-		end
-		local function offerOpenNow(delivered:any)
-			context.Flow:OfferPackDelivery(delivered,function()toast("Pack contents secured in your Club.","Reward")end,function()overlay:Destroy()end)
 		end
 		renderTab=function()
 			for _,child in body:GetChildren() do child:Destroy() end;for name,button in tabButtons do Button.setPrimary(button,name==selectedTab) end
 			local list=Instance.new("ScrollingFrame");list.BackgroundTransparency=1;list.BorderSizePixel=0;list.Size=UDim2.fromScale(1,1);list.AutomaticCanvasSize=Enum.AutomaticSize.Y;list.CanvasSize=UDim2.new();list.ScrollBarThickness=3;list.ScrollBarImageColor3=Theme.Colors.Electric;list.ZIndex=73;list.Parent=body;local layout=Instance.new("UIListLayout");layout.Padding=UDim.new(0,9);layout.Parent=list
 			local function row(titleValue:string,subtitle:string,meta:string,buttonText:string?,callback:(()->())?) local item=Panel.new({Name=titleValue,Size=UDim2.new(1,-6,0,92)});item.ZIndex=74;item.Parent=list;text(item,titleValue,UDim2.fromOffset(18,10),UDim2.new(1,-230,0,24),14,Theme.Colors.White,Theme.Fonts.Display).ZIndex=75;text(item,subtitle,UDim2.fromOffset(18,37),UDim2.new(1,-230,0,17),8,Theme.Colors.Silver,Theme.Fonts.Strong).ZIndex=75;text(item,meta,UDim2.fromOffset(18,58),UDim2.new(1,-230,0,18),7,Theme.Colors.Muted,Theme.Fonts.Body).ZIndex=75;if buttonText and callback then local action=Button.new({Text=buttonText,Variant="Primary",Size=UDim2.fromOffset(170,38),OnActivated=callback});action.Position=UDim2.new(1,-190,.5,-19);action.ZIndex=75;action.Parent=item end end
-			if selectedTab=="My Packs" then local packs=packData.Packs or {};if #packs==0 then local empty=text(list,"NO UNOPENED PACKS\n\nPurchase a pack in Store Packs or earn one from objectives.",UDim2.fromOffset(0,140),UDim2.new(1,0,0,90),13,Theme.Colors.Muted,Theme.Fonts.Display);empty.TextXAlignment=Enum.TextXAlignment.Center else for _,pack in packs do row(pack.name,pack.CardCount.." PLAYERS  /  UNOPENED",pack.description or "VTR player pack","OPEN PACK",function() openOwned(pack) end) end end
-			elseif selectedTab=="Store Packs" then for _,id in storeOrder do local definition=Catalog.Packs[id];row(definition.Name,definition.CardCount.." PLAYER CARDS",oddsFor(definition).."  /  ◈ "..definition.PriceCoins,"BUY PACK",function() context.Flow:Confirmation("BUY "..definition.Name,"Confirm this purchase to deliver a unique unopened pack to your inventory.","BUY PACK",function() local purchased=LaunchService:Request("Purchase",{ItemType="Pack",Id=id});if not purchased.Success then toast(purchased.Message or "Purchase failed.","Error");return end;toast("Pack added to inventory.","Reward");refreshData();renderTab();if purchased.Data and purchased.Data.Pack then offerOpenNow(purchased.Data.Pack) end end) end) end
-			elseif selectedTab=="Pack Odds" then for _,id in storeOrder do local definition=Catalog.Packs[id];row(definition.Name,definition.Description,oddsFor(definition),nil,nil) end
+			if selectedTab=="My Packs" then local packs=packData.Packs or {};if #packs==0 then local empty=text(list,"NO UNOPENED PACKS\n\nEarn packs from Dynasty objectives, rewards, and match wins.",UDim2.fromOffset(0,140),UDim2.new(1,0,0,90),13,Theme.Colors.Muted,Theme.Fonts.Display);empty.TextXAlignment=Enum.TextXAlignment.Center else for _,pack in packs do row(pack.name,pack.CardCount.." PLAYERS  /  UNOPENED",pack.description or "VTR player pack","OPEN PACK",function() openOwned(pack) end) end end
 			else local history=packData.History or {};if #history==0 then local empty=text(list,"NO PACK HISTORY\n\nYour opened packs and best pulls will appear here.",UDim2.fromOffset(0,140),UDim2.new(1,0,0,90),13,Theme.Colors.Muted,Theme.Fonts.Display);empty.TextXAlignment=Enum.TextXAlignment.Center else for _,entry in history do local best=entry.bestPull;local bestText=best and (best.rating.." "..best.position.."  "..best.name.."  /  "..string.upper(best.rarity)) or "BEST PULL UNAVAILABLE";row(entry.name,"OPENED  "..os.date("!%Y-%m-%d  %H:%M",entry.openedAt or 0),bestText,best and "VIEW PLAYER" or nil,best and function() context.OpenPlayerDetails(best.cardInstanceId) end or nil) end end end
 		end
 		for _,name in packTabs do local tab=Button.new({Text=string.upper(name),Variant=name==selectedTab and "Primary" or "Secondary",Size=UDim2.fromOffset(160,34),OnActivated=function() selectedTab=name;renderTab() end});tab.ZIndex=74;tab.Parent=tabBar;tabButtons[name]=tab end;renderTab()
@@ -1234,9 +1227,9 @@ function UltimateTeamPage.new(context:any):Frame
 		renderHub()
 	end
 
-	for _,name in TABS do local tab=Button.new({Text=string.upper(name),Variant=name==activeTab and "Primary" or "Secondary",Size=UDim2.fromOffset(126,32),OnActivated=function() activeTab=name;saveTrayState();renderTray();if name=="Customize"then openCustomizeHub()end end});tab.Parent=tabBar;tabButtons[name]=tab end
+	for _,name in TABS do local tab=Button.new({Text=string.upper(name),Variant=name==activeTab and "Primary" or "Secondary",Size=UDim2.fromOffset(126,32),OnActivated=function() activeTab=name;saveTrayState();renderTray();if name=="Packs"then openPackHub()elseif name=="Customize"then openCustomizeHub()end end});tab.Parent=tabBar;tabButtons[name]=tab end
 	local shortcuts=Instance.new("Frame");shortcuts.BackgroundTransparency=1;shortcuts.Position=UDim2.new(1,-736,0,18);shortcuts.Size=UDim2.fromOffset(736,34);shortcuts.Parent=scroll;local shortcutLayout=Instance.new("UIListLayout");shortcutLayout.FillDirection=Enum.FillDirection.Horizontal;shortcutLayout.Padding=UDim.new(0,6);shortcutLayout.Parent=shortcuts
-	local squadShortcut=Button.new({Text="SQUAD BUILDER",Variant="Primary",Size=UDim2.fromOffset(116,34),OnActivated=function()toast("Squad Builder is active.")end});squadShortcut.Parent=shortcuts
+	local squadShortcut=Button.new({Text="SQUAD",Variant="Primary",Size=UDim2.fromOffset(116,34),OnActivated=function()toast("Squad is active.")end});squadShortcut.Parent=shortcuts
 	if packsUnlocked then local packsButton=Button.new({Text="PACKS",Variant="Secondary",Size=UDim2.fromOffset(116,34),OnActivated=openPackHub});packsButton.Parent=shortcuts end
 	local navigatingToPlayers=false
 	local playersButton=Button.new({Text="PLAYER INVENTORY",Variant="Secondary",Size=UDim2.fromOffset(132,34),OnActivated=function()

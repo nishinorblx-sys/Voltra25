@@ -54,27 +54,30 @@ function Graph.Render(parent: Instance, data: any, options: any?)
 	local maxTime = math.max(1, tonumber(data and data.MaxTime) or 90 * 60)
 	local homeColor = options.HomeColor or Theme.Colors.Electric
 	local awayColor = options.AwayColor or Color3.fromHex("24C6B8")
+	local subtle = options.Subtle == true
 
 	local title = tostring(options.Title or "ATTACK MOMENTUM")
-	label(parent, title, UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 18), 10, Theme.Colors.Silver)
+	if options.HideTitle ~= true then
+		label(parent, title, UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 18), subtle and 9 or 10, subtle and Color3.fromRGB(190, 198, 186) or Theme.Colors.Silver)
+	end
 
 	local graph = Instance.new("Frame")
 	graph.Name = "MomentumGraph"
 	graph.BackgroundColor3 = Color3.fromRGB(4, 7, 8)
-	graph.BackgroundTransparency = 0.04
+	graph.BackgroundTransparency = subtle and 0.34 or 0.12
 	graph.BorderSizePixel = 0
-	graph.Position = UDim2.fromOffset(0, 22)
-	graph.Size = UDim2.new(1, 0, 1, -22)
+	graph.Position = options.HideTitle == true and UDim2.fromOffset(0, 0) or UDim2.fromOffset(0, 22)
+	graph.Size = options.HideTitle == true and UDim2.fromScale(1, 1) or UDim2.new(1, 0, 1, -22)
 	graph.ClipsDescendants = true
 	graph.ZIndex = parent:IsA("GuiObject") and parent.ZIndex + 1 or 1
 	graph.Parent = parent
-	corner(graph, 6)
-	stroke(graph, Theme.Colors.Silver, 0.82)
+	corner(graph, subtle and 4 or 6)
+	stroke(graph, Theme.Colors.Silver, subtle and 0.9 or 0.82)
 
 	local homeArea = Instance.new("Frame")
 	homeArea.Name = "HomeArea"
 	homeArea.BackgroundColor3 = homeColor
-	homeArea.BackgroundTransparency = 0.9
+	homeArea.BackgroundTransparency = subtle and 0.96 or 0.92
 	homeArea.BorderSizePixel = 0
 	homeArea.Size = UDim2.fromScale(1, 0.5)
 	homeArea.ZIndex = graph.ZIndex + 1
@@ -83,7 +86,7 @@ function Graph.Render(parent: Instance, data: any, options: any?)
 	local awayArea = Instance.new("Frame")
 	awayArea.Name = "AwayArea"
 	awayArea.BackgroundColor3 = awayColor
-	awayArea.BackgroundTransparency = 0.86
+	awayArea.BackgroundTransparency = subtle and 0.95 or 0.9
 	awayArea.BorderSizePixel = 0
 	awayArea.Position = UDim2.fromScale(0, 0.5)
 	awayArea.Size = UDim2.fromScale(1, 0.5)
@@ -94,7 +97,7 @@ function Graph.Render(parent: Instance, data: any, options: any?)
 	center.Name = "CenterLine"
 	center.AnchorPoint = Vector2.new(0, 0.5)
 	center.BackgroundColor3 = Theme.Colors.White
-	center.BackgroundTransparency = 0.35
+	center.BackgroundTransparency = subtle and 0.58 or 0.42
 	center.BorderSizePixel = 0
 	center.Position = UDim2.fromScale(0, 0.5)
 	center.Size = UDim2.new(1, 0, 0, 1)
@@ -116,22 +119,22 @@ function Graph.Render(parent: Instance, data: any, options: any?)
 	end
 
 	local count = math.max(1, #samples)
-	local widthScale = math.min(0.012, 0.88 / count)
+	local widthScale = math.min(subtle and 0.0075 or 0.01, 0.82 / count)
 	for index, sample in ipairs(samples) do
 		local momentum = math.clamp(tonumber(sample.Momentum) or 0, -1, 1)
 		local x = math.clamp((tonumber(sample.Time) or index) / maxTime, 0, 1)
-		local height = math.max(0.018, math.abs(momentum) * 0.46)
+		local height = math.max(0.01, math.abs(momentum) * (subtle and 0.42 or 0.44))
 		local bar = Instance.new("Frame")
 		bar.Name = "MomentumBar"
 		bar.AnchorPoint = momentum >= 0 and Vector2.new(0.5, 1) or Vector2.new(0.5, 0)
 		bar.BackgroundColor3 = momentum >= 0 and homeColor or awayColor
-		bar.BackgroundTransparency = 0.06
+		bar.BackgroundTransparency = subtle and 0.22 or 0.1
 		bar.BorderSizePixel = 0
 		bar.Position = UDim2.fromScale(x, 0.5)
 		bar.Size = UDim2.fromScale(widthScale, 0.001)
 		bar.ZIndex = graph.ZIndex + 10
 		bar.Parent = graph
-		TweenService:Create(bar, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = UDim2.fromScale(widthScale, height)}):Play()
+		TweenService:Create(bar, TweenInfo.new(subtle and 0.1 or 0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = UDim2.fromScale(widthScale, height)}):Play()
 	end
 
 	for _, event in markers do
@@ -142,9 +145,10 @@ function Graph.Render(parent: Instance, data: any, options: any?)
 		marker.Name = "EventMarker"
 		marker.AnchorPoint = Vector2.new(0.5, 0.5)
 		marker.BackgroundColor3 = kind == "YellowCard" and Theme.Colors.Warning or kind == "RedCard" and Theme.Colors.Danger or Theme.Colors.White
+		marker.BackgroundTransparency = subtle and 0.18 or 0.04
 		marker.BorderSizePixel = 0
 		marker.Position = UDim2.fromScale(x, team == "Away" and 0.84 or 0.16)
-		marker.Size = kind == "Goal" and UDim2.fromOffset(9, 9) or UDim2.fromOffset(7, 11)
+		marker.Size = kind == "Goal" and UDim2.fromOffset(subtle and 7 or 9, subtle and 7 or 9) or UDim2.fromOffset(subtle and 5 or 7, subtle and 9 or 11)
 		marker.ZIndex = graph.ZIndex + 18
 		marker.Parent = graph
 		corner(marker, kind == "Goal" and 20 or 1)

@@ -1,6 +1,5 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ContentProvider = game:GetService("ContentProvider")
 local AnimationConfig = require(ReplicatedStorage.VTR.Shared.AnimationConfig)
 
 local Service = {}
@@ -17,7 +16,6 @@ local function loadModel(model: Model): any
 	local state = {Model=model,Animator=animator,Tracks={},Animations={},Movement=nil,Action=nil}
 	for name,id in AnimationConfig do
 		local animation=Instance.new("Animation");animation.Name="VTR_"..name;animation.AnimationId=id;state.Animations[name]=animation
-		pcall(function()ContentProvider:PreloadAsync({animation})end)
 		local ok,result=pcall(function()return animator:LoadAnimation(animation)end)
 		if ok and result then
 			local track:AnimationTrack=result

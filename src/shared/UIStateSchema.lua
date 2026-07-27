@@ -1,7 +1,7 @@
 --!strict
 
 return table.freeze({
-	Pages = table.freeze({ Home=true, UltimateTeam=true, AILab=true, WorldCup=true, Inventory=true, Campaign=true, Play=true, Ranked=true, Clubs=true, Career=true, Store=true, Settings=true }),
+	Pages = table.freeze({ Home=true, UltimateTeam=true, AILab=true, WorldCup=true, Inventory=true, Campaign=true, Dynasty=true, Play=true, MyPlayer=true, Ranked=true, Clubs=true, Career=true, Store=true, Settings=true }),
 	Tabs = table.freeze({
 		UltimateTeam={Squad=true,Cards=true,Packs=true,Objectives=true,StorePacks=true,Club=true,Customize=true,Chemistry=true},
 		AILab={Playstyles=true},

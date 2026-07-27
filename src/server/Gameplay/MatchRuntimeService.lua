@@ -10,6 +10,7 @@ local Players=game:GetService("Players")
 local RunService=game:GetService("RunService")
 local Workspace=game:GetService("Workspace")
 local ReplicatedStorage=game:GetService("ReplicatedStorage")
+local ServerStorage=game:GetService("ServerStorage")
 local TeleportService=game:GetService("TeleportService")
 local TweenService=game:GetService("TweenService")
 local Config=require(ReplicatedStorage.VTR.Shared.GameplayConfig)
@@ -53,9 +54,11 @@ local OffsideService=require(script.Parent.OffsideService)
 local GameplayLinkDebugService=require(script.Parent.GameplayLinkDebugService)
 local PitchConfig=require(script.Parent.PitchConfig)
 local PlayBuilderConfig=require(ReplicatedStorage.VTR.Shared.PlayBuilderConfig)
+local PlayParkConfig=require(ReplicatedStorage.VTR.Shared.PlayParkConfig)
 local GoalModelResolver=require(ReplicatedStorage.VTR.Shared.GoalModelResolver)
 local FormationConfig=require(ReplicatedStorage.VTR.Shared.FormationConfig)
 local FormationService=require(script.Parent.FormationService)
+local CharacterVisibilityService=require(script.Parent.Parent.Services.CharacterVisibilityService)
 local DeveloperAccessService=require(script.Parent.Parent.Services.DeveloperAccessService)
 local GameplayDebugPolicy=require(script.Parent.GameplayDebugPolicy)
 local ReplayRestartGate=require(script.Parent.ReplayRestartGate)
@@ -84,6 +87,9 @@ local function rankedPackChoices():{any}
 	return choices
 end
 local function attackSignForSide(session:any,side:string):number
+	local playSigns=session and session.World and session.World.PlayAttackSigns
+	local playSign=playSigns and tonumber(playSigns[side])
+	if playSign then return playSign>=0 and 1 or-1 end
 	local half=session.Clock and session.Clock:Payload().Half or 1
 	if side=="Home"then return half>=2 and 1 or-1 end
 	return half>=2 and-1 or 1
@@ -271,6 +277,628 @@ local function markerCFrame(name:string):CFrame?
 	if marker:IsA("Attachment")then return marker.WorldCFrame end
 	return nil
 end
+local PLAY_LOBBY_LAYOUT_NAME="VOLTRA_PLAY_LOBBY_LAYOUT"
+local PLAY_LOBBY_LAYOUT_NAMES={"VOLTRA_PLAY_LOBBY_LAYOUT","VOLTRA_PLAY_LOBBY_LAYOU"}
+local PLAY_ACTIVE_PARK_NAME="VTR_ACTIVE_PLAY_PARK"
+local PLAY_STREET_MODEL_NAMES={"VoltraStreetDistrict","VoltraStreetDisctric","VoltraStreetDisctrict","VOLTRA_STREET_DISTRICT"}
+local PLAY_FORCED_PARK_MODEL="VoltraStreetDistrict"
+local PLAY_PARK_ALIASES={
+	VoltraStreetDisctrict={"VoltraStreetDisctrict","VoltraStreetDisctric","VoltraStreetDistrict","VOLTRA_STREET_DISTRICT"},
+	VoltraStreetDisctric={"VoltraStreetDisctric","VoltraStreetDisctrict","VoltraStreetDistrict","VOLTRA_STREET_DISTRICT"},
+	VoltraStreetDistrict={"VoltraStreetDistrict","VoltraStreetDisctric","VoltraStreetDisctrict","VOLTRA_STREET_DISTRICT"},
+}
+local function firstBasePartNamed(root:Instance?,name:string):BasePart?
+	local found=root and root:FindFirstChild(name,true)
+	return found and found:IsA("BasePart") and found or nil
+end
+local function firstInstanceNamed(root:Instance?,name:string):Instance?
+	if not root then return nil end
+	if root.Name==name and (root:IsA("Model")or root:IsA("BasePart"))then return root end
+	for _,item in root:GetDescendants()do
+		if item.Name==name and item:IsA("Model")then return item end
+	end
+	local bestPart:BasePart?=nil
+	local bestArea=-math.huge
+	for _,item in root:GetDescendants()do
+		if item.Name==name and item:IsA("BasePart")then
+			local area=math.max(item.Size.X,item.Size.Z)*math.min(item.Size.X,item.Size.Z)
+			if area>bestArea then
+				bestArea=area
+				bestPart=item
+			end
+		end
+	end
+	return bestPart
+end
+local function findPlayLayout(root:Instance?):Instance?
+	for _,name in PLAY_LOBBY_LAYOUT_NAMES do
+		local found=root and root:FindFirstChild(name,true)or Workspace:FindFirstChild(name,true)
+		if found and (found:IsA("Folder")or found:IsA("Model"))then return found end
+	end
+	return nil
+end
+local function playStreetRoot():Instance?
+	local active=Workspace:FindFirstChild(PLAY_ACTIVE_PARK_NAME)
+	if active then return active end
+	for _,name in PLAY_STREET_MODEL_NAMES do
+		local found=Workspace:FindFirstChild(name,true)
+		if found then return found end
+	end
+	return nil
+end
+local function choosePlayPark(setup:any):any
+	local configured=PlayParkConfig.ByModelName(PLAY_FORCED_PARK_MODEL)
+	if configured then return configured end
+	return{Id="voltra_park",Name="VOLTRA PARK",ModelName=PLAY_FORCED_PARK_MODEL,Aliases={"VoltraStreetDisctric","VoltraStreetDisctrict","VOLTRA_STREET_DISTRICT"},Image="rbxassetid://137541635874765"}
+end
+local function playParkNameCandidates(modelName:string):{string}
+	local names={}
+	local seen={}
+	local function add(name:any)
+		name=tostring(name or "")
+		if name~=""and not seen[name]then
+			seen[name]=true
+			table.insert(names,name)
+		end
+	end
+	add(modelName)
+	for _,alias in PLAY_PARK_ALIASES[modelName]or{}do add(alias)end
+	return names
+end
+local function findPlayParkSource(modelName:string):Instance?
+	local candidates=playParkNameCandidates(modelName)
+	local containers={ReplicatedStorage:FindFirstChild("Parks"),ServerStorage:FindFirstChild("Parks"),Workspace:FindFirstChild("Parks"),ReplicatedStorage:FindFirstChild("VoltraFields"),ServerStorage:FindFirstChild("VoltraFields"),Workspace:FindFirstChild("VoltraFields"),ReplicatedStorage,ServerStorage,Workspace}
+	for _,container in containers do
+		if container then
+			for _,name in candidates do
+				local found=container:FindFirstChild(name,true)
+				if found and found.Name~=PLAY_ACTIVE_PARK_NAME and (found:IsA("Model")or found:IsA("Folder"))then
+					return found
+				end
+			end
+		end
+	end
+	return nil
+end
+local function preparePlayPark(setup:any):Instance?
+	for _,name in PLAY_LOBBY_LAYOUT_NAMES do
+		local oldLayout=Workspace:FindFirstChild(name,true)
+		if oldLayout and oldLayout:GetAttribute("GeneratedFromStreetModel")==true then oldLayout:Destroy()end
+	end
+	local park=choosePlayPark(setup)
+	setup.PlayParkModel=park.ModelName
+	setup.PlayParkName=park.Name
+	setup.PlayParkImage=park.Image
+	local old=Workspace:FindFirstChild(PLAY_ACTIVE_PARK_NAME)
+	local source=findPlayParkSource(park.ModelName)
+	if not source then
+		source=findPlayParkSource(PLAY_FORCED_PARK_MODEL)
+	end
+	if not source then
+		if old then return old end
+		warn("[VTR PLAY] Park source missing for "..tostring(park.ModelName)..". Expected one of: "..table.concat(playParkNameCandidates(park.ModelName),", "))
+		return nil
+	end
+	if old then old:Destroy()end
+	local clone=source:Clone()
+	clone.Name=PLAY_ACTIVE_PARK_NAME
+	clone.Parent=Workspace
+	return clone
+end
+local function pitchFrameFromPart(pitch:BasePart):(CFrame,number,number)
+	local rawSize=pitch.Size
+	local pitchCFrame=pitch.CFrame
+	if rawSize.X>rawSize.Z then pitchCFrame=pitchCFrame*CFrame.Angles(0,math.rad(90),0)end
+	local topCenter=pitch.Position+pitch.CFrame.UpVector*(pitch.Size.Y*.5)
+	pitchCFrame=CFrame.fromMatrix(topCenter,pitchCFrame.RightVector,pitch.CFrame.UpVector,pitchCFrame.LookVector)
+	return pitchCFrame,math.min(rawSize.X,rawSize.Z),math.max(rawSize.X,rawSize.Z)
+end
+local function pitchFrameFromInstance(pitch:Instance):(CFrame,number,number)
+	if pitch:IsA("Model")then
+		local rawCFrame,rawSize=pitch:GetBoundingBox()
+		local pitchCFrame=rawCFrame
+		if rawSize.X>rawSize.Z then pitchCFrame=pitchCFrame*CFrame.Angles(0,math.rad(90),0)end
+		local topCenter=rawCFrame.Position+rawCFrame.UpVector*(rawSize.Y*.5)
+		pitchCFrame=CFrame.fromMatrix(topCenter,pitchCFrame.RightVector,rawCFrame.UpVector,pitchCFrame.LookVector)
+		return pitchCFrame,math.min(rawSize.X,rawSize.Z),math.max(rawSize.X,rawSize.Z)
+	end
+	if pitch:IsA("BasePart")then
+		return pitchFrameFromPart(pitch)
+	end
+	return CFrame.new(),Config.Pitch.Width,Config.Pitch.Length
+end
+local function hidePlayLobbyLayout(layout:Instance?)
+	if not layout then return end
+	local pitchRoot=firstInstanceNamed(layout,"Pitch")or firstInstanceNamed(playStreetRoot(),"Pitch")
+	for _,item in layout:GetDescendants()do
+		if item:IsA("BasePart")then
+			if item.Name=="Pitch" or item:GetAttribute("VTRPlayPitch")==true or (pitchRoot and item:IsDescendantOf(pitchRoot))then continue end
+			item.Transparency=1
+			item.CanCollide=false
+			item.CanTouch=false
+			item.CanQuery=false
+		elseif item:IsA("BillboardGui")or item:IsA("SurfaceGui")then
+			item.Enabled=false
+		end
+	end
+end
+local function makePlayLayoutMarker(parent:Instance,name:string,pitchCFrame:CFrame,localPosition:Vector3,side:string?,mode:number?,slotIndex:number?,role:string?):BasePart
+	local marker=Instance.new("Part")
+	marker.Name=name
+	marker.Anchored=true
+	marker.CanCollide=false
+	marker.CanTouch=false
+	marker.CanQuery=false
+	marker.Transparency=1
+	marker.Size=Vector3.new(1,1,1)
+	marker.CFrame=CFrame.new(pitchCFrame:PointToWorldSpace(localPosition))
+	if side then marker:SetAttribute("Team",side)end
+	if mode then marker:SetAttribute("Mode",mode)end
+	if slotIndex then marker:SetAttribute("SlotIndex",slotIndex)end
+	if role then marker:SetAttribute("Role",role)end
+	marker.Parent=parent
+	return marker
+end
+local function populatePlayLayoutMarkers(layout:Instance,pitch:Instance,pitchCFrame:CFrame,width:number,length:number)
+	if layout:FindFirstChild("Markers")then return end
+	local rawCFrame,rawSize
+	if pitch:IsA("Model")then
+		rawCFrame,rawSize=pitch:GetBoundingBox()
+	else
+		local part=pitch::BasePart
+		rawCFrame,rawSize=part.CFrame,part.Size
+	end
+	local topY=rawCFrame.Position.Y+rawSize.Y*.5
+	local markerY=topY+2.85-pitchCFrame.Position.Y
+	local ballY=topY+1.45-pitchCFrame.Position.Y
+	local lengthPad=math.max(6,length*.035)
+	local widthPad=math.max(5,width*.05)
+	local halfWidth=math.max(18,width*.5-widthPad)
+	local halfLength=math.max(30,length*.5-lengthPad)
+	local markerFolder=Instance.new("Folder")
+	markerFolder.Name="Markers"
+	markerFolder.Parent=layout
+	makePlayLayoutMarker(markerFolder,"MatchBall",pitchCFrame,Vector3.new(0,ballY,0))
+	makePlayLayoutMarker(markerFolder,"Home_AI_GK",pitchCFrame,Vector3.new(0,markerY,halfLength-math.max(6,length*.055)),"Home",nil,nil,"GK")
+	makePlayLayoutMarker(markerFolder,"Away_AI_GK",pitchCFrame,Vector3.new(0,markerY,-halfLength+math.max(6,length*.055)),"Away",nil,nil,"GK")
+	local modeSlots={
+		[1]={Home={{0,-10,"ST"}},Away={{0,10,"ST"}}},
+		[2]={Home={{-halfWidth*.24,-18,"LM"},{halfWidth*.24,-10,"ST"}},Away={{halfWidth*.24,18,"LM"},{-halfWidth*.24,10,"ST"}}},
+		[3]={Home={{0,-halfLength*.36,"CB"},{-halfWidth*.25,-18,"CM"},{halfWidth*.25,-9,"ST"}},Away={{0,halfLength*.36,"CB"},{halfWidth*.25,18,"CM"},{-halfWidth*.25,9,"ST"}}},
+		[4]={Home={{-halfWidth*.26,-halfLength*.38,"LB"},{halfWidth*.26,-halfLength*.38,"RB"},{-halfWidth*.22,-18,"CM"},{halfWidth*.22,-9,"ST"}},Away={{halfWidth*.26,halfLength*.38,"LB"},{-halfWidth*.26,halfLength*.38,"RB"},{halfWidth*.22,18,"CM"},{-halfWidth*.22,9,"ST"}}},
+		[5]={Home={{0,-halfLength*.55,"CB"},{-halfWidth*.38,-halfLength*.24,"LW"},{0,-halfLength*.18,"CM"},{halfWidth*.38,-halfLength*.24,"RW"},{0,-9,"ST"}},Away={{0,halfLength*.55,"CB"},{halfWidth*.38,halfLength*.24,"LW"},{0,halfLength*.18,"CM"},{-halfWidth*.38,halfLength*.24,"RW"},{0,9,"ST"}}},
+	}
+	for mode,sides in pairs(modeSlots)do
+		local modeFolder=Instance.new("Folder")
+		modeFolder.Name=tostring(mode).."v"..tostring(mode)
+		modeFolder.Parent=markerFolder
+		for side,slots in pairs(sides)do
+			for index,slot in ipairs(slots)do
+				makePlayLayoutMarker(modeFolder,string.format("%s_%dv%d_P%d_%s",side,mode,mode,index,slot[3]),pitchCFrame,Vector3.new(slot[1],markerY,slot[2]),side,mode,index,slot[3])
+			end
+		end
+	end
+end
+local function syncPlayLayoutGoalGeometry(layout:Instance,root:Instance?,pitchCFrame:CFrame,width:number,length:number):number
+	local maxGoalZ=math.max(1,length*.5)
+	for _,name in{"HomeGoal","AwayGoal","HomeDetection","AwayDetection"}do
+		local part=firstBasePartNamed(root,name)or firstBasePartNamed(layout,name)
+		if part then
+			layout:SetAttribute(name,part:GetFullName())
+			local localPosition=pitchCFrame:PointToObjectSpace(part.Position)
+			maxGoalZ=math.max(maxGoalZ,math.abs(localPosition.Z))
+		end
+	end
+	local adjustedLength=math.max(length,maxGoalZ*2)
+	layout:SetAttribute("PitchWidth",width)
+	layout:SetAttribute("PitchLength",adjustedLength)
+	return adjustedLength
+end
+local function analyzePlayStreetModel():Instance?
+	local root=playStreetRoot()
+	local pitch=firstInstanceNamed(root,"Pitch")
+	if not root or not pitch then return nil end
+	local old=findPlayLayout(root)or findPlayLayout(Workspace)
+	local layout=old and (old:IsA("Folder")or old:IsA("Model")) and old or nil
+	if not layout then
+		layout=Instance.new("Folder")
+		layout.Name=PLAY_LOBBY_LAYOUT_NAME
+		layout.Parent=Workspace
+	end
+	local pitchCFrame,width,length=pitchFrameFromInstance(pitch)
+	layout:SetAttribute("PitchPart",pitch:GetFullName())
+	layout:SetAttribute("PitchCFrame",pitchCFrame)
+	layout:SetAttribute("PitchWidth",width)
+	layout:SetAttribute("PitchLength",length)
+	layout:SetAttribute("AnalyzedRoot",root:GetFullName())
+	layout:SetAttribute("GeneratedFromStreetModel",true)
+	length=syncPlayLayoutGoalGeometry(layout,root,pitchCFrame,width,length)
+	populatePlayLayoutMarkers(layout,pitch,pitchCFrame,width,length)
+	hidePlayLobbyLayout(layout)
+	return layout
+end
+local instanceFromFullName:any
+local function playLobbyLayout():Instance?
+	local root=playStreetRoot()
+	local layout=findPlayLayout(root)or findPlayLayout(Workspace)
+	if layout and (layout:IsA("Folder")or layout:IsA("Model"))then
+		local pitch=firstInstanceNamed(layout,"Pitch")or firstInstanceNamed(root,"Pitch")or instanceFromFullName(layout:GetAttribute("PitchPart"))
+		if pitch and (pitch:IsA("BasePart")or pitch:IsA("Model"))then
+			local pitchCFrame,width,length=pitchFrameFromInstance(pitch)
+			layout:SetAttribute("PitchPart",pitch:GetFullName())
+			layout:SetAttribute("PitchCFrame",pitchCFrame)
+			layout:SetAttribute("PitchWidth",width)
+			layout:SetAttribute("PitchLength",length)
+			layout:SetAttribute("AnalyzedRoot",(root or pitch.Parent or Workspace):GetFullName())
+			syncPlayLayoutGoalGeometry(layout,root or layout,pitchCFrame,width,length)
+		end
+		if typeof(layout:GetAttribute("PitchCFrame"))=="CFrame"then
+			hidePlayLobbyLayout(layout)
+			return layout
+		end
+	end
+	return analyzePlayStreetModel()
+end
+local function childMarker(layout:Instance?,name:string):BasePart?
+	if not layout then return nil end
+	local markerRoot=layout:FindFirstChild("Markers")
+	local marker=markerRoot and markerRoot:FindFirstChild(name) or nil
+	if marker and marker:IsA("BasePart")then return marker end
+	marker=markerRoot and markerRoot:FindFirstChild(name,true) or nil
+	if marker and marker:IsA("BasePart")then return marker end
+	marker=layout:FindFirstChild(name,true)
+	return marker and marker:IsA("BasePart") and marker or nil
+end
+local function childMarkerAny(layout:Instance?,names:{string}):BasePart?
+	for _,name in names do
+		local marker=childMarker(layout,name)
+		if marker then return marker end
+	end
+	return nil
+end
+function instanceFromFullName(fullName:any):Instance?
+	local path=tostring(fullName or "")
+	if path==""then return nil end
+	local current:Instance?=game
+	for token in string.gmatch(path,"[^%.]+")do
+		if token=="game"then
+			current=game
+		elseif token=="Workspace"or token=="workspace"then
+			current=Workspace
+		elseif current then
+			current=current:FindFirstChild(token)
+		end
+		if not current then return nil end
+	end
+	return current
+end
+local function playGoalPart(layout:Instance?,side:string):BasePart?
+	if not layout then return nil end
+	local name=side=="Away"and"AwayGoal"or"HomeGoal"
+	local fromAttribute=instanceFromFullName(layout:GetAttribute(name))
+	if fromAttribute and fromAttribute:IsA("BasePart")then return fromAttribute end
+	return firstBasePartNamed(layout,name)or firstBasePartNamed(playStreetRoot(),name)
+end
+local function playKeeperMarker(layout:Instance?,side:string):BasePart?
+	if not layout then return nil end
+	return childMarkerAny(layout,{side.."_AI_GK",side.."_GK",side.."_Keeper",side.."AIKeeper",side.."Goalkeeper"})
+end
+local function configurePlayLobbyCollision(layout:Instance)
+	local root=instanceFromFullName(layout:GetAttribute("AnalyzedRoot"))or playStreetRoot()
+	if root then BallCollisionService.ApplyWorld(root)end
+	local pitch=instanceFromFullName(layout:GetAttribute("PitchPart"))or firstInstanceNamed(root,"Pitch")
+	local function isPitchPart(part:BasePart):boolean
+		return part.Name=="Pitch" or part:GetAttribute("VTRPlayPitch")==true or (pitch and part:IsDescendantOf(pitch))
+	end
+	local function isBounceWallPart(part:BasePart):boolean
+		if string.lower(part.Name)=="bouncewalls" or part:GetAttribute("VTRPlayBounceWall")==true then return true end
+		local current=part.Parent
+		while current and current~=root and current~=Workspace do
+			if string.lower(current.Name)=="bouncewalls" or current:GetAttribute("VTRPlayBounceWall")==true then return true end
+			current=current.Parent
+		end
+		return false
+	end
+	if root then
+		for _,part in root:GetDescendants()do
+			if part:IsA("BasePart") then
+				local lower=string.lower(part.Name)
+				local isGoalPart=part.Name=="HomeGoal" or part.Name=="AwayGoal" or string.find(lower,"goal",1,true)~=nil or string.find(lower,"net",1,true)~=nil
+				local isDetector=part.Name=="HomeDetection" or part.Name=="AwayDetection" or part:GetAttribute("VTRGoalDetector")==true or string.find(lower,"detection",1,true)~=nil
+				if isBounceWallPart(part) then
+					part:SetAttribute("VTRPlayBounceWall",true)
+					part.CollisionGroup="BounceWalls"
+					part.CanCollide=true
+					part.CanTouch=true
+					part.CanQuery=true
+					part.CustomPhysicalProperties=PhysicalProperties.new(.7,.15,.72,1,100)
+				elseif isPitchPart(part) then
+					part.CollisionGroup="Pitch"
+					part.CanCollide=true
+					part.CanTouch=true
+					part.CanQuery=true
+				elseif not isGoalPart and not isDetector then
+					part.CollisionGroup="Stadium"
+					part.CanCollide=false
+					part.CanTouch=false
+					part.CanQuery=false
+				end
+			end
+		end
+	end
+	if pitch and pitch:IsA("BasePart")then
+		pitch.CollisionGroup="Pitch";pitch.CanCollide=true;pitch.CanTouch=true;pitch.CanQuery=true
+	elseif pitch and pitch:IsA("Model")then
+		for _,part in pitch:GetDescendants()do
+			if part:IsA("BasePart")then
+				part.CollisionGroup="Pitch";part.CanCollide=true;part.CanTouch=true;part.CanQuery=true
+			end
+		end
+	end
+	for _,name in{"HomeGoal","AwayGoal"}do
+		local goal=instanceFromFullName(layout:GetAttribute(name))or firstBasePartNamed(root,name)
+		if goal and goal:IsA("BasePart")then
+			goal.CanCollide=false;goal.CanTouch=false;goal.CanQuery=true
+		end
+	end
+	for _,name in{"HomeDetection","AwayDetection"}do
+		local detector=instanceFromFullName(layout:GetAttribute(name))or firstBasePartNamed(root,name)
+		if detector and detector:IsA("BasePart")then
+			detector.Transparency=1;detector.CanCollide=false;detector.CanTouch=false;detector.CanQuery=true;detector:SetAttribute("VTRGoalDetector",true)
+		end
+	end
+end
+local function playPitchFrame(layout:Instance):(CFrame,number,number)
+	local pitch=instanceFromFullName(layout:GetAttribute("PitchPart"))
+	local pitchCFrame=layout:GetAttribute("PitchCFrame")
+	local width=tonumber(layout:GetAttribute("PitchWidth"))
+	local length=tonumber(layout:GetAttribute("PitchLength"))
+	if pitch and (pitch:IsA("BasePart")or pitch:IsA("Model"))then
+		pitchCFrame,width,length=pitchFrameFromInstance(pitch)
+	end
+	return typeof(pitchCFrame)=="CFrame" and pitchCFrame or CFrame.new(),width or Config.Pitch.Width,length or Config.Pitch.Length
+end
+local function playPitchSurfacePosition(layout:Instance,position:Vector3,height:number):Vector3
+	local pitchCFrame,width,length=playPitchFrame(layout)
+	if typeof(pitchCFrame)=="CFrame"then
+		local localPoint=pitchCFrame:PointToObjectSpace(position)
+		local function clampAxis(value:number,size:number):number
+			local half=math.max(tonumber(size)or 0,0)*.5
+			local inset=math.min(1,math.max(half-.05,0))
+			local min=-half+inset
+			local max=half-inset
+			if max<min then return 0 end
+			return math.clamp(value,min,max)
+		end
+		return pitchCFrame:PointToWorldSpace(Vector3.new(clampAxis(localPoint.X,width),math.max(height,.2),clampAxis(localPoint.Z,length)))
+	end
+	return position+Vector3.new(0,height,0)
+end
+local function liftModelOntoPlayPitch(layout:Instance,model:Model?,surfacePosition:Vector3)
+	if not model then return end
+	local root=modelRoot(model)
+	if not root then return end
+	local boxCFrame,boxSize=model:GetBoundingBox()
+	local bottomY=boxCFrame.Position.Y-boxSize.Y*.5
+	local desiredBottomY=surfacePosition.Y+.08
+	if bottomY<desiredBottomY then
+		model:PivotTo(model:GetPivot()+Vector3.new(0,desiredBottomY-bottomY,0))
+		root.AssemblyLinearVelocity=Vector3.zero
+		root.AssemblyAngularVelocity=Vector3.zero
+	end
+end
+local function enforcePlayPitchFloor(session:any)
+	if not session or session.FiveVFive~=true then return end
+	local layout=session.World and session.World.PlayLobbyLayout
+	if not layout then return end
+	local pitchCFrame=playPitchFrame(layout)
+	for _,model in session.Models or{}do
+		local root=modelRoot(model)
+		if not root then continue end
+		local humanoid=model:FindFirstChildOfClass("Humanoid")
+		local clearance=math.max(2.85,(tonumber(humanoid and humanoid.HipHeight)or 0)+root.Size.Y*.5+.15)
+		local localRoot=pitchCFrame:PointToObjectSpace(root.Position)
+		-- Use the stable root height, not the animated rig bounding box. Limb
+		-- movement changes the box every frame and previously caused repeated pivots.
+		if localRoot.Y<clearance-.65 then
+			local targetPosition=playPitchSurfacePosition(layout,root.Position,clearance)
+			local forward=Vector3.new(root.CFrame.LookVector.X,0,root.CFrame.LookVector.Z)
+			if forward.Magnitude<.05 then forward=Vector3.zAxis end
+			model:PivotTo(CFrame.lookAt(targetPosition,targetPosition+forward.Unit))
+			root.AssemblyLinearVelocity=Vector3.new(root.AssemblyLinearVelocity.X,math.max(0,root.AssemblyLinearVelocity.Y),root.AssemblyLinearVelocity.Z)
+			root.AssemblyAngularVelocity=Vector3.zero
+			if session.LastPositions then session.LastPositions[model]=root.Position end
+		end
+	end
+end
+local function playLobbyMarkerPosition(layout:Instance,name:string):Vector3?
+	local marker=childMarker(layout,name)
+	if marker then return marker.Position end
+	local value=layout:GetAttribute(name)
+	return typeof(value)=="Vector3" and value or nil
+end
+local function playLobbyMarkerPositionAny(layout:Instance,names:{string}):Vector3?
+	for _,name in names do
+		local position=playLobbyMarkerPosition(layout,name)
+		if position then return position end
+	end
+	return nil
+end
+local function playLobbyBallPosition(layout:Instance?):Vector3?
+	if not layout then return nil end
+	local position=playLobbyMarkerPositionAny(layout,{"MatchBall","PitchCenter","Ball","KickoffBall","CenterBall"})
+	if not position then return nil end
+	return playPitchSurfacePosition(layout,position,Config.Ball.Radius+.24)
+end
+local function playLobbyModeMarkers(layout:Instance,side:string,teamSize:number):{BasePart}
+	local markers={}
+	local markerRoot=layout:FindFirstChild("Markers")
+	local modeRoot=markerRoot and markerRoot:FindFirstChild(tostring(teamSize).."v"..tostring(teamSize))
+	local searchRoot=modeRoot or markerRoot or layout
+	local sideLower=string.lower(side)
+	local modeText=tostring(teamSize).."v"..tostring(teamSize)
+	for _,item in searchRoot:GetDescendants()do
+		if item:IsA("BasePart")then
+			local itemTeam=tostring(item:GetAttribute("Team")or"")
+			local itemMode=tonumber(item:GetAttribute("Mode"))
+			local name=string.lower(item.Name)
+			local nameMatches=string.find(name,sideLower,1,true)~=nil and string.find(name,modeText,1,true)~=nil and not string.find(name,"gk",1,true) and not string.find(name,"keeper",1,true)
+			if (itemTeam==side and itemMode==teamSize)or nameMatches then
+				table.insert(markers,item)
+			end
+		end
+	end
+	table.sort(markers,function(a,b)
+		local aIndex=tonumber(a:GetAttribute("SlotIndex"))or tonumber(string.match(a.Name,"P(%d+)"))or tonumber(string.match(a.Name,"_(%d+)_"))or 99
+		local bIndex=tonumber(b:GetAttribute("SlotIndex"))or tonumber(string.match(b.Name,"P(%d+)"))or tonumber(string.match(b.Name,"_(%d+)_"))or 99
+		return aIndex<bIndex
+	end)
+	local bySlot={}
+	for _,marker in markers do
+		local slot=tonumber(marker:GetAttribute("SlotIndex"))or tonumber(string.match(marker.Name,"P(%d+)"))or tonumber(string.match(marker.Name,"_(%d+)_"))
+		if slot and not bySlot[slot]then bySlot[slot]=marker end
+	end
+	local ordered={}
+	for index=1,teamSize do
+		if bySlot[index]then table.insert(ordered,bySlot[index])end
+	end
+	if #ordered>0 then return ordered end
+	return markers
+end
+local function playTeamRoleModels(team:{Model}?):(Model?,{Model})
+	local keeper:Model?=nil
+	local fieldPlayers={}
+	for _,model in team or{}do
+		if model:GetAttribute("VTRFiveVFiveAIKeeper")==true or tostring(model:GetAttribute("position")or"")=="GK"then
+			keeper=keeper or model
+		else
+			table.insert(fieldPlayers,model)
+		end
+	end
+	table.sort(fieldPlayers,function(a,b)
+		local aIndex=tonumber(a:GetAttribute("VTRIndex"))or tonumber(a:GetAttribute("ShirtNumber"))or 99
+		local bIndex=tonumber(b:GetAttribute("VTRIndex"))or tonumber(b:GetAttribute("ShirtNumber"))or 99
+		return aIndex<bIndex
+	end)
+	return keeper,fieldPlayers
+end
+local function placeModelFlat(model:Model?,position:Vector3,target:Vector3)
+	local root=modelRoot(model)
+	if not model or not root then return end
+	model:PivotTo(lookAtFlat(position,target))
+	root.AssemblyLinearVelocity=Vector3.zero
+	root.AssemblyAngularVelocity=Vector3.zero
+end
+local function playRigClearance(model:Model?):number
+	local root=modelRoot(model)
+	local humanoid=model and model:FindFirstChildOfClass("Humanoid")
+	return math.max(2.85,(tonumber(humanoid and humanoid.HipHeight)or 0)+(root and root.Size.Y*.5 or 1)+.15)
+end
+local function placeModelAtPlayMarker(layout:Instance,model:Model?,marker:BasePart?,fallbackTarget:Vector3)
+	local root=modelRoot(model)
+	if not model or not root or not marker then return end
+	local surfacePosition=playPitchSurfacePosition(layout,marker.Position,.08)
+	local position=playPitchSurfacePosition(layout,marker.Position,playRigClearance(model))
+	local forward=Vector3.new(fallbackTarget.X-position.X,0,fallbackTarget.Z-position.Z)
+	if forward.Magnitude<.05 then forward=Vector3.zAxis end
+	model:PivotTo(CFrame.lookAt(position,position+forward.Unit))
+	liftModelOntoPlayPitch(layout,model,surfacePosition)
+	root.AssemblyLinearVelocity=Vector3.zero
+	root.AssemblyAngularVelocity=Vector3.zero
+end
+local function applyPlayTeamRing(model:Model?,side:string)
+	local root=modelRoot(model)
+	if not model or not root then return end
+	local old=model:FindFirstChild("VTRPlayTeamRing")
+	if old then old:Destroy()end
+	local ring=Instance.new("Part")
+	ring.Name="VTRPlayTeamRing"
+	ring.Shape=Enum.PartType.Cylinder
+	ring.Material=Enum.Material.Neon
+	ring.Color=side=="Away"and Color3.fromHex("FF2E3A")or Color3.fromHex("167CFF")
+	ring.Transparency=.28
+	ring.Size=Vector3.new(5.8,.08,5.8)
+	ring.CanCollide=false
+	ring.CanTouch=false
+	ring.CanQuery=false
+	ring.Massless=true
+	ring.CastShadow=false
+	ring.Parent=model
+	ring.CFrame=root.CFrame*CFrame.new(0,-2.75,0)
+	local weld=Instance.new("WeldConstraint")
+	weld.Part0=root
+	weld.Part1=ring
+	weld.Parent=ring
+end
+local function applyPlayLobbySpawnLayout(session:any,teamSize:number)
+	local layout=session and session.World and session.World.PlayLobbyLayout
+	if not layout then return end
+	local pitch=session.World.PitchCFrame
+	local center=pitch.Position
+	local homeGoal=playGoalPart(layout,"Home")
+	local awayGoal=playGoalPart(layout,"Away")
+	local function attackTargetFor(side:string):Vector3
+		local goal=side=="Home"and homeGoal or awayGoal
+		return goal and goal.Position or center
+	end
+	local function attackSignFrom(target:Vector3):number
+		local localPoint=pitch:PointToObjectSpace(target)
+		return localPoint.Z>=0 and 1 or-1
+	end
+	local homeAttackTarget=attackTargetFor("Home")
+	local awayAttackTarget=attackTargetFor("Away")
+	session.World.PlayAttackSigns={
+		Home=attackSignFrom(homeAttackTarget),
+		Away=attackSignFrom(awayAttackTarget),
+	}
+	Workspace:SetAttribute("VTRPlayHomeAttackSign",session.World.PlayAttackSigns.Home)
+	Workspace:SetAttribute("VTRPlayAwayAttackSign",session.World.PlayAttackSigns.Away)
+	-- Goal aiming is independent from the map-facing signs used by the camera.
+	Workspace:SetAttribute("VTRPlayHomeAimGoalSign",session.World.PlayAttackSigns.Home)
+	Workspace:SetAttribute("VTRPlayAwayAimGoalSign",session.World.PlayAttackSigns.Away)
+	local ballPosition=playLobbyBallPosition(layout) or center
+	session.World.Ball.CFrame=CFrame.new(ballPosition)
+	session.World.Ball.AssemblyLinearVelocity=Vector3.zero
+	session.World.Ball.AssemblyAngularVelocity=Vector3.zero
+	BallCollisionService.ApplyPlayBall(session.World.Ball)
+	session.World.Folder:SetAttribute("UsesPlayLobbyLayout",true)
+	session.World.PlayTeamSize=teamSize
+	session.World.Folder:SetAttribute("PlayTeamSize",teamSize)
+	for _,side in{"Home","Away"}do
+		local team=session.Teams and session.Teams[side]
+		if not team then continue end
+		local keeper,fieldPlayers=playTeamRoleModels(team)
+		local keeperMarker=playKeeperMarker(layout,side)
+		if keeperMarker and keeper then
+			keeper:SetAttribute("VTRPlayMarkerName",keeperMarker.Name)
+			keeper:SetAttribute("VTRPlayDefendedMarkerSide",side)
+			placeModelAtPlayMarker(layout,keeper,keeperMarker,ballPosition)
+			local keeperRoot=modelRoot(keeper)
+			if keeperRoot then
+				keeper:SetAttribute("VTRPlayKeeperHomePosition",keeperRoot.Position)
+				keeper:SetAttribute("VTRPlayKeeperMarkerName",keeperMarker.Name)
+				if session.LastPositions then session.LastPositions[keeper]=keeperRoot.Position end
+			end
+		end
+		local attackTarget=side=="Home"and homeAttackTarget or awayAttackTarget
+		local markers=playLobbyModeMarkers(layout,side,teamSize)
+		for index,marker in ipairs(markers)do
+			local model=fieldPlayers[index]
+			if model then
+				local position=playPitchSurfacePosition(layout,marker.Position,playRigClearance(model))
+				model:SetAttribute("VTRPlayMarkerName",marker.Name)
+				placeModelAtPlayMarker(layout,model,marker,attackTarget)
+				local placedRoot=modelRoot(model)
+				if placedRoot and session.LastPositions then session.LastPositions[model]=placedRoot.Position end
+				if session.Formation and session.Formation[side]then
+					local localPoint=pitch:PointToObjectSpace(position)
+					local sign=side=="Home"and 1 or-1
+					session.Formation[side][index+1]=Vector2.new(localPoint.X,localPoint.Z/sign)
+				end
+			end
+		end
+	end
+end
 local function colorFromKitValue(value:any,fallback:Color3):Color3
 	if typeof(value)=="Color3"then return value end
 	if type(value)=="string"then
@@ -326,24 +954,109 @@ local function applyAscensionStadium(world:any,setup:any,homeKit:any)
 end
 local function buildWorld(player:Player,setup:any):any
 	local old=Workspace:FindFirstChild("VTRMatch_"..player.UserId);if old then old:Destroy()end
-	local analysisOk,analysis=pcall(StadiumAnalyzer.Analyze,nil);if not analysisOk then warn("[VTR STADIUM ANALYZER] "..tostring(analysis));analysis=nil end
+	if setup and setup.FiveVFive==true then preparePlayPark(setup)end
+	local lobbyLayout=setup and setup.FiveVFive==true and playLobbyLayout() or nil
+	if setup and setup.FiveVFive==true then local analysisDebug=Workspace:FindFirstChild("VTRStadiumAnalysis");if analysisDebug then analysisDebug:Destroy()end end
+	if setup and setup.FiveVFive==true and not lobbyLayout then error("[VTR PLAY] Could not find VOLTRA_PLAY_LOBBY_LAYOUT/VOLTRA_PLAY_LOBBY_LAYOU or a Play park Pitch. Refusing to use old stadium for PLAY.")end
+	if lobbyLayout then configurePlayLobbyCollision(lobbyLayout)end
+	local analysis:any=nil
+	if not lobbyLayout then local analysisOk,result=pcall(StadiumAnalyzer.Analyze,nil);if not analysisOk then warn("[VTR STADIUM ANALYZER] "..tostring(result));result=nil end;analysis=result end
 	local folder=Instance.new("Folder");folder.Name="VTRMatch_"..player.UserId;folder.Parent=Workspace;folder:SetAttribute("StadiumId",setup.StadiumId);folder:SetAttribute("Weather",setup.Weather);folder:SetAttribute("Time",setup.Time)
 	local pitchCFrame:CFrame;local width:number;local length:number
 	local fanStands:{BasePart}=analysis and analysis.FanStands or{};local stands:{BasePart}=analysis and analysis.Stands or{}
-	if analysis then
+	if lobbyLayout then
+		pitchCFrame=lobbyLayout:GetAttribute("PitchCFrame")::CFrame
+		width=tonumber(lobbyLayout:GetAttribute("PitchWidth"))or Config.Pitch.Width
+		length=tonumber(lobbyLayout:GetAttribute("PitchLength"))or Config.Pitch.Length
+		folder:SetAttribute("UsesPlayLobbyLayout",true)
+		folder:SetAttribute("PlayLobbyLayout",lobbyLayout:GetFullName())
+	elseif analysis then
 		pitchCFrame=analysis.PitchCFrame;width=analysis.Width;length=analysis.Length;folder:SetAttribute("UsesExistingStadium",true);if Workspace:GetAttribute("VTRStadiumDebug")==true and(RunService:IsStudio()or game.PrivateServerId~="")then StadiumAnalyzer.PrintReport(analysis);StadiumAnalyzer.CreateDebugMarkers(analysis)end
 	else
 		local center=Vector3.new((player.UserId%100)*350,0,2200);pitchCFrame=CFrame.new(center+Vector3.new(0,.5,0));width=Config.Pitch.Width;length=Config.Pitch.Length
 		part(folder,"Pitch",Vector3.new(width,1,length),CFrame.new(center),Color3.fromHex("173F19"));part(folder,"CenterLine",Vector3.new(width,.08,.45),pitchCFrame,Color3.fromHex("D9D9D9"),false)
 		for _,z in{-length/2-10,length/2+10}do table.insert(stands,part(folder,"Stand",Vector3.new(width+30,24,14),pitchCFrame*CFrame.new(0,11.5,z),Color3.fromHex("111111")))end;for _,x in{-width/2-10,width/2+10}do table.insert(stands,part(folder,"Stand",Vector3.new(14,24,length+10),pitchCFrame*CFrame.new(x,11.5,0),Color3.fromHex("1B1B1B")))end
 	end
-	BallCollisionService.ApplyWorld(folder);BallCollisionService.ApplyGoalNets();local ball=BallFactoryService.Create(folder,pitchCFrame*CFrame.new(0,Config.Ball.Radius+.15,0))
+	BallCollisionService.ApplyWorld(folder);if not lobbyLayout then BallCollisionService.ApplyGoalNets()end;local ballPosition=lobbyLayout and playLobbyBallPosition(lobbyLayout)or nil;local ball=BallFactoryService.Create(folder,ballPosition and CFrame.new(ballPosition)or pitchCFrame*CFrame.new(0,Config.Ball.Radius+.15,0));if lobbyLayout then BallCollisionService.ApplyPlayBall(ball)end
 	local score=Instance.new("Folder");score.Name="Score";score.Parent=folder;local home=Instance.new("IntValue");home.Name="Home";home.Parent=score;local away=home:Clone();away.Name="Away";away.Parent=score
-	return{Folder=folder,Center=pitchCFrame.Position,PitchCFrame=pitchCFrame,Width=width,Length=length,Ball=ball,HomeScore=home,AwayScore=away,Analysis=analysis,FanStands=fanStands,Stands=stands,StandSnapshots={}}
+	return{Folder=folder,Center=pitchCFrame.Position,PitchCFrame=pitchCFrame,Width=width,Length=length,Ball=ball,HomeScore=home,AwayScore=away,Analysis=analysis,FanStands=fanStands,Stands=stands,StandSnapshots={},PlayLobbyLayout=lobbyLayout}
 end
-function Service.new()local action,state=Remotes.Create();local self=setmetatable({Action=action,State=state,Sessions={},PostMatchReturns={},CampaignAscension=nil,Analytics=nil},Service);action.OnServerEvent:Connect(function(player,payload)self:_action(player,payload)end);RunService.Heartbeat:Connect(function(dt)self:_step(dt)end);return self end
+function Service.new()local action,state=Remotes.Create();local self=setmetatable({Action=action,State=state,Sessions={},PostMatchReturns={},CampaignAscension=nil,Analytics=nil,PlayWinPackGrant=nil},Service);action.OnServerEvent:Connect(function(player,payload)self:_action(player,payload)end);RunService.Heartbeat:Connect(function(dt)self:_step(dt)end);return self end
 function Service:SetCampaignAscension(service:any)self.CampaignAscension=service end
 function Service:SetAnalytics(service:any)self.Analytics=service end
+function Service:SetFiveVFiveQueueService(service:any)self.FiveVFiveQueue=service end
+function Service:SetPlayWinPackGrant(callback:any)self.PlayWinPackGrant=callback end
+function Service:AnalyzePlayLobbyLayout(printReport:boolean?):(boolean,string,any?)
+	local layout=playLobbyLayout()
+	if not layout then return false,"VOLTRA_PLAY_LOBBY_LAYOUT or VoltraStreetDisctric/Pitch was not found.",nil end
+	local pitchCFrame,width,length=playPitchFrame(layout)
+	local function roundedVector(position:Vector3)
+		return{X=math.round(position.X*100)/100,Y=math.round(position.Y*100)/100,Z=math.round(position.Z*100)/100}
+	end
+	local function vectorData(position:Vector3)
+		return{World=roundedVector(position),PitchLocal=roundedVector(pitchCFrame:PointToObjectSpace(position))}
+	end
+	local report={
+		Layout=layout:GetFullName(),
+		Root=tostring(layout:GetAttribute("AnalyzedRoot")or""),
+		PitchPart=tostring(layout:GetAttribute("PitchPart")or""),
+		PitchWidth=math.round(width*100)/100,
+		PitchLength=math.round(length*100)/100,
+		PitchCenter=vectorData(pitchCFrame.Position),
+		Special={},
+		Modes={},
+		Warnings={},
+	}
+	for _,name in{"MatchBall","PitchCenter","Home_AI_GK","Away_AI_GK","HomeGoal","AwayGoal","HomeDetection","AwayDetection"}do
+		local instance=childMarker(layout,name)or instanceFromFullName(layout:GetAttribute(name))
+		if instance and instance:IsA("BasePart")then
+			report.Special[name]={Path=instance:GetFullName(),Data=vectorData(instance.Position)}
+		else
+			table.insert(report.Warnings,"Missing "..name)
+		end
+	end
+	for size=1,5 do
+		local mode=tostring(size).."v"..tostring(size)
+		report.Modes[mode]={Home={},Away={}}
+		for _,side in{"Home","Away"}do
+			for _,marker in ipairs(playLobbyModeMarkers(layout,side,size))do
+				table.insert(report.Modes[mode][side],{
+					Name=marker.Name,
+					Path=marker:GetFullName(),
+					Slot=tonumber(marker:GetAttribute("SlotIndex"))or tonumber(string.match(marker.Name,"P(%d+)"))or(#report.Modes[mode][side]+1),
+					Role=tostring(marker:GetAttribute("Role")or string.match(marker.Name,"_P%d+_(.+)$")or""),
+					Data=vectorData(marker.Position),
+				})
+			end
+			if #report.Modes[mode][side]<size then
+				table.insert(report.Warnings,string.format("%s %s has %d/%d player markers",mode,side,#report.Modes[mode][side],size))
+			end
+		end
+	end
+	if printReport~=false then
+		print(string.format("[VTR PLAY LAYOUT] Layout=%s Root=%s Pitch=%s Width=%.2f Length=%.2f",report.Layout,report.Root,report.PitchPart,report.PitchWidth,report.PitchLength))
+		for _,name in{"MatchBall","PitchCenter","Home_AI_GK","Away_AI_GK","HomeGoal","AwayGoal","HomeDetection","AwayDetection"}do
+			local item=report.Special[name]
+			if item then
+				local worldPosition=item.Data.World
+				local localPosition=item.Data.PitchLocal
+				print(string.format("[VTR PLAY LAYOUT] %s world=(%.2f, %.2f, %.2f) local=(%.2f, %.2f, %.2f)",name,worldPosition.X,worldPosition.Y,worldPosition.Z,localPosition.X,localPosition.Y,localPosition.Z))
+			end
+		end
+		for size=1,5 do
+			local mode=tostring(size).."v"..tostring(size)
+			for _,side in{"Home","Away"}do
+				for _,marker in ipairs(report.Modes[mode][side])do
+					local worldPosition=marker.Data.World
+					local localPosition=marker.Data.PitchLocal
+					print(string.format("[VTR PLAY LAYOUT] %s %s slot=%d role=%s marker=%s world=(%.2f, %.2f, %.2f) local=(%.2f, %.2f, %.2f)",mode,side,marker.Slot,marker.Role,marker.Name,worldPosition.X,worldPosition.Y,worldPosition.Z,localPosition.X,localPosition.Y,localPosition.Z))
+				end
+			end
+		end
+		for _,warning in ipairs(report.Warnings)do warn("[VTR PLAY LAYOUT] "..warning)end
+	end
+	return true,"Play lobby layout analyzed.",report
+end
 local TELEMETRY_SCOPE_FIELDS={
 	playability_tutorial_stage_entered={"tutorialStage"},playability_tutorial_stage_duration={"tutorialStage"},playability_tutorial_assistance={"tutorialStage","helpLevel"},playability_tutorial_soft_retry={"tutorialStage"},
 	playability_forced_defensive_switch={"switchMode"},playability_defensive_switch_recommendation={"switchMode","etaBand"},playability_automatic_switch_undone={"previousSwitchReason"},playability_receiver_switch={"switchReason","receiverEtaBand"},
@@ -389,9 +1102,15 @@ function Service:StartMatch(player:Player,setup:any,opponent:Player?,opponentSet
 	finalSetup.PresentationProfile=opponent and"Broadcast"or MatchExperienceConfig.Normalize(finalSetup.PresentationProfile)
 	local format=MatchFormatConfig.Get(finalSetup.MatchFormat)
 	local presentation=MatchExperienceConfig.Get(finalSetup.PresentationProfile)
-	local noPrematch=finalSetup.NoPrematch==true or finalSetup.SkipPrematch==true or finalSetup.NoPresentation==true or finalSetup.FiveVFive==true
+	local rankedMatch=opponent~=nil and finalSetup.FiveVFive~=true
+	if rankedMatch then
+		finalSetup.NoPrematch=true
+		finalSetup.SkipPrematch=true
+	end
+	local playParkIntro=finalSetup.FiveVFive==true and finalSetup.PlayParkIntro==true
+	local noPrematch=rankedMatch or ((finalSetup.NoPrematch==true or finalSetup.SkipPrematch==true or finalSetup.NoPresentation==true or finalSetup.FiveVFive==true) and not playParkIntro)
 	local home=homeRoster or TeamDatabase.GetRoster(finalSetup.HomeTeamId);local away=awayRoster or TeamDatabase.GetRoster(finalSetup.AwayTeamId);if not home or not away then return false,"Selected rosters are unavailable.",nil end
-	local world=buildWorld(player,finalSetup);local teams,formation,kits=TeamSpawnService.Spawn(world.Folder,world.PitchCFrame,world.Width,world.Length,player,home,away,finalSetup);applyStandForFansColors(world,kits and kits.Home);applyAscensionStadium(world,finalSetup,kits and kits.Home);local models={};for _,m in teams.Home do table.insert(models,m)end;for _,m in teams.Away do table.insert(models,m)end;BallCollisionService.ApplyPlayers(models);for _,m in models do m:SetAttribute("VTRSession",player.UserId);m:SetAttribute("VTRRankedMatch",opponent~=nil)end
+	local world=buildWorld(player,finalSetup);world.Ball:SetAttribute("VTRRankedMatch",rankedMatch);local teams,formation,kits=TeamSpawnService.Spawn(world.Folder,world.PitchCFrame,world.Width,world.Length,player,home,away,finalSetup);applyStandForFansColors(world,kits and kits.Home);applyAscensionStadium(world,finalSetup,kits and kits.Home);local models={};for _,m in teams.Home do table.insert(models,m)end;for _,m in teams.Away do table.insert(models,m)end;BallCollisionService.ApplyPlayers(models);for _,m in models do m:SetAttribute("VTRSession",player.UserId);m:SetAttribute("VTRRankedMatch",rankedMatch)end
 	for _,group in{"Width","Depth","Press","Passing","Runs","Shape","Keeper"}do workspace:SetAttribute("TacticalDebug"..group,false)end;workspace:SetAttribute("TacticalDebug",false)
 	local postGoalAnchorGuard=world.Ball:GetPropertyChangedSignal("Anchored"):Connect(function()
 		local untilTime=tonumber(world.Ball:GetAttribute("VTRPostGoalPhysicsUntil"))or 0
@@ -418,8 +1137,9 @@ function Service:StartMatch(player:Player,setup:any,opponent:Player?,opponentSet
 			character:SetAttribute("VTRCinematicParked",true)
 		end
 	end
-	local stats=StatsService.new(models,world.PitchCFrame,world.Width,world.Length);local possession=PossessionService.new(world.Ball,self.State);local animations=MatchAnimationService.new(models);local ballService=BallService.new(world.Ball,possession,self.State,stats,models,animations);local teamControl=TeamControlService.new(self.State,teams,world.Ball,possession,ballService,world.PitchCFrame,world.Width,world.Length,animations);local duration=math.max(60,tonumber(format.RealSeconds)or 300);local practiceMode=finalSetup.ShootingPractice==true
-	local session={Player=player,Players=players,SidePlayers={Home=player,Away=opponent},PlayerSides={[player]="Home"},PlayerState={},StepOwner=player,Ranked=opponent~=nil,ShootingPractice=practiceMode,Setup=finalSetup,World=world,Teams=teams,Kits=kits,Formation=formation,Models=models,Stats=stats,Possession=possession,BallService=ballService,Animations=animations,TeamControl=teamControl,Grounding=BallGroundingService.new(world.Ball,world.PitchCFrame,models),Clock=MatchClockService.new(duration),StaminaService=StaminaService.new(),Remaining=duration,Duration=duration,MatchFormat=finalSetup.MatchFormat,Format=format,PresentationProfile=finalSetup.PresentationProfile,Presentation=presentation,NoPrematch=noPrematch,ClientReady={},PresentationReady={},MatchStartPayloads={},HalfTimeTriggered=false,Phase=practiceMode and"SHOOTING PRACTICE"or"PRE MATCH",Running=false,Ended=false,Accumulator=0,StaminaAccumulator=0,StartedAt=os.clock(),LastPositions={},MovementSpeeds={},BenchData={Home=home.Bench or{},Away=away.Bench or{}},UsedBench={Home={},Away={}},PauseSecondsByPlayer={},PauseRequester=nil,PauseResumeVotes={},PauseGrantIndex=0,PauseTimerAccumulator=0,PrematchSkipUnlockAt=os.clock()+(noPrematch and 0 or math.max(0,tonumber(presentation.SkipLock)or 0)),Connections={postGoalAnchorGuard}}
+	local stats=StatsService.new(models,world.PitchCFrame,world.Width,world.Length);local possession=PossessionService.new(world.Ball,self.State);local animations=MatchAnimationService.new(models);local ballService=BallService.new(world.Ball,possession,self.State,stats,models,animations);local teamControl=TeamControlService.new(self.State,teams,world.Ball,possession,ballService,world.PitchCFrame,world.Width,world.Length,animations);local duration=math.max(60,tonumber(finalSetup.RealSeconds)or tonumber(format.RealSeconds)or 300);local clockOptions=finalSetup.SinglePeriod==true and{SinglePeriod=true,GameDurationSeconds=tonumber(finalSetup.ClockGameSeconds)or 900,NoAddedTime=finalSetup.NoAddedTime==true}or nil;local practiceMode=finalSetup.ShootingPractice==true
+	local session={Player=player,Players=players,SidePlayers={Home=player,Away=opponent},PlayerSides={[player]="Home"},PlayerState={},StepOwner=player,Ranked=rankedMatch,ShootingPractice=practiceMode,Setup=finalSetup,World=world,Teams=teams,Kits=kits,Formation=formation,Models=models,Stats=stats,Possession=possession,BallService=ballService,Animations=animations,TeamControl=teamControl,Grounding=BallGroundingService.new(world.Ball,world.PitchCFrame,models),Clock=MatchClockService.new(duration,clockOptions),StaminaService=StaminaService.new(),Remaining=duration,Duration=duration,MatchFormat=finalSetup.MatchFormat,Format=format,PresentationProfile=finalSetup.PresentationProfile,Presentation=presentation,NoPrematch=noPrematch,ClientReady={},PresentationReady={},MatchStartPayloads={},HalfTimeTriggered=false,Phase=practiceMode and"SHOOTING PRACTICE"or"PRE MATCH",Running=false,Ended=false,Accumulator=0,StaminaAccumulator=0,StartedAt=os.clock(),LastPositions={},MovementSpeeds={},BenchData={Home=home.Bench or{},Away=away.Bench or{}},UsedBench={Home={},Away={}},PauseSecondsByPlayer={},PauseRequester=nil,PauseResumeVotes={},PauseGrantIndex=0,PauseTimerAccumulator=0,PrematchSkipUnlockAt=os.clock()+(noPrematch and 0 or math.max(0,tonumber(presentation.SkipLock)or 0)),Connections={postGoalAnchorGuard}}
+	if finalSetup.FiveVFive==true then applyPlayLobbySpawnLayout(session,tonumber(finalSetup.TeamSize)or 5)end
 	teamControl:SetTelemetry(function(participant:Player,eventName:string,properties:any)self:_track(session,participant,eventName,properties)end)
 	ballService:SetTelemetry(function(model:Model?,eventName:string,properties:any)
 		local side=model and tostring(model:GetAttribute("VTRTeam")or"")or""
@@ -434,7 +1154,10 @@ function Service:StartMatch(player:Player,setup:any,opponent:Player?,opponentSet
 	local homeTactics=sanitizeRuntimeTactics(finalSetup.HomeTactics or finalSetup.TeamTactics)
 	local awayTactics=sanitizeRuntimeTactics(finalSetup.AwayTactics or finalSetup.OpponentTactics)
 	finalSetup.HomeTactics=homeTactics;finalSetup.AwayTactics=awayTactics;finalSetup.HomeTacticPresetId=homeTactics.PresetId;finalSetup.AwayTacticPresetId=awayTactics.PresetId
-	session.Goals=GoalService.new(world.Ball,world.PitchCFrame,world.Width,world.Length,function(team)self:_goal(session,team)end);session.AI=AIService.new(teams,formation,world.PitchCFrame,world.Width,world.Length,finalSetup.Difficulty,world.Ball,possession,ballService,{HomeTactics=homeTactics,AwayTactics=awayTactics});if finalSetup.FirstPlayableMatch==true or finalSetup.WorldCupOnboarding==true or finalSetup.WorldCupTutorial==true then session.AI:SetFirstMatchAssistance(true)end;session.Goalkeepers=GoalkeeperService.new(world.Ball,teams,world.PitchCFrame,world.Width,world.Length,ballService,animations,self.State,session.AI);session.SetPieces=SetPieceService.new(self.State,world,teams,formation,possession,teamControl,ballService,function()return session.Paused==true end);session.OutOfBounds=OutOfBoundsService.new(world.Ball,world.PitchCFrame,world.Width,world.Length,ballService,function(kind,restartTeam,location)self:_startSetPiece(session,kind,restartTeam,location)end)
+	session.Goals=GoalService.new(world.Ball,world.PitchCFrame,world.Width,world.Length,function(team)self:_goal(session,team)end);session.AI=AIService.new(teams,formation,world.PitchCFrame,world.Width,world.Length,finalSetup.Difficulty,world.Ball,possession,ballService,{HomeTactics=homeTactics,AwayTactics=awayTactics});if finalSetup.FirstPlayableMatch==true or finalSetup.WorldCupOnboarding==true or finalSetup.WorldCupTutorial==true then session.AI:SetFirstMatchAssistance(true)end;session.Goalkeepers=GoalkeeperService.new(world.Ball,teams,world.PitchCFrame,world.Width,world.Length,ballService,animations,self.State,session.AI);if finalSetup.FiveVFive==true and session.Goalkeepers.SetPlayMode then session.Goalkeepers:SetPlayMode(true)end;session.SetPieces=SetPieceService.new(self.State,world,teams,formation,possession,teamControl,ballService,function()return session.Paused==true end);session.OutOfBounds=OutOfBoundsService.new(world.Ball,world.PitchCFrame,world.Width,world.Length,ballService,function(kind,restartTeam,location)self:_startSetPiece(session,kind,restartTeam,location)end)
+	if finalSetup.FiveVFive==true and world.PlayLobbyLayout and session.OutOfBounds then
+		session.OutOfBounds.WallBoundaryMargin=math.clamp(math.min(world.Width,world.Length)*.14,10,18)
+	end
 	if finalSetup.CampaignAscension==true and session.AI and session.AI.UpdateTactics then
 		if type(finalSetup.AscensionOpponentTactics)=="table"then session.AI:UpdateTactics("Away",sanitizeRuntimeTactics(finalSetup.AscensionOpponentTactics))end
 		if type(finalSetup.AscensionCounterPlan)=="string"and finalSetup.AscensionCounterPlan~=""then session.AI:UpdateTactics("Home",sanitizeRuntimeTactics({Identity=finalSetup.AscensionCounterPlan}))end
@@ -448,8 +1171,16 @@ function Service:StartMatch(player:Player,setup:any,opponent:Player?,opponentSet
 		end
 		session.AI:SetManualTackleSides(manualTackleSides)
 	end
-	session.Referee=RefereeService.new(self.State,stats,function(restartTeam:string,location:Vector3,restartKind:string?,forcedTaker:Model?)if not session.Ended then self:_startSetPiece(session,restartKind or "FreeKick",restartTeam,location,forcedTaker)end end,world.PitchCFrame,world.Width,world.Length);session.Referee.RedCardsEnabled=finalSetup.RedCardsEnabled~=false;ballService:SetReferee(session.Referee)
-	session.Offside=OffsideService.new(self.State,stats,teams,world.PitchCFrame,function(restartTeam:string,location:Vector3)if not session.Ended then session.World.Ball:SetAttribute("VTRRestartDisplayKind","Offside");self:_startSetPiece(session,"FreeKick",restartTeam,location)end end);ballService:SetOffsideService(session.Offside)
+	if finalSetup.FiveVFive==true then
+		session.Referee=nil
+		session.Offside=nil
+		session.OffsideDisabled=true
+		ballService:SetReferee(nil)
+		ballService:SetOffsideService(nil)
+	else
+		session.Referee=RefereeService.new(self.State,stats,function(restartTeam:string,location:Vector3,restartKind:string?,forcedTaker:Model?)if not session.Ended then self:_startSetPiece(session,restartKind or "FreeKick",restartTeam,location,forcedTaker)end end,world.PitchCFrame,world.Width,world.Length);session.Referee.RedCardsEnabled=finalSetup.RedCardsEnabled~=false;ballService:SetReferee(session.Referee)
+		session.Offside=OffsideService.new(self.State,stats,teams,world.PitchCFrame,function(restartTeam:string,location:Vector3)if not session.Ended then session.World.Ball:SetAttribute("VTRRestartDisplayKind","Offside");self:_startSetPiece(session,"FreeKick",restartTeam,location)end end);ballService:SetOffsideService(session.Offside)
+	end
 	if finalSetup.WorldCupOnboarding==true then
 		session.WorldCupOnboarding=true
 		session.WorldCupTutorial=finalSetup.WorldCupTutorial==true
@@ -480,6 +1211,9 @@ function Service:StartMatch(player:Player,setup:any,opponent:Player?,opponentSet
 			model:SetAttribute("VTRUserId",nil)
 		end
 	end
+	if session.Ranked==true then
+		self:_positionPrematchKickoff(session)
+	end
 	for _,participant in players do
 		local side=session.PlayerSides[participant]
 		local activePlayer=watchMode and(teams.Home[10]or teams.Home[1])or teamControl:Register(participant,side)
@@ -490,7 +1224,7 @@ function Service:StartMatch(player:Player,setup:any,opponent:Player?,opponentSet
 				activePlayer=tutorialStarter
 			end
 		end
-		local payload={Type="MatchStarted",MatchSessionId=world.Folder.Name,Ranked=session.Ranked,WatchMode=watchMode,PracticeMode=practiceMode,DeveloperAccess=aiLabAccess(participant)and not session.Ranked and not worldCupSession(session),Setup=finalSetup,MatchFormat=session.MatchFormat,PresentationProfile=session.PresentationProfile,PresentationDuration=tonumber(presentation.Duration)or 8,ForceCameraMode=finalSetup.ForceCameraMode,NoPrematch=noPrematch,PrematchSkipDelay=(practiceMode or noPrematch)and 0 or math.max(0,tonumber(presentation.SkipLock)or 0),ControlledSide=side,Opponent=opponent and(opponent==participant and player.Name or opponent.Name)or(watchMode and"AI vs AI"or(practiceMode and"Goalkeeper"or"AI")),WorldName=world.Folder.Name,Ball=world.Ball,Home=home.Team.teamName,Away=away.Team.teamName,HomeSummary=homeSummary,AwaySummary=awaySummary,HomeLogo=home.Team.logo,AwayLogo=away.Team.logo,HomeFlagImage=home.Team.FlagImage or home.Team.flagImage or homeSummary.FlagImage or homeSummary.flagImage,AwayFlagImage=away.Team.FlagImage or away.Team.flagImage or awaySummary.FlagImage or awaySummary.flagImage,HomeBadgeIdentity=home.Team.BadgeIdentity or home.Team.badgeIdentity or homeSummary.BadgeIdentity or homeSummary.badgeIdentity,AwayBadgeIdentity=away.Team.BadgeIdentity or away.Team.badgeIdentity or awaySummary.BadgeIdentity or awaySummary.badgeIdentity,HomeColor=home.Team.colors.Primary,AwayColor=away.Team.colors.Primary,HomeTeamId=home.Team.teamId,AwayTeamId=away.Team.teamId,HomeKitData=kits and kits.Home or nil,AwayKitData=kits and kits.Away or nil,HomeFormation=home.Formation or home.Team.formation or finalSetup.HomeFormation or "4-3-3",AwayFormation=away.Formation or away.Team.formation or finalSetup.AwayFormation or "4-3-3",HomeSetup={Formation=home.Formation or home.Team.formation or "4-3-3"},AwaySetup={Formation=away.Formation or away.Team.formation or "4-3-3"},HomeLineup=home.StartingXI or{},AwayLineup=away.StartingXI or{},HomeBench=home.Bench or{},AwayBench=away.Bench or{},Duration=session.Remaining,Difficulty=finalSetup.Difficulty,ActivePlayer=activePlayer,ActivePlayerName=activePlayer and activePlayer.Name or nil,TeamModels=teams,PitchCFrame=world.PitchCFrame,PitchWidth=world.Width,PitchLength=world.Length}
+		local payload={Type="MatchStarted",MatchSessionId=world.Folder.Name,Ranked=session.Ranked,FiveVFive=finalSetup.FiveVFive==true,WatchMode=watchMode,PracticeMode=practiceMode,DeveloperAccess=aiLabAccess(participant)and not session.Ranked and not worldCupSession(session),Setup=finalSetup,MatchFormat=session.MatchFormat,PresentationProfile=session.PresentationProfile,PresentationDuration=playParkIntro and 4 or tonumber(presentation.Duration)or 8,PlayParkName=finalSetup.PlayParkName,PlayParkImage=finalSetup.PlayParkImage,PlayPlayers=finalSetup.PlayPlayers,HomeOverall=homeSummary.Overall or homeSummary.overall,AwayOverall=awaySummary.Overall or awaySummary.overall,ForceCameraMode=finalSetup.ForceCameraMode,NoPrematch=noPrematch,PrematchSkipDelay=(practiceMode or noPrematch)and 0 or math.max(0,tonumber(presentation.SkipLock)or 0),ControlledSide=side,Opponent=opponent and(opponent==participant and player.Name or opponent.Name)or(watchMode and"AI vs AI"or(practiceMode and"Goalkeeper"or"AI")),WorldName=world.Folder.Name,Ball=world.Ball,Home=home.Team.teamName,Away=away.Team.teamName,HomeSummary=homeSummary,AwaySummary=awaySummary,HomeLogo=home.Team.logo,AwayLogo=away.Team.logo,HomeFlagImage=home.Team.FlagImage or home.Team.flagImage or homeSummary.FlagImage or homeSummary.flagImage,AwayFlagImage=away.Team.FlagImage or away.Team.flagImage or awaySummary.FlagImage or awaySummary.flagImage,HomeBadgeIdentity=home.Team.BadgeIdentity or home.Team.badgeIdentity or homeSummary.BadgeIdentity or homeSummary.badgeIdentity,AwayBadgeIdentity=away.Team.BadgeIdentity or away.Team.badgeIdentity or awaySummary.BadgeIdentity or awaySummary.badgeIdentity,HomeColor=home.Team.colors.Primary,AwayColor=away.Team.colors.Primary,HomeTeamId=home.Team.teamId,AwayTeamId=away.Team.teamId,HomeKitData=kits and kits.Home or nil,AwayKitData=kits and kits.Away or nil,HomeFormation=home.Formation or home.Team.formation or finalSetup.HomeFormation or "4-3-3",AwayFormation=away.Formation or away.Team.formation or finalSetup.AwayFormation or "4-3-3",HomeSetup={Formation=home.Formation or home.Team.formation or "4-3-3"},AwaySetup={Formation=away.Formation or away.Team.formation or "4-3-3"},HomeLineup=home.StartingXI or{},AwayLineup=away.StartingXI or{},HomeBench=home.Bench or{},AwayBench=away.Bench or{},Duration=session.Remaining,Difficulty=finalSetup.Difficulty,ActivePlayer=activePlayer,ActivePlayerName=activePlayer and activePlayer.Name or nil,TeamModels=teams,PitchCFrame=world.PitchCFrame,PitchWidth=world.Width,PitchLength=world.Length}
 		session.MatchStartPayloads[participant]=payload
 		self.State:FireClient(participant,payload)
 		self:_track(session,participant,"playability_runtime_ready",{stageDuration=os.clock()-session.StartedAt})
@@ -566,8 +1300,12 @@ local FIVE_V_FIVE_SLOTS = {
 }
 
 local function fiveVFiveSlots(teamSize:number): {any}
-	teamSize = math.clamp(math.floor(tonumber(teamSize) or 5), 3, 5)
-	if teamSize == 3 then
+	teamSize = math.clamp(math.floor(tonumber(teamSize) or 5), 1, 5)
+	if teamSize == 1 then
+		return {FIVE_V_FIVE_SLOTS[1], FIVE_V_FIVE_SLOTS[5]}
+	elseif teamSize == 2 then
+		return {FIVE_V_FIVE_SLOTS[1], FIVE_V_FIVE_SLOTS[3], FIVE_V_FIVE_SLOTS[5]}
+	elseif teamSize == 3 then
 		return {FIVE_V_FIVE_SLOTS[1], FIVE_V_FIVE_SLOTS[2], FIVE_V_FIVE_SLOTS[3], FIVE_V_FIVE_SLOTS[5]}
 	elseif teamSize == 4 then
 		return {FIVE_V_FIVE_SLOTS[1], FIVE_V_FIVE_SLOTS[2], FIVE_V_FIVE_SLOTS[3], FIVE_V_FIVE_SLOTS[4], FIVE_V_FIVE_SLOTS[5]}
@@ -579,32 +1317,74 @@ local function fiveVFiveCard(name: string, userId: number?, slot: any, index: nu
 	builder = userId and userId > 0 and PlayBuilderConfig.Normalize(builder) or nil
 	local stats = builder and PlayBuilderConfig.StatsFor(builder) or nil
 	local role = tostring(slot.Position or builder and builder.Role or "MID")
+	local autoKeeper = role == "GK" and (not userId or userId <= 0)
+	local mainStats = {
+		PAC = stats and stats.PAC or (autoKeeper and 48 or 70),
+		SHO = stats and stats.SHO or (autoKeeper and 35 or 70),
+		PAS = stats and stats.PAS or (autoKeeper and 68 or 70),
+		DRI = stats and stats.DRI or (autoKeeper and 42 or 70),
+		DEF = stats and stats.DEF or (autoKeeper and 74 or 70),
+		PHY = stats and stats.PHY or (autoKeeper and 72 or 70),
+	}
 	return {
 		playerId = "fivevfive_" .. tostring(userId or index) .. "_" .. tostring(index),
 		AppearanceUserId = userId,
 		UserId = userId,
+		PreserveAvatarAppearance = userId and userId > 0 or false,
 		cardInstanceId = "",
 		displayName = name,
 		shortName = name,
 		bestPosition = role,
 		Position = role,
-		overall = stats and stats.overall or 70,
+		overall = stats and stats.overall or (autoKeeper and 72 or 70),
 		rarity = "Common",
 		cardType = "MyPlayer",
-		PAC = stats and stats.PAC or 70,
-		SHO = stats and stats.SHO or 70,
-		PAS = stats and stats.PAS or 70,
-		DRI = stats and stats.DRI or 70,
-		DEF = stats and stats.DEF or 70,
-		PHY = stats and stats.PHY or 70,
-		acceleration = stats and stats.acceleration or 70,
+		MainStats = mainStats,
+		mainStats = mainStats,
+		DetailedStats = stats,
+		detailedStats = stats,
+		PAC = mainStats.PAC,
+		SHO = mainStats.SHO,
+		PAS = mainStats.PAS,
+		DRI = mainStats.DRI,
+		DEF = mainStats.DEF,
+		PHY = mainStats.PHY,
+		acceleration = stats and stats.acceleration or (autoKeeper and 42 or 70),
+		sprintSpeed = stats and stats.sprintSpeed or (autoKeeper and 42 or 70),
 		agility = stats and stats.agility or 70,
 		stamina = stats and stats.stamina or 70,
 		shotPower = stats and stats.shotPower or 70,
 		longShots = stats and stats.longShots or 70,
+		finishing = stats and stats.finishing or 70,
+		shortPassing = stats and stats.shortPassing or 70,
+		longPassing = stats and stats.longPassing or 70,
+		vision = stats and stats.vision or 70,
+		crossing = stats and stats.crossing or 70,
+		curve = stats and stats.curve or 70,
+		fkAccuracy = stats and stats.fkAccuracy or 70,
+		penalties = stats and stats.penalties or 70,
+		volleys = stats and stats.volleys or 70,
 		standingTackle = stats and stats.standingTackle or 70,
 		slidingTackle = stats and stats.slidingTackle or 70,
+		defensiveAwareness = stats and stats.defensiveAwareness or 70,
+		interceptions = stats and stats.interceptions or 70,
 		dribbling = stats and stats.dribbling or 70,
+		ballControl = stats and stats.ballControl or 70,
+		balance = stats and stats.balance or 70,
+		reactions = stats and stats.reactions or (autoKeeper and 78 or 70),
+		gkDiving = autoKeeper and 76 or nil,
+		gkReflexes = autoKeeper and 78 or nil,
+		gkHandling = autoKeeper and 72 or nil,
+		gkPositioning = autoKeeper and 76 or nil,
+		VTRPlaySimpleKeeper = autoKeeper,
+		strength = stats and stats.strength or 70,
+		aggression = stats and stats.aggression or 70,
+		jumping = stats and stats.jumping or 70,
+		headingAccuracy = stats and stats.headingAccuracy or 70,
+		attackingPosition = stats and stats.attackingPosition or 70,
+		composure = stats and stats.composure or 70,
+		skillMoves = stats and stats.skillMoves or 1,
+		weakFoot = stats and stats.weakFoot or 3,
 		positions = {role},
 		PlayBuilder = builder,
 		PlayArchetype = builder and builder.Archetype or nil,
@@ -641,10 +1421,10 @@ local function fiveVFiveTeam(side: string, players: {Player}, color: string, acc
 	return {
 		Team = {
 			teamId = "fivevfive_" .. string.lower(side),
-			teamName = side == "Home" and "5V5 HOME" or "5V5 AWAY",
+			teamName = side == "Home" and "PLAY HOME" or "PLAY AWAY",
 			logo = side == "Home" and "H" or "A",
 			country = "ONLINE",
-			league = "5V5",
+			league = "PLAY",
 			overall = teamOverall,
 			attack = teamOverall,
 			midfield = teamOverall,
@@ -664,7 +1444,7 @@ local function fiveVFiveTeam(side: string, players: {Player}, color: string, acc
 end
 
 function Service:StartFiveVFiveMatch(participants: {Player}, data: any): (boolean, string, any?)
-	local teamSize = math.clamp(math.floor(tonumber(data and data.TeamSize) or 5), 3, 5)
+	local teamSize = math.clamp(math.floor(tonumber(data and data.TeamSize) or 5), 1, 5)
 	local required = teamSize * 2
 	if #participants < required then return false, "Need " .. tostring(required) .. " players for this lobby.", nil end
 	for _, participant in participants do self:EndMatch(participant, false) end
@@ -701,9 +1481,14 @@ function Service:StartFiveVFiveMatch(participants: {Player}, data: any): (boolea
 			end
 		end
 	end
-	if #homePlayers ~= teamSize or #awayPlayers ~= teamSize then return false, "5v5 teams were not assigned correctly.", nil end
+	if #homePlayers ~= teamSize or #awayPlayers ~= teamSize then return false, "PLAY teams were not assigned correctly.", nil end
 	local setup = {
-		MatchLength = 8,
+		MatchLength = 3,
+		MatchFormat = "Quick",
+		RealSeconds = 5 * 60,
+		SinglePeriod = true,
+		ClockGameSeconds = 5 * 60,
+		NoAddedTime = true,
 		Difficulty = "World Class",
 		MatchType = "FiveVFive",
 		HomeTeamId = "fivevfive_home",
@@ -714,8 +1499,11 @@ function Service:StartFiveVFiveMatch(participants: {Player}, data: any): (boolea
 		Time = "Evening",
 		Completed = true,
 		FiveVFive = true,
-		SkipPrematch = true,
-		NoPresentation = true,
+		TeamSize = teamSize,
+		PlayParkIntro = true,
+		PlayPlayers = data and data.Players or nil,
+		SkipPrematch = false,
+		NoPresentation = false,
 		RedCardsEnabled = false,
 		ForceCameraMode = "PlayThirdPerson",
 	}
@@ -726,13 +1514,13 @@ function Service:StartFiveVFiveMatch(participants: {Player}, data: any): (boolea
 	local session = self:GetSession(homePlayers[1])
 	if not session then return false, "5v5 session did not start.", nil end
 	session.FiveVFive = true
+	session.PlayWinPackGrant = self.PlayWinPackGrant
 	session.MatchId = tostring(data and data.MatchId or HttpService:GenerateGUID(false))
 	session.ReturnPlaceId = tonumber(data and data.ReturnPlaceId) or game.PlaceId
 	local function attachParticipant(participant: Player, side: string, model: Model?)
 		local character = participant.Character
 		local hum = character and character:FindFirstChildOfClass("Humanoid")
 		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if not hum or not character or not root then return end
 		if not table.find(session.Players, participant) then table.insert(session.Players, participant) end
 		session.PlayerSides[participant] = side
 		self.Sessions[participant] = session
@@ -742,19 +1530,24 @@ function Service:StartFiveVFiveMatch(participants: {Player}, data: any): (boolea
 			SprintRequested = false,
 			SprintActual = false,
 			SprintLastSignalAt = 0,
-			PreviousSpeed = hum.WalkSpeed,
-			PreviousJump = hum.JumpPower,
-			ReturnCFrame = character:GetPivot(),
+			PreviousSpeed = hum and hum.WalkSpeed or 16,
+			PreviousJump = hum and hum.JumpPower or 50,
+			ReturnCFrame = character and character:GetPivot() or CFrame.new(),
 		}
 		session.PauseSecondsByPlayer[participant] = session.PauseSecondsByPlayer[participant] or 60
-		character:PivotTo(session.World.PitchCFrame * CFrame.new(side == "Home" and -18 or 18, -85, 0))
-		root.Anchored = true
-		root.AssemblyLinearVelocity = Vector3.zero
-		root.AssemblyAngularVelocity = Vector3.zero
-		character:SetAttribute("VTRParked", true)
-		character:SetAttribute("VTRCinematicParked", true)
-		hum.WalkSpeed = 0
-		hum.JumpPower = 0
+		CharacterVisibilityService.HidePlayer(participant, "PlayMatch")
+		CharacterVisibilityService.ShowPlayer(participant, "PlayQueue")
+		CharacterVisibilityService.ShowPlayer(participant, "PlayLobby")
+		if character and hum and root then
+			character:PivotTo(session.World.PitchCFrame * CFrame.new(side == "Home" and -18 or 18, -85, 0))
+			root.Anchored = true
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+			character:SetAttribute("VTRParked", true)
+			character:SetAttribute("VTRCinematicParked", true)
+			hum.WalkSpeed = 0
+			hum.JumpPower = 0
+		end
 		participant:SetAttribute("VTRInMatch", true)
 		if model then
 			session.TeamControl.PlayerSides[participant] = side
@@ -766,29 +1559,35 @@ function Service:StartFiveVFiveMatch(participants: {Player}, data: any): (boolea
 			model:SetAttribute("VTRFiveVFiveAssignedUserId", participant.UserId)
 		end
 	end
+	local _,homeFieldPlayers=playTeamRoleModels(session.Teams.Home)
+	local _,awayFieldPlayers=playTeamRoleModels(session.Teams.Away)
 	for index, participant in homePlayers do
-		local model = session.Teams.Home[index + 1]
+		local model = homeFieldPlayers[index]
 		attachParticipant(participant, "Home", model)
 	end
 	for index, participant in awayPlayers do
-		local model = session.Teams.Away[index + 1]
+		local model = awayFieldPlayers[index]
 		attachParticipant(participant, "Away", model)
 	end
 	for _, model in session.Teams.Home do
 		model:SetAttribute("VTRFiveVFive", true)
+		applyPlayTeamRing(model,"Home")
 		if tostring(model:GetAttribute("position") or "") == "GK" then
 			model:SetAttribute("VTRFiveVFiveAIKeeper", true)
 			model:SetAttribute("controlledByUser", false)
-			model:SetAttribute("aiControlled", true)
+			model:SetAttribute("aiControlled", false)
+			model:SetAttribute("AIAssignment","GoalkeeperPosition")
 			model:SetAttribute("VTRUserId", nil)
 		end
 	end
 	for _, model in session.Teams.Away do
 		model:SetAttribute("VTRFiveVFive", true)
+		applyPlayTeamRing(model,"Away")
 		if tostring(model:GetAttribute("position") or "") == "GK" then
 			model:SetAttribute("VTRFiveVFiveAIKeeper", true)
 			model:SetAttribute("controlledByUser", false)
-			model:SetAttribute("aiControlled", true)
+			model:SetAttribute("aiControlled", false)
+			model:SetAttribute("AIAssignment","GoalkeeperPosition")
 			model:SetAttribute("VTRUserId", nil)
 		end
 	end
@@ -805,8 +1604,14 @@ function Service:StartFiveVFiveMatch(participants: {Player}, data: any): (boolea
 			ForceCameraMode = "PlayThirdPerson",
 			WatchMode = false,
 			PracticeMode = false,
-			NoPrematch = true,
+			NoPrematch = false,
 			PrematchSkipDelay = 0,
+			PresentationDuration = 4,
+			PlayParkName = session.Setup and session.Setup.PlayParkName or "VOLTRA PARK",
+			PlayParkImage = session.Setup and session.Setup.PlayParkImage or nil,
+			PlayPlayers = data and data.Players or nil,
+			HomeOverall = summaryHome.overall,
+			AwayOverall = summaryAway.overall,
 			ControlledSide = side,
 			Opponent = side == "Home" and "5V5 AWAY" or "5V5 HOME",
 			WorldName = session.World.Folder.Name,
@@ -843,7 +1648,25 @@ function Service:StartFiveVFiveMatch(participants: {Player}, data: any): (boolea
 		self.State:FireClient(participant, startPayload)
 	end
 	for _, participant in session.Players do fireStart(participant) end
-	return true, "5v5 match loaded.", payload
+	for _, participant in session.Players do
+		session.ClientReady[participant] = true
+	end
+	task.delay(2, function()
+		if session.Ended or session.Running or session.Phase ~= "PRE MATCH" then return end
+		applyPlayLobbySpawnLayout(session, teamSize)
+	end)
+	task.delay(4.15, function()
+		if session.Ended or session.Running or session.Phase ~= "PRE MATCH" then return end
+		applyPlayLobbySpawnLayout(session, teamSize)
+		session.PrematchSkipped = true
+		self:_startSetPiece(session, "Kickoff", "Home", session.World.PitchCFrame.Position)
+	end)
+	task.delay(5.5, function()
+		if session.Ended or session.Running or session.Phase ~= "PRE MATCH" then return end
+		session.PrematchSkipped = true
+		self:_startSetPiece(session, "Kickoff", "Home", session.World.PitchCFrame.Position)
+	end)
+	return true, tostring(teamSize) .. "v" .. tostring(teamSize) .. " match loaded.", payload
 end
 
 function Service:GetFiveVFiveSession(matchId: string): any?
@@ -972,6 +1795,88 @@ function Service:RejoinFiveVFivePlayer(player: Player, data: any): (boolean, str
 	}
 	self.State:FireClient(player, payload)
 	return true, "Rejoined 5v5 match."
+end
+
+function Service:_fiveVFiveTeamSize(session:any): number
+	return math.clamp(math.floor(tonumber(session and session.Setup and session.Setup.TeamSize) or tonumber(session and session.TeamSize) or 5), 1, 5)
+end
+
+function Service:_releaseFiveVFiveActive(player: Player?)
+	if player and self.FiveVFiveQueue and self.FiveVFiveQueue.ReleaseActivePlayer then
+		pcall(function()
+			self.FiveVFiveQueue:ReleaseActivePlayer(player)
+		end)
+	end
+end
+
+function Service:_releaseFiveVFiveMatch(session:any)
+	if session and session.FiveVFive==true and self.FiveVFiveQueue and self.FiveVFiveQueue.ReleaseActiveMatch then
+		pcall(function()
+			self.FiveVFiveQueue:ReleaseActiveMatch({Players = session.Players or {}})
+		end)
+	end
+end
+
+function Service:_detachFiveVFivePlayer(session:any, player: Player, reason:string?, notifyClient:boolean): boolean
+	if not session or session.FiveVFive~=true then return false end
+	local side=session.PlayerSides and session.PlayerSides[player] or "Home"
+	local homeScore=session.World and session.World.HomeScore and session.World.HomeScore.Value or 0
+	local awayScore=session.World and session.World.AwayScore and session.World.AwayScore.Value or 0
+	local assigned=session.TeamControl and session.TeamControl.GetActive and session.TeamControl:GetActive(player) or nil
+	if assigned then
+		assigned:SetAttribute("VTRFiveVFiveAssignedUserId", nil)
+		assigned:SetAttribute("VTRUserId", nil)
+		assigned:SetAttribute("controlledByUser", false)
+		assigned:SetAttribute("aiControlled", true)
+	end
+	if notifyClient and player.Parent==Players then
+		self.State:FireClient(player,{Type="MatchEnded",Ranked=false,FiveVFive=true,LocalSide=side,Result="Left",Forfeit=false,ForfeitReason=reason or "Leave",Home=homeScore,Away=awayScore,ResultDelay=0,PostMatchSummarySeconds=0,NextMatchInputSeconds=1})
+	end
+	local character=player.Character
+	local state=session.PlayerState and session.PlayerState[player]
+	if character then
+		local accountRoot=character:FindFirstChild("HumanoidRootPart")::BasePart?
+		if accountRoot then accountRoot.Anchored=false;accountRoot.AssemblyLinearVelocity=Vector3.zero;accountRoot.AssemblyAngularVelocity=Vector3.zero end
+		character:SetAttribute("VTRParked",nil);character:SetAttribute("VTRCinematicParked",nil);character:SetAttribute("VTRSession",nil);character:SetAttribute("VTRSprinting",nil)
+		character:PivotTo(safeReturnCFrame(state))
+		local humanoid=character:FindFirstChildOfClass("Humanoid")
+		if humanoid then humanoid.WalkSpeed=state and state.PreviousSpeed or 16;humanoid.JumpPower=state and state.PreviousJump or 50;humanoid.AutoRotate=true;humanoid.PlatformStand=false;humanoid.Sit=false;humanoid.Health=math.max(1,humanoid.MaxHealth)end
+	end
+	if session.LocalPausedPlayers then session.LocalPausedPlayers[player]=nil end
+	if session.TeamControl then session.TeamControl:Destroy(player)end
+	self.Sessions[player]=nil
+	if session.PlayerSides then session.PlayerSides[player]=nil end
+	if session.PlayerState then session.PlayerState[player]=nil end
+	if session.PauseSecondsByPlayer then session.PauseSecondsByPlayer[player]=nil end
+	for index=#(session.Players or{}),1,-1 do
+		if session.Players[index]==player then table.remove(session.Players,index)end
+	end
+	if player.Parent==Players then player:SetAttribute("VTRInMatch",false)end
+	CharacterVisibilityService.ShowPlayer(player, "PlayQueue")
+	CharacterVisibilityService.ShowPlayer(player, "PlayLobby")
+	CharacterVisibilityService.ShowPlayer(player, "PlayMatch")
+	self:_releaseFiveVFiveActive(player)
+	if session.StepOwner==player then session.StepOwner=session.Players and session.Players[1] or nil end
+	if #(session.Players or{})<=0 then
+		session.Ended=true
+		session.Running=false
+		if session.LinkDebug then session.LinkDebug:Destroy()end
+		if session.AI then session.AI:Destroy()end
+		if session.Animations then session.Animations:Destroy()end
+		if session.OfficialAnimations then session.OfficialAnimations:Destroy()end
+		restoreStandVisuals(session.World)
+		if session.World and session.World.Folder and session.World.Folder.Parent then session.World.Folder:Destroy()end
+	end
+	return true
+end
+
+function Service:ClearFiveVFivePlayer(player: Player, reason: string?): boolean
+	local session=self.Sessions[player]
+	if not session or session.FiveVFive~=true then return false end
+	if self:_fiveVFiveTeamSize(session)<=1 then
+		return self:EndMatch(player,false)
+	end
+	return self:_detachFiveVFivePlayer(session,player,reason or"NewLobby",false)
 end
 
 function Service:GetSession(player:Player):any?return self.Sessions[player]end
@@ -1265,7 +2170,7 @@ function Service:_startPrematchPresentation(session:any)
 	session.PresentationActive=true
 	session.PresentationStartedAt=os.clock()
 	for _,participant in session.Players do self:_track(session,participant,"playability_presentation_started",{})end
-	local duration=math.max(1,tonumber(session.Presentation and session.Presentation.Duration)or 8)
+	local duration=session.Setup and session.Setup.PlayParkIntro==true and 4 or math.max(1,tonumber(session.Presentation and session.Presentation.Duration)or 8)
 	self:_positionPrematchKickoff(session)
 	session.PresentationActive=true
 	task.spawn(function()
@@ -1390,7 +2295,7 @@ function Service:_setPlayersFrozen(session:any,frozen:boolean)
 		for _,state in session.PlayerState or{}do state.SprintRequested=false;state.SprintActual=false;state.SprintLastSignalAt=0 end
 	end
 	for _,model in session.Models do
-		model:SetAttribute("VTRFrozen",frozen)
+		model:SetAttribute("VTRFrozen",frozen and true or nil)
 		local humanoid=model:FindFirstChildOfClass("Humanoid")
 		local root=model:FindFirstChild("HumanoidRootPart")::BasePart?
 		if humanoid then
@@ -1465,6 +2370,7 @@ end
 function Service:_releasePlayersForLive(session:any)
 	for _,model in session.Models do
 		if model:GetAttribute("VTRSentOff")==true then continue end
+		model:SetAttribute("VTRFrozen",nil)
 		model:SetAttribute("VTRFrozenIdle",nil)
 		model:SetAttribute("VTRForceIdle",nil)
 		if model:GetAttribute("VTRPresentationState")~=nil then model:SetAttribute("VTRPresentationState",nil)end
@@ -1484,6 +2390,9 @@ function Service:_releasePlayersForLive(session:any)
 			root.Anchored=false
 			root.AssemblyLinearVelocity=Vector3.zero
 			root.AssemblyAngularVelocity=Vector3.zero
+			local assignedUserId=tonumber(model:GetAttribute("VTRFiveVFiveAssignedUserId"))
+			local assignedPlayer=assignedUserId and Players:GetPlayerByUserId(assignedUserId)or nil
+			if assignedPlayer then pcall(function()root:SetNetworkOwner(assignedPlayer)end)end
 		end
 	end
 end
@@ -1496,7 +2405,13 @@ local function reviveMatchBallForKickoff(session:any,reason:string?)
 	end
 
 	pcall(function()GoalShotPassThroughService.Clear(ball)end)
-	pcall(function()BallCollisionService.ApplyBall(ball)end)
+	pcall(function()
+		if session.FiveVFive==true then
+			BallCollisionService.ApplyPlayBall(ball)
+		else
+			BallCollisionService.ApplyBall(ball)
+		end
+	end)
 
 	ball.Anchored=false
 	ball.CanCollide=true
@@ -1507,7 +2422,9 @@ local function reviveMatchBallForKickoff(session:any,reason:string?)
 	pcall(function()ball.LocalTransparencyModifier=0 end)
 	ball.AssemblyLinearVelocity=Vector3.zero
 	ball.AssemblyAngularVelocity=Vector3.zero
-	ball.CFrame=CFrame.new(session.World.PitchCFrame.Position+Vector3.new(0,Config.Ball.Radius+.2,0))
+	local layout=session.World and session.World.PlayLobbyLayout
+	local playBallPosition=playLobbyBallPosition(layout)
+	ball.CFrame=CFrame.new(playBallPosition or session.World.PitchCFrame.Position+Vector3.new(0,Config.Ball.Radius+.2,0))
 	setServerNetworkOwner(ball)
 
 	for _,attribute in{"OwnerModel","OwnerUserId","VTRPossessionTeam","VTRWorldPaused","VTRPauseSavedVelocity","VTRPauseSavedAngularVelocity","VTRPostGoalPhysicsUntil","VTRPostGoalVelocity","VTRPostGoalAngularVelocity","VTRGoalCalledAt","VTRGoalEntryVelocity","VTRGoalEntryAngularVelocity","VTRGoalEntryPosition","VTRGoalEntryNormal","VTRPenaltyShotActive","VTRGoalkeeperHeld","VTRGoalkeeperTracking","VTRGoalkeeperReleaseCameraUntil","VTRPassTarget","VTRPassStartedAt","VTRPassTeam","VTRPassReceiver","VTRLobTarget","VTRLobPassActive","VTRSetPieceReady","VTRSetPieceKind","VTRSetPieceTeam","VTRSetPieceTaker","VTRSetPieceLocked","VTRCornerTarget","VTRLastCornerTeam","VTRCornerTakenAt","VTRMotionKind","VTRRestartDisplayKind"}do
@@ -1969,6 +2886,95 @@ end
 
 function Service:_startSetPiece(session:any,kind:string,restartTeam:string,location:Vector3,forcedTaker:Model?)
 	if session.Ended then return end
+	if session.FiveVFive==true and kind=="Kickoff"then
+		local team=session.Teams and session.Teams[restartTeam]
+		local ball=session.World and session.World.Ball
+		if not team or not ball then return end
+		if session.SetPieces and session.SetPieces.Cancel then session.SetPieces:Cancel()end
+		applyPlayLobbySpawnLayout(session,tonumber(session.World and session.World.PlayTeamSize)or tonumber(session.Setup and session.Setup.TeamSize)or 5)
+		local ballPosition=playLobbyBallPosition(session.World and session.World.PlayLobbyLayout)or session.World.PitchCFrame.Position
+		local taker:Model?=nil
+		local bestDistance=math.huge
+		for _,model in team do
+			if model:GetAttribute("VTRSentOff")~=true and model:GetAttribute("VTRFiveVFiveAIKeeper")~=true and tostring(model:GetAttribute("position")or"")~="GK"then
+				local modelRoot=modelRoot(model)
+				if modelRoot then
+					local distance=(Vector3.new(modelRoot.Position.X-ballPosition.X,0,modelRoot.Position.Z-ballPosition.Z)).Magnitude
+					if not taker or tostring(model:GetAttribute("position")or"")=="ST" or distance<bestDistance then
+						taker=model
+						bestDistance=distance
+					end
+				end
+			end
+		end
+		if taker and session.TeamControl and session.SidePlayers and session.SidePlayers[restartTeam]then
+			session.TeamControl:SetActive(session.SidePlayers[restartTeam],taker,"FiveVFiveKickoff")
+		end
+		if session.TeamControl and session.TeamControl.CancelReception then session.TeamControl:CancelReception("Kickoff")end
+		if session.Possession then session.Possession:Reset()end
+		if session.BallService and session.BallService.StopForRestart then session.BallService:StopForRestart()end
+		BallCollisionService.ApplyPlayBall(ball)
+		ball.Anchored=false
+		ball.CFrame=CFrame.new(ballPosition)
+		ball.AssemblyLinearVelocity=Vector3.zero
+		ball.AssemblyAngularVelocity=Vector3.zero
+		local takerRoot=taker and modelRoot(taker)
+		setServerNetworkOwner(ball)
+		session.Running=true
+		session.Phase="IN PLAY"
+		if session.AI then session.AI:SetExternalPhase(nil)end
+		if session.Goalkeepers then session.Goalkeepers:Reset()end
+		if session.OutOfBounds then session.OutOfBounds:Reset()end
+		if session.Goals then session.Goals:Unlock()end
+		self:_setPlayersFrozen(session,session.Paused==true)
+		if not session.Paused then self:_releasePlayersForLive(session);self:_stabilizePlayers(session)end
+		for _,participant in session.Players do
+			local active=session.TeamControl and session.TeamControl:GetActive(participant)or nil
+			if active and active.Parent then
+				self.State:FireClient(participant,{Type="ActivePlayer",Model=active,Name=active:GetAttribute("DisplayName"),Position=active:GetAttribute("position"),Reason="FiveVFiveLive"})
+			end
+		end
+		broadcast(self.State,session,{Type="Phase",Phase="IN PLAY"})
+		self:_controlEnabled(session)
+		if takerRoot then
+			local flat=Vector3.new(takerRoot.Position.X-ballPosition.X,0,takerRoot.Position.Z-ballPosition.Z)
+			if flat.Magnitude>.1 then
+				ball:SetAttribute("VTRPlayKickoffRollTeam",restartTeam)
+				ball.CFrame=CFrame.new(ballPosition)
+				ball.AssemblyLinearVelocity=flat.Unit*math.clamp(flat.Magnitude*.82,10,18)
+				ball.AssemblyAngularVelocity=Vector3.new(flat.Unit.Z,0,-flat.Unit.X)*5.5
+				setServerNetworkOwner(ball)
+			end
+		end
+		local clockPayload=session.Clock and session.Clock:Payload()or nil
+		local duration=tonumber(session.Clock and session.Clock.GameDurationSeconds)or 300
+		for _,participant in session.Players do
+			local state=session.PlayerState and session.PlayerState[participant]
+			self.State:FireClient(participant,{Type="Clock",GameSeconds=duration,Half=clockPayload and clockPayload.Half or 1,AddedMinutes=0,InAddedTime=false,AddedElapsed=0,GoldenGoal=false,Home=session.World.HomeScore.Value,Away=session.World.AwayScore.Value,Stamina=state and state.Stamina or Config.Stamina.Maximum,Endurance=state and state.Stamina or Config.Stamina.Maximum,SprintActual=state and state.SprintActual==true,SprintLocked=false})
+		end
+		return
+	end
+	if session.FiveVFive==true and kind~="Kickoff"then
+		if session.TeamControl and session.TeamControl.CancelReception then session.TeamControl:CancelReception("PlayLooseBall")end
+		if session.Possession then session.Possession:Reset()end
+		if session.BallService and session.BallService.StopForRestart then session.BallService:StopForRestart()end
+		if session.World and session.World.Ball then
+			BallCollisionService.ApplyPlayBall(session.World.Ball)
+			session.World.Ball.Anchored=false
+			session.World.Ball.AssemblyLinearVelocity=Vector3.zero
+			session.World.Ball.AssemblyAngularVelocity=Vector3.zero
+			setServerNetworkOwner(session.World.Ball)
+		end
+		session.Phase="IN PLAY"
+		session.Running=true
+		if session.AI then session.AI:SetExternalPhase(nil)end
+		if session.OutOfBounds then session.OutOfBounds:Reset()end
+		if session.Goals then session.Goals:Unlock()end
+		self:_setPlayersFrozen(session,session.Paused==true)
+		if not session.Paused then self:_releasePlayersForLive(session)end
+		broadcast(self.State,session,{Type="Phase",Phase="IN PLAY"})
+		return
+	end
 	if session.FinalChance and session.Clock and(session.Clock:ShouldEndMatch()or session.Clock:ShouldHalfTime())then
 		if kind=="FreeKick"or kind=="Penalty"then
 			self:_holdFinalChanceForSetPiece(session,kind,restartTeam)
@@ -2129,7 +3135,7 @@ function Service:_goal(session:any,team:string)
 	if not session.Running then return end
 	if session.TeamControl and session.TeamControl.CancelReception then session.TeamControl:CancelReception("Goal") end
 	local clockPayloadForGoal=session.Clock:Payload()
-	if (clockPayloadForGoal.Half or 1)>=2 then
+	if session.FiveVFive~=true and (clockPayloadForGoal.Half or 1)>=2 then
 		-- GoalService resolves physical goal hitboxes as first-half scoring sides:
 		-- AwayGoal -> Home scores, HomeGoal -> Away scores. After halftime the
 		-- teams switch ends, so the credited scoring side must flip.
@@ -2168,6 +3174,7 @@ function Service:_goal(session:any,team:string)
 	local goalAngularVelocity=typeof(entryAngularVelocity)=="Vector3"and entryAngularVelocity or session.World.Ball.AssemblyAngularVelocity
 	local entryPosition=session.World.Ball:GetAttribute("VTRGoalEntryPosition")
 	local penaltyGoal=session.World.Ball:GetAttribute("VTRPenaltyShotActive")==true
+	local playStraightCut=session.FiveVFive==true
 	if session.PenaltyShootoutStarted==true and session.PenaltyShootoutResolved~=true and session.RankedShootout and penaltyGoal then
 		local activeSide=tostring(session.RankedShootout.ActiveSide or team)
 		if session.Goalkeepers and session.Goalkeepers.FinishActiveDiveAfterGoal then session.Goalkeepers:FinishActiveDiveAfterGoal()end
@@ -2175,13 +3182,13 @@ function Service:_goal(session:any,team:string)
 		self:_completeRankedShootoutAttempt(session,activeSide,true,"Goal")
 		return
 	end
-	local goalPhysicsUntil=os.clock()+(penaltyGoal and 4.5 or 3.5)
+	local goalPhysicsUntil=os.clock()+(playStraightCut and .45 or penaltyGoal and 4.5 or 3.5)
 	session.World.Ball:SetAttribute("VTRPostGoalPhysicsUntil",goalPhysicsUntil)
 	session.World.Ball:SetAttribute("VTRGoalCalledAt",os.clock())
 	session.World.Ball:SetAttribute("VTRPostGoalVelocity",goalVelocity)
 	session.World.Ball:SetAttribute("VTRPostGoalAngularVelocity",goalAngularVelocity)
 	GoalShotPassThroughService.Clear(session.World.Ball)
-	BallCollisionService.ApplyScoredBall(session.World.Ball)
+	if session.FiveVFive==true then BallCollisionService.ApplyPlayBall(session.World.Ball)else BallCollisionService.ApplyScoredBall(session.World.Ball)end
 	session.World.Ball.Anchored=false
 	setServerNetworkOwner(session.World and session.World.Ball)
 	if session.Goalkeepers and session.Goalkeepers.FinishActiveDiveAfterGoal then session.Goalkeepers:FinishActiveDiveAfterGoal()end
@@ -2206,17 +3213,22 @@ function Service:_goal(session:any,team:string)
 	session.Possession:Release(nil,0)
 	session.World.Ball.AssemblyLinearVelocity=goalVelocity
 	session.World.Ball.AssemblyAngularVelocity=goalAngularVelocity
+	local goldenGoalWinner=session.FiveVFive==true and session.GoldenGoalActive==true
+	if goldenGoalWinner then
+		session.GoldenGoalWinner=team
+		session.GoldenGoalScored=true
+	end
 	local restartTeam=team=="Home"and"Away"or"Home"
-	local replayId=self:_queueReplayRestart(session,"Kickoff",restartTeam,session.World.PitchCFrame.Position)
-	local scoringPlayer=session.SidePlayers and session.SidePlayers[team];local customGoalMusic=scoringPlayer and tostring(scoringPlayer:GetAttribute("VTRCustomGoalMusicId")or"")or"";local customGoalMusicStart=scoringPlayer and tonumber(scoringPlayer:GetAttribute("VTRCustomGoalMusicStart"))or 0;local goalMusic=scoringPlayer and tostring(scoringPlayer:GetAttribute("VTRGoalMusic")or"")or"";local goalEffect=scoringPlayer and tostring(scoringPlayer:GetAttribute("VTRGoalEffect")or"")or"";local goalCelebration=scoringPlayer and tostring(scoringPlayer:GetAttribute("VTRCelebration")or"")or"";local canCelebrate=scorerModel and scorerModel:GetAttribute("VTRTeam")==team and goalCelebration~="";if canCelebrate then scorerModel:SetAttribute("VTRCelebrating",true);task.delay(6.2,function()if scorerModel and scorerModel.Parent then scorerModel:SetAttribute("VTRCelebrating",nil)end end)end;local clockPayload=clockPayloadForGoal;broadcast(self.State,session,{Type="Goal",ReplayId=replayId,Team=team,Home=session.World.HomeScore.Value,Away=session.World.AwayScore.Value,GameSeconds=clockPayload.GameSeconds,AddedMinutes=clockPayload.AddedMinutes,InAddedTime=clockPayload.InAddedTime,AddedElapsed=clockPayload.AddedElapsed,Scorer=scorer,ScorerModel=scorerModel,Penalty=penaltyGoal,GoalMusicId=customGoalMusic~=""and customGoalMusic or(goalMusic~=""and goalMusic or nil),GoalMusicStart=customGoalMusic~=""and customGoalMusicStart or nil,GoalEffectId=goalEffect~=""and goalEffect or nil,CelebrationId=canCelebrate and goalCelebration or nil})
+	local replayId=(goldenGoalWinner or playStraightCut) and nil or self:_queueReplayRestart(session,"Kickoff",restartTeam,session.World.PitchCFrame.Position)
+	local scoringPlayer=session.SidePlayers and session.SidePlayers[team];local customGoalMusic=scoringPlayer and tostring(scoringPlayer:GetAttribute("VTRCustomGoalMusicId")or"")or"";local customGoalMusicStart=scoringPlayer and tonumber(scoringPlayer:GetAttribute("VTRCustomGoalMusicStart"))or 0;local goalMusic=scoringPlayer and tostring(scoringPlayer:GetAttribute("VTRGoalMusic")or"")or"";local goalEffect=playStraightCut and""or(scoringPlayer and tostring(scoringPlayer:GetAttribute("VTRGoalEffect")or"")or"");local goalCelebration=playStraightCut and""or(scoringPlayer and tostring(scoringPlayer:GetAttribute("VTRCelebration")or"")or"");local canCelebrate=not playStraightCut and scorerModel and scorerModel:GetAttribute("VTRTeam")==team and goalCelebration~="";if canCelebrate then scorerModel:SetAttribute("VTRCelebrating",true);task.delay(6.2,function()if scorerModel and scorerModel.Parent then scorerModel:SetAttribute("VTRCelebrating",nil)end end)end;local clockPayload=clockPayloadForGoal;broadcast(self.State,session,{Type="Goal",ReplayId=replayId,Team=team,Home=session.World.HomeScore.Value,Away=session.World.AwayScore.Value,GameSeconds=clockPayload.GameSeconds,AddedMinutes=clockPayload.AddedMinutes,InAddedTime=clockPayload.InAddedTime,AddedElapsed=clockPayload.AddedElapsed,GoldenGoal=goldenGoalWinner,GoldenGoalElapsed=goldenGoalWinner and math.max(0,os.clock()-(tonumber(session.GoldenGoalStartedAt)or os.clock()))or nil,Scorer=scorer,ScorerModel=scorerModel,Penalty=penaltyGoal,GoalMusicId=customGoalMusic~=""and customGoalMusic or(goalMusic~=""and goalMusic or nil),GoalMusicStart=customGoalMusic~=""and customGoalMusicStart or nil,GoalEffectId=goalEffect~=""and goalEffect or nil,CelebrationId=canCelebrate and goalCelebration or nil})
 	if penaltyGoal then task.delay(1.1,function()if session.World and session.World.Ball then session.World.Ball:SetAttribute("VTRPenaltyShotActive",nil)end end)end
 	self:_checkQueuedPause(session)
 	task.spawn(function()
 		local started=os.clock()
 		local lastSpeed=goalVelocity.Magnitude
 		local lastVelocity=goalVelocity
-		local minWait=penaltyGoal and 3.6 or 2.8
-		local maxWait=penaltyGoal and 4.5 or 3.5
+		local minWait=playStraightCut and .28 or penaltyGoal and 3.6 or 2.8
+		local maxWait=playStraightCut and .38 or penaltyGoal and 4.5 or 3.5
 		while not session.Ended and session.World and session.World.Ball and session.World.Ball.Parent do
 			session.World.Ball.Anchored=false
 			local elapsed=os.clock()-started
@@ -2240,10 +3252,39 @@ function Service:_goal(session:any,team:string)
 			if elapsed>=maxWait then break end
 			task.wait(.12)
 		end
-		if session.World and session.World.Ball then BallCollisionService.ApplyBall(session.World.Ball);session.World.Ball:SetAttribute("VTRPostGoalPhysicsUntil",nil);session.World.Ball:SetAttribute("VTRPostGoalVelocity",nil);session.World.Ball:SetAttribute("VTRPostGoalAngularVelocity",nil);session.World.Ball:SetAttribute("VTRGoalCalledAt",nil);session.World.Ball:SetAttribute("VTRGoalEntryVelocity",nil);session.World.Ball:SetAttribute("VTRGoalEntryAngularVelocity",nil);session.World.Ball:SetAttribute("VTRGoalEntryPosition",nil);session.World.Ball:SetAttribute("VTRGoalEntryNormal",nil)end
+		if session.World and session.World.Ball then if session.FiveVFive==true then BallCollisionService.ApplyPlayBall(session.World.Ball)else BallCollisionService.ApplyBall(session.World.Ball)end;session.World.Ball:SetAttribute("VTRPostGoalPhysicsUntil",nil);session.World.Ball:SetAttribute("VTRPostGoalVelocity",nil);session.World.Ball:SetAttribute("VTRPostGoalAngularVelocity",nil);session.World.Ball:SetAttribute("VTRGoalCalledAt",nil);session.World.Ball:SetAttribute("VTRGoalEntryVelocity",nil);session.World.Ball:SetAttribute("VTRGoalEntryAngularVelocity",nil);session.World.Ball:SetAttribute("VTRGoalEntryPosition",nil);session.World.Ball:SetAttribute("VTRGoalEntryNormal",nil)end
 		if session.Ended then return end
-		self:_markReplayRestartReady(session)
+		if goldenGoalWinner then
+			self:EndMatch(session.StepOwner,true)
+			return
+		end
+		if playStraightCut then
+			broadcast(self.State,session,{Type="PlayGoalReset",Team=team,RestartTeam=restartTeam})
+			applyPlayLobbySpawnLayout(session,tonumber(session.World and session.World.PlayTeamSize)or tonumber(session.Setup and session.Setup.TeamSize)or 1)
+			session.Phase="GOAL RESET"
+			self:_setPlayersFrozen(session,true)
+			task.wait(.72)
+			if session.Ended then return end
+			self:_startSetPiece(session,"Kickoff",restartTeam,session.World.PitchCFrame.Position)
+		else
+			self:_markReplayRestartReady(session)
+		end
 	end)
+end
+
+function Service:_startFiveVFiveGoldenGoal(session:any): boolean
+	if not session or session.Ended or session.FiveVFive~=true or session.GoldenGoalActive==true then return false end
+	if not session.World or not session.World.HomeScore or not session.World.AwayScore then return false end
+	if session.World.HomeScore.Value~=session.World.AwayScore.Value then return false end
+	session.GoldenGoalActive=true
+	session.GoldenGoalStartedAt=os.clock()
+	session.GoldenGoalGameStartedAt=tonumber(session.Clock and session.Clock.Payload and session.Clock:Payload().GameSeconds)or 300
+	session.FinalChance=nil
+	session.Phase="IN PLAY"
+	if session.AI and session.AI.SetExternalPhase then session.AI:SetExternalPhase(nil)end
+	broadcast(self.State,session,{Type="GoldenGoal",Active=true,Home=session.World.HomeScore.Value,Away=session.World.AwayScore.Value,GameSeconds=0,GoldenGoalElapsed=0})
+	broadcast(self.State,session,{Type="Info",Message="GOLDEN GOAL - NEXT GOAL WINS",Important=true})
+	return true
 end
 
 function Service:_halfTime(session:any)
@@ -4621,7 +5662,6 @@ function Service:_action(player:Player,payload:any)
 	end
 	if payload.Type=="Pause"then
 		if session.FiveVFive==true then
-			self:_setLocalFiveVFivePause(session,player,payload.Active==true)
 			return
 		end
 		if payload.Active==true then
@@ -4657,15 +5697,32 @@ function Service:_action(player:Player,payload:any)
 		return
 	end
 	if payload.Type=="Forfeit"then
-		if session.Ranked then
+		if session.FiveVFive==true and self:_fiveVFiveTeamSize(session)>1 then
+			self:_detachFiveVFivePlayer(session,player,"Leave",true)
+			return
+		elseif session.Ranked then
 			self:_applyRankedForfeit(session,player,"Forfeit")
 		else
 			local side=session.PlayerSides[player]or"Home";local opponentSide=side=="Home"and"Away"or"Home"
 			if opponentSide=="Home"then session.World.HomeScore.Value=math.max(session.World.HomeScore.Value,session.World.AwayScore.Value+3)else session.World.AwayScore.Value=math.max(session.World.AwayScore.Value,session.World.HomeScore.Value+3)end
 			session.ForfeitBy=player.UserId
+			session.ForfeitReason="Forfeit"
 		end
 		self:EndMatch(session.StepOwner,true)
 		return
+	end
+	if session.FiveVFive==true then
+		if payload.Type=="Pass"then
+			local requested=tostring(payload.PassType or"Ground")
+			if requested=="Lob"or requested=="Lofted"or requested=="ManualLobbed"then
+				payload.PassType="Lofted"
+			else
+				payload.PassType="Ground"
+			end
+			payload.ManualAim=true
+		elseif payload.Type~="Move"and payload.Type~="Sprint"and payload.Type~="Shot"and payload.Type~="Tackle"and payload.Type~="SlideTackle"and payload.Type~="ReceiverAssistOverride"then
+			return
+		end
 	end
 	if payload.Type=="ManualSubstitution"then
 		local side=session.PlayerSides[player]or"Home"
@@ -4861,8 +5918,10 @@ function Service:_action(player:Player,payload:any)
 		return
 	end
 	if not session.Running or session.Paused then return end
-	local character=player.Character
-	if not character then return end
+	if session.FiveVFive~=true then
+		local character=player.Character
+		if not character then return end
+	end
 	if actionType=="Move"and typeof(payload.Direction)=="Vector3"and payload.Direction.Magnitude>.08 then
 		self:_track(session,player,"playability_first_move",{})
 	elseif actionType=="Pass"then
@@ -4920,6 +5979,56 @@ function Service:_stepPlayabilityTelemetry(session:any)
 			end
 		end
 	end
+end
+
+function Service:_stepPlayGoalkeeperDistribution(session:any)
+	if session.FiveVFive~=true or not session.Possession or not session.BallService then return end
+	local owner=session.Possession:GetOwner()
+	if not owner or owner:GetAttribute("VTRFiveVFiveAIKeeper")~=true then return end
+	local now=os.clock()
+	if session.World.Ball:GetAttribute("VTRGoalkeeperHeld")~=true then return end
+	if owner:GetAttribute("VTRGoalkeeperSaving")==true then return end
+	local keeperState=tostring(owner:GetAttribute("VTRGoalkeeperState")or"")
+	if keeperState~="Held"and keeperState~="HoldBall"and keeperState~="Recovered"then return end
+	if now<(tonumber(owner:GetAttribute("VTRNoAutoPassUntil"))or 0)then return end
+	if now-(tonumber(owner:GetAttribute("VTRGoalkeeperHoldingSince"))or now)<.35 then return end
+	if now-(tonumber(owner:GetAttribute("VTRPlayGKAutoPassAt"))or 0)<.45 then return end
+	local keeperRoot=modelRoot(owner)
+	if not keeperRoot then return end
+	local side=tostring(owner:GetAttribute("VTRTeam")or"")
+	if side~="Home"and side~="Away"then return end
+	local closest:Model?=nil
+	local closestDistance=math.huge
+	for _,model in session.Models or{}do
+		if model~=owner and tostring(model:GetAttribute("VTRTeam")or"")==side and tostring(model:GetAttribute("position")or"")~="GK"then
+			local rootPart=modelRoot(model)
+			if rootPart then
+				local distance=(rootPart.Position-keeperRoot.Position).Magnitude
+				if distance<closestDistance then
+					closest=model
+					closestDistance=distance
+				end
+			end
+		end
+	end
+	if not closest then return end
+	local targetRoot=modelRoot(closest)
+	if not targetRoot then return end
+	owner:SetAttribute("VTRPlayGKAutoPassAt",now)
+	owner:SetAttribute("VTRNoAutoPassUntil",nil)
+	local keeperLocal=session.World.PitchCFrame:PointToObjectSpace(keeperRoot.Position)
+	local targetLocal=session.World.PitchCFrame:PointToObjectSpace(targetRoot.Position)
+	local pastMid=math.sign(keeperLocal.Z)~=0 and math.sign(targetLocal.Z)~=0 and math.sign(keeperLocal.Z)~=math.sign(targetLocal.Z)
+	local lead=targetRoot.AssemblyLinearVelocity*0.18
+	local target=targetRoot.Position+lead+Vector3.new(0,pastMid and 3.5 or .4,0)
+	local offset=target-keeperRoot.Position
+	if offset.Magnitude<1 then return end
+	local passKind=pastMid and"Lofted"or"Ground"
+	local charge=pastMid and math.clamp(offset.Magnitude/185,.68,.92)or math.clamp(offset.Magnitude/95,.24,.48)
+	owner:SetAttribute("VTRKeeperDiveAnimationLocked",nil)
+	owner:SetAttribute("VTRCurrentDiveAnimation",nil)
+	if session.Animations then session.Animations:StopAction(owner,.04)end
+	session.BallService:Kick(owner,"Pass",offset,charge,closest,passKind,offset.Magnitude,target)
 end
 
 function Service:_step(dt:number)
@@ -5044,7 +6153,13 @@ function Service:_step(dt:number)
 			local modelRoot=model:FindFirstChild("HumanoidRootPart")::BasePart?
 			if modelRoot then
 				local now=os.clock()
-				if (tonumber(model:GetAttribute("VTRIntentionalRepositionUntil"))or 0)>now then
+				local playUserControlled=session.FiveVFive==true and tonumber(model:GetAttribute("VTRFiveVFiveAssignedUserId"))~=nil
+				if playUserControlled then
+					-- Play rigs are driven continuously by the owning participant.
+					-- The generic displacement guard caused visible backward snaps
+					-- while sprinting; floor enforcement remains active below.
+					session.LastPositions[model]=modelRoot.Position
+				elseif (tonumber(model:GetAttribute("VTRIntentionalRepositionUntil"))or 0)>now then
 					session.LastPositions[model]=modelRoot.Position
 				else
 					if model:GetAttribute("VTRIntentionalRepositionUntil")~=nil then model:SetAttribute("VTRIntentionalRepositionUntil",nil)end
@@ -5059,8 +6174,7 @@ function Service:_step(dt:number)
 				end
 			end
 		end
-		local clockPayload=session.Clock and session.Clock:Payload()or nil;local gameSeconds=clockPayload and tonumber(clockPayload.GameSeconds)or 0;local currentHalf=clockPayload and clockPayload.Half or 1;if session.AI and session.AI.SetHalf then session.AI:SetHalf(currentHalf)end;if session.Offside and session.Offside.SetHalf and session.OffsideDisabled~=true then session.Offside:SetHalf(currentHalf)end;if session.Goalkeepers and session.Goalkeepers.SetHalf then session.Goalkeepers:SetHalf(currentHalf)end;if session.Stats and session.Stats.RecordPositions then session.Stats:RecordPositions(session.Models,dt,gameSeconds,session.Possession and session.Possession:GetOwner()or nil,session.World and session.World.Ball and session.World.Ball.Position or nil,currentHalf)end;session.BallService:Step(dt);session.TeamControl:Step(dt);session.Animations:Step(session.Possession:GetOwner());session.Grounding:Step();local tutorialAI=session.WorldCupTutorial and session.TutorialAllowAI==true and session.TutorialStage~=1;if not session.ShootingPractice and (not session.WorldCupTutorial or tutorialAI) then session.AI:Step(dt)end;self:_stepWorldCupTutorial(session,dt);session.Goalkeepers:Step(dt);session.Goals:Step();if session.Running and not session.ShootingPractice and not session.WorldCupTutorial then session.OutOfBounds:Step()end;if not session.ShootingPractice and not session.WorldCupTutorial then RefereeService.Enforce(session.Models,session.World.PitchCFrame,session.World.Width,session.World.Length)end;if session.LinkDebug then session.LinkDebug:Step(session,dt)end
-		if session.Stats and session.Stats.ConsumeMomentumUpdate then local momentum=session.Stats:ConsumeMomentumUpdate(gameSeconds);if momentum then broadcast(self.State,session,{Type="MomentumUpdate",Momentum=momentum})end end
+		local clockPayload=session.Clock and session.Clock:Payload()or nil;local gameSeconds=clockPayload and tonumber(clockPayload.GameSeconds)or 0;local currentHalf=clockPayload and clockPayload.Half or 1;if session.AI and session.AI.SetHalf then session.AI:SetHalf(currentHalf)end;if session.Offside and session.Offside.SetHalf and session.OffsideDisabled~=true then session.Offside:SetHalf(currentHalf)end;if session.Goalkeepers and session.Goalkeepers.SetHalf then session.Goalkeepers:SetHalf(currentHalf)end;if session.Stats and session.Stats.RecordPositions then session.Stats:RecordPositions(session.Models,dt,gameSeconds,session.Possession and session.Possession:GetOwner()or nil,session.World and session.World.Ball and session.World.Ball.Position or nil,currentHalf)end;self:_stepPlayGoalkeeperDistribution(session);session.BallService:Step(dt);session.TeamControl:Step(dt);session.Animations:Step(session.Possession:GetOwner());session.Grounding:Step();enforcePlayPitchFloor(session);local tutorialAI=session.WorldCupTutorial and session.TutorialAllowAI==true and session.TutorialStage~=1;if session.FiveVFive~=true and not session.ShootingPractice and (not session.WorldCupTutorial or tutorialAI) then session.AI:Step(dt)end;self:_stepWorldCupTutorial(session,dt);session.Goalkeepers:Step(dt);session.Goals:Step();if session.Running and session.FiveVFive~=true and not session.ShootingPractice and not session.WorldCupTutorial then session.OutOfBounds:Step()end;if session.FiveVFive~=true and not session.ShootingPractice and not session.WorldCupTutorial then RefereeService.Enforce(session.Models,session.World.PitchCFrame,session.World.Width,session.World.Length)end;if session.LinkDebug then session.LinkDebug:Step(session,dt)end
 		if session.WorldCupTutorial and session.GuidedTutorialFlow~=true then
 			local owner=session.Possession and session.Possession:GetOwner()or nil
 			if session.TutorialStage==2 and not session.TutorialRestarting and owner and tostring(owner:GetAttribute("VTRTeam")or"")=="Away"then
@@ -5073,7 +6187,10 @@ function Service:_step(dt:number)
 			self:_stepShootingPractice(session,dt)
 		elseif session.PenaltyShootoutStarted==true and session.PenaltyShootoutResolved~=true then
 			self:_stepRankedPenaltyShootout(session)
-		elseif session.Clock:ShouldEndMatch()then
+		elseif session.Clock:ShouldEndMatch() and session.GoldenGoalActive~=true then
+			if session.FiveVFive==true and session.World and session.World.HomeScore and session.World.AwayScore and session.World.HomeScore.Value==session.World.AwayScore.Value and self:_startFiveVFiveGoldenGoal(session)then
+				-- Play ties continue as golden goal after the five-minute countdown.
+			else
 			local finalChanceEnd=session.FinalChance and self:_finalChanceShouldEnd(session)or false
 			if finalChanceEnd then
 				self:_clearFinalChance(session)
@@ -5082,6 +6199,7 @@ function Service:_step(dt:number)
 				-- Keep the last attack alive until it leaves the final third, a shot dies, or possession changes.
 			elseif not self:_startFinalChance(session,"FullTime")then
 				self:EndMatch(session.StepOwner,true)
+			end
 			end
 		elseif not session.HalfTimeTriggered and session.Clock:ShouldHalfTime()then
 			local finalChanceEnd=session.FinalChance and self:_finalChanceShouldEnd(session)or false
@@ -5093,7 +6211,18 @@ function Service:_step(dt:number)
 			elseif not self:_startFinalChance(session,"HalfTime")then
 				self:_halfTime(session)
 			end
-		elseif session.Accumulator>=.1 then session.Accumulator=0;local clockPayload=session.Clock:Payload();for _,participant in session.Players do local state=session.PlayerState[participant];self.State:FireClient(participant,{Type="Clock",GameSeconds=clockPayload.GameSeconds,Half=clockPayload.Half,AddedMinutes=clockPayload.AddedMinutes,InAddedTime=clockPayload.InAddedTime,AddedElapsed=clockPayload.AddedElapsed,Home=session.World.HomeScore.Value,Away=session.World.AwayScore.Value,Stamina=state and state.Stamina or Config.Stamina.Maximum,Endurance=state and state.Stamina or Config.Stamina.Maximum,SprintActual=state and state.SprintActual==true,SprintLocked=(session.TeamControl:GetActive(participant)and session.TeamControl:GetActive(participant):GetAttribute("VTRSprintLocked")==true)or false})end
+		elseif session.Accumulator>=.1 then
+			session.Accumulator=0
+			local clockPayload=session.Clock:Payload()
+			local displaySeconds=clockPayload.GameSeconds
+			if session.FiveVFive==true then
+				local duration=tonumber(session.Clock and session.Clock.GameDurationSeconds)or 300
+				displaySeconds=session.GoldenGoalActive==true and 0 or math.max(0,duration-(tonumber(clockPayload.GameSeconds)or 0))
+			end
+			for _,participant in session.Players do
+				local state=session.PlayerState[participant]
+				self.State:FireClient(participant,{Type="Clock",GameSeconds=displaySeconds,Half=clockPayload.Half,AddedMinutes=clockPayload.AddedMinutes,InAddedTime=clockPayload.InAddedTime,AddedElapsed=clockPayload.AddedElapsed,GoldenGoal=session.GoldenGoalActive==true,GoldenGoalElapsed=session.GoldenGoalActive==true and math.max(0,os.clock()-(tonumber(session.GoldenGoalStartedAt)or os.clock()))or nil,Home=session.World.HomeScore.Value,Away=session.World.AwayScore.Value,Stamina=state and state.Stamina or Config.Stamina.Maximum,Endurance=state and state.Stamina or Config.Stamina.Maximum,SprintActual=state and state.SprintActual==true,SprintLocked=(session.TeamControl:GetActive(participant)and session.TeamControl:GetActive(participant):GetAttribute("VTRSprintLocked")==true)or false})
+			end
 		end
 	end
 end
@@ -5278,13 +6407,14 @@ function Service:EndMatch(player:Player,showResult:boolean):boolean
 	if showResult and session.WorldCupTutorial~=true and session.PenaltyShootoutResolved~=true and self:_resolveWorldCupKnockoutTiebreak(session)then
 		return true
 	end
-	if showResult and session.Ranked==true and session.PenaltyShootoutResolved~=true and self:_scoreTied(session) and not session.ForfeitBy and not session.RankedForceLossUserId then
+	if showResult and session.Ranked==true and session.FiveVFive~=true and session.PenaltyShootoutResolved~=true and self:_scoreTied(session) and not session.ForfeitBy and not session.RankedForceLossUserId then
 		return self:_startRankedPenaltyShootout(session)
 	end
 	if session.TeamControl and session.TeamControl.CancelReception then session.TeamControl:CancelReception(showResult and "FullTime" or "MatchInterrupted") end
 	for _,connection in session.Connections or{}do if connection and connection.Disconnect then connection:Disconnect()end end
 	self:_clearFinalChance(session)
 	session.Ended=true;session.Running=false;if session.SetPieces then session.SetPieces:Cancel()end
+	if session.FiveVFive==true then self:_releaseFiveVFiveMatch(session)end
 	self:_markWorldCupResultOutbox(session)
 	if session.OnWorldCupCompleted then
 		local ok,err=pcall(session.OnWorldCupCompleted,session)
@@ -5319,7 +6449,7 @@ function Service:EndMatch(player:Player,showResult:boolean):boolean
 			local receptionSummary=receptionDiagnostics and receptionDiagnostics.Summary or{}
 			self:_track(session,participant,"playability_match_complete",{result=result,stageDuration=os.clock()-(tonumber(session.StartedAt)or os.clock()),receptionsAttempted=tonumber(receptionSummary.Attempted)or 0,receptionsIntended=tonumber(receptionSummary.IntendedCompletions)or 0,receptionsAlternate=tonumber(receptionSummary.AlternateCompletions)or 0,receptionInterceptions=tonumber(receptionSummary.Interceptions)or 0,receptionOverrides=tonumber(receptionSummary.Overrides)or 0,receptionAverageTransferETA=tonumber(receptionSummary.AverageTransferETA)or 0})
 			if participant.Parent==Players then
-				local shouldReturnToOrigin=(session.PrivateRankedMatch==true or session.PrivateAICampaignMatch==true) and session.ReturnPlaceId
+				local shouldReturnToOrigin=(session.PrivateRankedMatch==true or session.PrivateAICampaignMatch==true or session.FiveVFive==true) and session.ReturnPlaceId
 				if shouldReturnToOrigin then
 					self.PostMatchReturns[participant]={PlaceId=session.ReturnPlaceId,IssuedAt=os.clock()}
 				elseif self.PostMatchReturns then
@@ -5330,25 +6460,34 @@ function Service:EndMatch(player:Player,showResult:boolean):boolean
 				participant:SetAttribute("VTRRankedQueueLockedUntil",os.clock()+10)
 			end
 				local rewardPayload=rewards and rewards[participant.UserId]or nil
-				local rankedWin=session.Ranked==true and(result=="Win"or result=="ForfeitWin")
-				if rankedWin then
+				local winPackPayload=nil
+				local winPackEligible=(session.Ranked==true or session.FiveVFive==true) and(result=="Win"or result=="ForfeitWin")
+				if winPackEligible then
 					rewardPayload=rewardPayload or{}
-					if session.RankedWinPackGrant and rewardPayload.PackGranted~=true then
-						local ok,packReward=pcall(session.RankedWinPackGrant,session,participant,rewardPayload)
+					local grantCallback=session.Ranked==true and session.RankedWinPackGrant or session.PlayWinPackGrant
+					if grantCallback and rewardPayload.PackGranted~=true then
+						local ok,packReward=pcall(grantCallback,session,participant,rewardPayload)
 						if ok and type(packReward)=="table"then
+							winPackPayload=packReward
 							for key,value in packReward do
 								rewardPayload[key]=value
 							end
 						end
 					end
+					winPackPayload=winPackPayload or rewardPayload
 					rewardPayload.PackChoices=rewardPayload.PackChoices or rankedPackChoices
 					local definition=rewardPayload.PackId and Catalog.Packs[tostring(rewardPayload.PackId)]or nil
 					rewardPayload.PackName=definition and definition.Name or rewardPayload.PackName or rewardPayload.Pack or"VOLTRA PACK"
 					rewardPayload.Pack=rewardPayload.PackName
 					rewardPayload.Rarity=definition and packRarity(definition) or rewardPayload.Rarity or"Rare"
 				end
+				if session.FiveVFive==true and self.FiveVFiveQueue and self.FiveVFiveQueue.RecordPlayMatchResult then
+					pcall(function()
+						self.FiveVFiveQueue:RecordPlayMatchResult(participant,result,side,resultStats)
+					end)
+				end
 				local pacing=session.Ranked==true and MatchFormatConfig.Ranked or session.Format
-				self.State:FireClient(participant,{Type="MatchEnded",Ranked=session.Ranked,LocalSide=side,Result=result,Forfeit=session.ForfeitBy~=nil,ForfeitReason=session.ForfeitReason,RankedLossUserId=session.RankedForceLossUserId,Home=homeScore,Away=awayScore,PenaltyShootout=session.PenaltyShootout,PenaltyShootoutWinner=session.PenaltyShootoutWinner,ExtraTime=session.ExtraTimeStarted==true,Stats=resultStats,Reward=rewardPayload,RankedWinPack=nil,ResultDelay=math.clamp(tonumber(pacing and pacing.FinalWhistleFreezeSeconds)or 1.25,1,1.5),PostMatchSummarySeconds=math.clamp(tonumber(pacing and pacing.PostMatchSummarySeconds)or 2.4,1.5,3),NextMatchInputSeconds=math.max(4,tonumber(pacing and pacing.NextMatchInputSeconds)or 8)})
+				self.State:FireClient(participant,{Type="MatchEnded",Ranked=session.Ranked,FiveVFive=session.FiveVFive==true,LocalSide=side,Result=result,Forfeit=session.ForfeitBy~=nil,ForfeitReason=session.ForfeitReason,RankedLossUserId=session.RankedForceLossUserId,Home=homeScore,Away=awayScore,PenaltyShootout=session.PenaltyShootout,PenaltyShootoutWinner=session.PenaltyShootoutWinner,ExtraTime=session.ExtraTimeStarted==true,Stats=resultStats,Reward=rewardPayload,RankedWinPack=winPackPayload,ResultDelay=math.clamp(tonumber(pacing and pacing.FinalWhistleFreezeSeconds)or 1.25,1,1.5),PostMatchSummarySeconds=math.clamp(tonumber(pacing and pacing.PostMatchSummarySeconds)or 2.4,1.5,3),NextMatchInputSeconds=math.max(4,tonumber(pacing and pacing.NextMatchInputSeconds)or 8)})
 			end
 		end
 		if session.OnRankedEnded then task.defer(function()local ok,err=pcall(session.OnRankedEnded,session);if not ok then warn("[VTR MATCH RESULT] OnRankedEnded failed: "..tostring(err))end end)end
@@ -5357,6 +6496,7 @@ function Service:EndMatch(player:Player,showResult:boolean):boolean
 			for _,participant in session.Players or{player}do
 				local character=participant.Character;local state=session.PlayerState and session.PlayerState[participant]
 				if character then local accountRoot=character:FindFirstChild("HumanoidRootPart")::BasePart?;if accountRoot then accountRoot.Anchored=false end;character:SetAttribute("VTRParked",nil);character:SetAttribute("VTRCinematicParked",nil);character:SetAttribute("VTRSession",nil);character:SetAttribute("VTRSprinting",nil);character:PivotTo(safeReturnCFrame(state));local humanoid=character:FindFirstChildOfClass("Humanoid");if humanoid then humanoid.WalkSpeed=state and state.PreviousSpeed or 16;humanoid.JumpPower=state and state.PreviousJump or 50;humanoid.AutoRotate=true;humanoid.PlatformStand=false;humanoid.Sit=false;humanoid.Health=math.max(1,humanoid.MaxHealth);humanoid.PlatformStand=false;humanoid.Sit=false;humanoid.Health=math.max(1,humanoid.MaxHealth) end end
+				CharacterVisibilityService.ShowPlayer(participant,"PlayQueue");CharacterVisibilityService.ShowPlayer(participant,"PlayLobby");CharacterVisibilityService.ShowPlayer(participant,"PlayMatch")
 				session.TeamControl:Destroy(participant);self.Sessions[participant]=nil;if participant.Parent==Players then participant:SetAttribute("VTRInMatch",false)end
 			end
 			if session.LinkDebug then session.LinkDebug:Destroy()end;if session.AI then session.AI:Destroy()end;if session.Animations then session.Animations:Destroy()end;if session.OfficialAnimations then session.OfficialAnimations:Destroy()end;restoreStandVisuals(session.World);if session.World and session.World.Folder and session.World.Folder.Parent then session.World.Folder:Destroy()end
@@ -5366,6 +6506,7 @@ function Service:EndMatch(player:Player,showResult:boolean):boolean
 	for _,participant in session.Players or{player}do
 		local character=participant.Character;local state=session.PlayerState and session.PlayerState[participant]
 		if character then local accountRoot=character:FindFirstChild("HumanoidRootPart")::BasePart?;if accountRoot then accountRoot.Anchored=false end;character:SetAttribute("VTRParked",nil);character:SetAttribute("VTRCinematicParked",nil);character:SetAttribute("VTRSession",nil);character:SetAttribute("VTRSprinting",nil);character:PivotTo(safeReturnCFrame(state));local humanoid=character:FindFirstChildOfClass("Humanoid");if humanoid then humanoid.WalkSpeed=state and state.PreviousSpeed or 16;humanoid.JumpPower=state and state.PreviousJump or 50;humanoid.AutoRotate=true;humanoid.PlatformStand=false;humanoid.Sit=false;humanoid.Health=math.max(1,humanoid.MaxHealth);humanoid.PlatformStand=false;humanoid.Sit=false;humanoid.Health=math.max(1,humanoid.MaxHealth) end end
+		CharacterVisibilityService.ShowPlayer(participant,"PlayQueue");CharacterVisibilityService.ShowPlayer(participant,"PlayLobby");CharacterVisibilityService.ShowPlayer(participant,"PlayMatch")
 		session.TeamControl:Destroy(participant);self.Sessions[participant]=nil;participant:SetAttribute("VTRInMatch",false)
 	end
 	if session.LinkDebug then session.LinkDebug:Destroy()end;if session.AI then session.AI:Destroy()end;if session.Animations then session.Animations:Destroy()end;if session.OfficialAnimations then session.OfficialAnimations:Destroy()end;restoreStandVisuals(session.World);if session.World.Folder.Parent then session.World.Folder:Destroy()end
@@ -5387,7 +6528,7 @@ function Service:ReturnToMenu(player:Player):boolean
 		return ok
 	end
 	local session=self.Sessions[player]
-	if session and (session.PrivateRankedMatch==true or session.PrivateAICampaignMatch==true) and session.ReturnPlaceId then
+	if session and (session.PrivateRankedMatch==true or session.PrivateAICampaignMatch==true or session.FiveVFive==true) and session.ReturnPlaceId then
 		local returnPlaceId=session.ReturnPlaceId
 		self:EndMatch(player,false)
 		if self.PostMatchReturns then
@@ -5406,14 +6547,15 @@ function Service:PlayerRemoving(player:Player)
 	if not session then return end
 	if not session.Ended then self:_track(session,player,"playability_abandoned",{abandonmentStage=tostring(session.Phase or"Unknown")})end
 	if session.FiveVFive==true and not session.Ended then
-		if session.LocalPausedPlayers then session.LocalPausedPlayers[player]=nil end
-		if session.TeamControl then session.TeamControl:Destroy(player)end
-		self.Sessions[player]=nil
-		session.PlayerSides[player]=nil
-		session.PlayerState[player]=nil
-		session.PauseSecondsByPlayer[player]=nil
-		for index=#session.Players,1,-1 do
-			if session.Players[index]==player then table.remove(session.Players,index)end
+		if self:_fiveVFiveTeamSize(session)<=1 then
+			local side=session.PlayerSides and session.PlayerSides[player]or"Home"
+			local opponentSide=side=="Home"and"Away"or"Home"
+			if opponentSide=="Home"then session.World.HomeScore.Value=math.max(session.World.HomeScore.Value,session.World.AwayScore.Value+3)else session.World.AwayScore.Value=math.max(session.World.AwayScore.Value,session.World.HomeScore.Value+3)end
+			session.ForfeitBy=player.UserId
+			session.ForfeitReason="Leave"
+			self:EndMatch(session.StepOwner,true)
+		else
+			self:_detachFiveVFivePlayer(session,player,"Leave",false)
 		end
 		return
 	end

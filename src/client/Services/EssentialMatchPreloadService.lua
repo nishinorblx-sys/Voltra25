@@ -16,9 +16,7 @@ local function collectInstance(output: {string}, seen: {[string]: boolean}, inst
 	local targets = {instance}
 	for _, descendant in instance:GetDescendants() do table.insert(targets, descendant) end
 	for _, item in targets do
-		if item:IsA("Animation") then
-			addAsset(output, seen, item.AnimationId)
-		elseif item:IsA("Sound") then
+		if item:IsA("Sound") then
 			addAsset(output, seen, item.SoundId)
 		elseif item:IsA("Decal") or item:IsA("Texture") then
 			addAsset(output, seen, item.Texture)
@@ -44,7 +42,9 @@ local function collectValue(output: {string}, seen: {[string]: boolean}, value: 
 	if typeof(value) == "Instance" then
 		collectInstance(output, seen, value)
 	elseif type(value) == "string" then
-		addAsset(output, seen, value)
+		if not string.find(string.lower(value), "animation", 1, true) then
+			addAsset(output, seen, value)
+		end
 	elseif type(value) == "table" and not visited[value] then
 		visited[value] = true
 		for _, nested in value do collectValue(output, seen, nested, visited, depth + 1) end

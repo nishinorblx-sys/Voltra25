@@ -27,6 +27,7 @@ local SquadService = require(script.Parent.Services.SquadService)
 local StoreService = require(script.Parent.Services.StoreService)
 local RankedProfileService = require(script.Parent.Services.RankedProfileService)
 local RankedQueueService = require(script.Parent.Services.RankedQueueService)
+local RankedWinPackReward = require(script.Parent.Services.RankedWinPackReward)
 local FiveVFiveQueueService = require(script.Parent.Services.FiveVFiveQueueService)
 local RankedSquadService = require(script.Parent.Services.RankedSquadService)
 local CareerService = require(script.Parent.Services.CareerService)
@@ -104,11 +105,23 @@ function ServerApp.Start()
 	matchSetup:SetCampaignAscension(campaignAscension)
 	matchRuntime:SetCampaignAscension(campaignAscension)
 	matchRuntime:SetAnalytics(analytics)
+	if matchRuntime.SetPlayWinPackGrant then
+		matchRuntime:SetPlayWinPackGrant(function(_, winner: Player)
+			return RankedWinPackReward.Grant(progression, winner, publish, {
+				Title = "PLAY WIN REWARD",
+				Source = "PlayWin",
+			})
+		end)
+	end
 	local rankedQueue = RankedQueueService.new(profiles,matchRuntime,rankedProfile,notifications,rankedSquads,progression,publish)
 	local fiveVFiveQueue = FiveVFiveQueueService.new(matchRuntime, publish, notifications, profiles)
+	if matchRuntime.SetFiveVFiveQueueService then matchRuntime:SetFiveVFiveQueueService(fiveVFiveQueue) end
 	local dailyLogin = DailyLoginRewardService.new(profiles,inventory,publish)
 	local monetization = MonetizationReceiptService.new(profiles, inventory, progression, publish)
-	local developerPacks = DeveloperPackGrantService.new(profiles, inventory, progression, publish, notifications, fiveVFiveQueue)
+	local developerPacks = DeveloperPackGrantService.new(profiles, inventory, progression, publish, notifications, fiveVFiveQueue, matchRuntime)
+	_G.VTRAnalyzePlayLobbyLayout = function(printReport: boolean?)
+		return matchRuntime:AnalyzePlayLobbyLayout(printReport)
+	end
 	local career = CareerService.new(profiles,publish)
 	local clubIdentity = ClubIdentityService.new(profiles)
 	local onboarding = OnboardingService.new(profiles)
@@ -277,7 +290,7 @@ function ServerApp.Start()
 		if player:GetAttribute("VTRInMatch")==true or (tonumber(player:GetAttribute("VTRRankedQueueLockedUntil"))or 0)>os.clock() then
 			return{Success=false,Message="Finish the current ranked match first."}
 		end
-return rankedQueue:Join(player,payload)elseif action=="LeaveRankedQueue"then return rankedQueue:Leave(player)elseif action=="GetRankedQueue"then return true,"Ranked queue status loaded.",rankedQueue:GetStatus(player)elseif action=="JoinFiveVFiveQueue"then return fiveVFiveQueue:Join(player)elseif action=="LeaveFiveVFiveQueue"then return fiveVFiveQueue:Leave(player)elseif action=="RejoinFiveVFive"then return fiveVFiveQueue:Rejoin(player)elseif action=="GetFiveVFiveQueue"then return true,"5v5 queue status loaded.",fiveVFiveQueue:GetStatus(player)elseif action=="GetPlayBuilder"then return fiveVFiveQueue:GetPlayBuilder(player)elseif action=="SavePlayBuilder"then return fiveVFiveQueue:SavePlayBuilder(player,payload)elseif action=="CreateFiveVFiveLobby"then return fiveVFiveQueue:CreateLobby(player,payload)elseif action=="ListFiveVFiveLobbies"then return fiveVFiveQueue:ListLobbies(player,payload.Query)elseif action=="JoinFiveVFiveLobby"then return fiveVFiveQueue:JoinLobby(player,payload)elseif action=="RandomFiveVFiveLobby"then return fiveVFiveQueue:RandomJoin(player)elseif action=="AssignFiveVFiveLobbyPlayer"then return fiveVFiveQueue:AssignLobbyPlayer(player,payload)elseif action=="KickFiveVFiveLobbyPlayer"then return fiveVFiveQueue:KickLobbyPlayer(player,payload)elseif action=="StartFiveVFiveLobby"then return fiveVFiveQueue:StartLobby(player)elseif action=="GetRankedLeaderboards"then return true,"Ranked leaderboards loaded.",rankedProfile:GetLeaderboards()elseif action=="ClaimRankedPathReward"then return rankedProfile:ClaimPathReward(player)elseif action=="DebugCompleteRankedPath"then return rankedProfile:DebugCompleteSevenWinPath(player)elseif action=="ReturnToMenu"then local result=matchSetup:ReturnToMenu(player);return result,result and"Returned to menu."or"No active match.",nil end;return false,"Unsupported match action.",nil end)
+return rankedQueue:Join(player,payload)elseif action=="LeaveRankedQueue"then return rankedQueue:Leave(player)elseif action=="GetRankedQueue"then return true,"Ranked queue status loaded.",rankedQueue:GetStatus(player)elseif action=="JoinFiveVFiveQueue"then return fiveVFiveQueue:Join(player,payload)elseif action=="LeaveFiveVFiveQueue"then return fiveVFiveQueue:Leave(player)elseif action=="RejoinFiveVFive"then return fiveVFiveQueue:Rejoin(player)elseif action=="GetFiveVFiveQueue"then return true,"5v5 queue status loaded.",fiveVFiveQueue:GetStatus(player)elseif action=="GetPlayBuilder"then return fiveVFiveQueue:GetPlayBuilder(player)elseif action=="SavePlayBuilder"then return fiveVFiveQueue:SavePlayBuilder(player,payload)elseif action=="CreateFiveVFiveLobby"then return fiveVFiveQueue:CreateLobby(player,payload)elseif action=="ListFiveVFiveLobbies"then return fiveVFiveQueue:ListLobbies(player,payload.Query)elseif action=="JoinFiveVFiveLobby"then return fiveVFiveQueue:JoinLobby(player,payload)elseif action=="RandomFiveVFiveLobby"then return fiveVFiveQueue:RandomJoin(player,payload)elseif action=="AssignFiveVFiveLobbyPlayer"then return fiveVFiveQueue:AssignLobbyPlayer(player,payload)elseif action=="KickFiveVFiveLobbyPlayer"then return fiveVFiveQueue:KickLobbyPlayer(player,payload)elseif action=="StartFiveVFiveLobby"then return fiveVFiveQueue:StartLobby(player)elseif action=="GetRankedLeaderboards"then return true,"Ranked leaderboards loaded.",rankedProfile:GetLeaderboards()elseif action=="ClaimRankedPathReward"then return rankedProfile:ClaimPathReward(player)elseif action=="DebugCompleteRankedPath"then return rankedProfile:DebugCompleteSevenWinPath(player)elseif action=="ReturnToMenu"then local result=matchSetup:ReturnToMenu(player);return result,result and"Returned to menu."or"No active match.",nil end;return false,"Unsupported match action.",nil end)
 		if not ok then
 			warn("[VTR MATCH ERROR] "..tostring(success))
 			return{Success=false,Message=RunService:IsStudio()and("Match failed: "..tostring(success))or"Match service failed.",Data=nil}

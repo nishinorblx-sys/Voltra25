@@ -475,11 +475,18 @@ function Service:Handle(player: Player, payload: any)
 					debugKickoff("owner move input","player",player.Name,"owner",active.Name,"magnitude",math.floor(magnitude*100)/100,"direction",raw)
 				end
 			end
-			if self.Reception then raw, assistedMagnitude = self.Reception:HandleMovement(player, active, userDirection, payload.ReceptionContractId, payload.ReceptionRevision, payload.ReceptionClientTime) end
+			if self.Reception then raw, assistedMagnitude = self.Reception:HandleMovement(player, active, userDirection, payload.ReceptionContractId, payload.ReceptionRevision, payload.ReceptionClientTime, payload.LetRunReception == true) end
 			local ownsBall = self.Possession:GetOwner() == active
 			local sprinting = active:GetAttribute("VTRSprinting") == true
-			local smoothed, penalty = self.Smoothing:Update(active, raw, ownsBall, sprinting)
-			if active:GetAttribute("controlledByUser")==true then
+			local clientDrivenPlay=active:GetAttribute("VTRFiveVFive")==true and tonumber(active:GetAttribute("VTRFiveVFiveAssignedUserId"))==player.UserId
+			local smoothed, penalty
+			if clientDrivenPlay then
+				smoothed=raw
+				penalty=1
+			else
+				smoothed,penalty=self.Smoothing:Update(active,raw,ownsBall,sprinting)
+			end
+			if active:GetAttribute("controlledByUser")==true and not clientDrivenPlay then
 				if not ownsBall and raw.Magnitude <= 0.05 then smoothed = Vector3.zero end
 				penalty = 1
 			end
@@ -494,9 +501,13 @@ function Service:Handle(player: Player, payload: any)
 			active:SetAttribute("VTRTurnDot", active:GetAttribute("InputTurnDot") or 1)
 			active:SetAttribute("VTRMoveDirection", smoothed.Magnitude > 0.05 and smoothed.Unit or Vector3.zero)
 			active:SetAttribute("DribbleTurnPenalty", penalty)
-			humanoid:Move(smoothed, false)
-			DribbleControlService.Rotate(active, smoothed, ownsBall, sprinting, dt)
-			self:_clampGoalkeeperBox(active)
+			if clientDrivenPlay then
+				humanoid.AutoRotate=true
+			else
+				humanoid:Move(smoothed, false)
+				DribbleControlService.Rotate(active, smoothed, ownsBall, sprinting, dt)
+				self:_clampGoalkeeperBox(active)
+			end
 		end
 	elseif kind == "Switch" then
 		if self.FixedActive[player] then return end

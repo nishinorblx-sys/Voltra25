@@ -147,6 +147,14 @@ local function orderedBudgetClamp(values: any, order: {any}, budget: number, max
 	return result, spent
 end
 
+local function statValue(value: any, fallback: number?): number
+	return math.clamp(math.floor((tonumber(value) or fallback or 60) + 0.5), 1, 99)
+end
+
+local function averageStat(a: any, b: any, fallback: number?): number
+	return statValue(((tonumber(a) or fallback or 60) + (tonumber(b) or fallback or 60)) / 2)
+end
+
 function Config.Normalize(source: any, level: number?): any
 	source = type(source) == "table" and source or {}
 	local playerLevel = math.max(1, math.floor(tonumber(level or source.Level) or 1))
@@ -198,6 +206,29 @@ function Config.StatsFor(builder: any): any
 		stats[key] = math.clamp((tonumber(stats[key]) or 60) + (tonumber(normalized.Attributes[key]) or 0), 1, 99)
 	end
 	stats.overall = math.floor(((stats.SHO or 70) + (stats.PAS or 70) + (stats.DRI or 70) + (stats.DEF or 70) + (stats.PHY or 70) + (stats.PAC or 70)) / 6 + 0.5)
+	stats.sprintSpeed = statValue(stats.sprintSpeed, stats.PAC)
+	stats.finishing = statValue(stats.finishing, stats.SHO)
+	stats.shortPassing = statValue(stats.shortPassing, stats.PAS)
+	stats.longPassing = statValue(stats.longPassing, (tonumber(stats.PAS) or 70) - 1)
+	stats.vision = statValue(stats.vision, stats.PAS)
+	stats.crossing = statValue(stats.crossing, stats.PAS)
+	stats.curve = statValue(stats.curve, averageStat(stats.PAS, stats.DRI))
+	stats.fkAccuracy = statValue(stats.fkAccuracy, averageStat(stats.PAS, stats.SHO))
+	stats.penalties = statValue(stats.penalties, stats.SHO)
+	stats.volleys = statValue(stats.volleys, averageStat(stats.SHO, stats.DRI))
+	stats.ballControl = statValue(stats.ballControl, stats.DRI)
+	stats.balance = statValue(stats.balance, averageStat(stats.DRI, stats.PHY))
+	stats.reactions = statValue(stats.reactions, stats.overall)
+	stats.defensiveAwareness = statValue(stats.defensiveAwareness, stats.DEF)
+	stats.interceptions = statValue(stats.interceptions, stats.DEF)
+	stats.strength = statValue(stats.strength, stats.PHY)
+	stats.aggression = statValue(stats.aggression, averageStat(stats.DEF, stats.PHY))
+	stats.jumping = statValue(stats.jumping, stats.PHY)
+	stats.headingAccuracy = statValue(stats.headingAccuracy, averageStat(stats.SHO, stats.PHY))
+	stats.attackingPosition = statValue(stats.attackingPosition, stats.SHO)
+	stats.composure = statValue(stats.composure, averageStat(stats.overall, stats.DRI))
+	stats.skillMoves = math.clamp(math.floor(((tonumber(stats.DRI) or 60) - 50) / 12) + 1, 1, 5)
+	stats.weakFoot = math.clamp(math.floor(((tonumber(stats.SHO) or 60) + (tonumber(stats.PAS) or 60)) / 40), 2, 5)
 	return stats
 end
 

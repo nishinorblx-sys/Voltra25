@@ -3,11 +3,13 @@ local GuiService = game:GetService("GuiService")
 local Workspace = game:GetService("Workspace")
 
 local Service = {}
-local BASE = Vector2.new(1920, 1080)
+local BASE = Vector2.new(1280, 720)
+local MIN_SCALE = 0.5
+local MAX_SCALE = 2.25
 
 local function crispScale(value: number): number
 	local step = 0.125
-	return math.max(0.42, math.floor(value / step + 1e-6) * step)
+	return math.max(MIN_SCALE, math.floor(value / step + 1e-6) * step)
 end
 
 function Service.GetScale(): number
@@ -16,7 +18,7 @@ function Service.GetScale(): number
 	local topLeft = GuiService:GetGuiInset()
 	local usable = Vector2.new(math.max(1, viewport.X), math.max(1, viewport.Y - topLeft.Y))
 	local scale = math.min(usable.X / BASE.X, usable.Y / BASE.Y)
-	return crispScale(math.clamp(scale, 0.42, 1))
+	return crispScale(math.clamp(scale, MIN_SCALE, MAX_SCALE))
 end
 
 function Service.Apply(root: Instance, name: string?): UIScale

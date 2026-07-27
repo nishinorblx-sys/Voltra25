@@ -201,7 +201,7 @@ function Service:Apply(info: any, assignment: any, context: any, dt: number)
 		local lobbed = receiveFamily == "Lob" or receiveFamily == "Lofted" or receiveFamily == "ManualLobbed" or receiveFamily == "FarPostCross" or (context.Ball and context.Ball:GetAttribute("VTRLobPassActive") == true)
 		local ballVelocity = context.BallVelocity or Vector3.zero
 		local ballSpeed = Vector3.new(ballVelocity.X, 0, ballVelocity.Z).Magnitude
-		if lobbed and hardLock and (context.Ball and context.Ball:GetAttribute("VTRLobLanded") == true or PitchConfig.GetDistanceStuds(context.BallWorld, receiveTarget) > 5.5 and ballSpeed > 1.5) then
+		if lobbed and hardLock and context.Ball and context.Ball:GetAttribute("VTRLobLanded") == true then
 			receiveTarget = rollingLobCutoffTarget(context, info.World)
 			model:SetAttribute("VTRReceiveIntercept", receiveTarget)
 			model:SetAttribute("VTRReceiveTarget", receiveTarget)

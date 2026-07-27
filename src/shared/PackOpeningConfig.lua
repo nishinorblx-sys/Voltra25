@@ -14,6 +14,18 @@ Config.TestHeroHoldSeconds = nil
 
 Config.ForcePremiumRarities = table.freeze({})
 
+Config.RarityBorderImages = table.freeze({
+	Bronze = "rbxassetid://87969474215500",
+	Silver = "rbxassetid://99416347985477",
+	Gold = "rbxassetid://111177129970968",
+	Rare = "rbxassetid://117030940900960",
+	Legendary = "rbxassetid://138944643977729",
+	Elite = "rbxassetid://112648424561531",
+	Epic = "rbxassetid://112648424561531",
+	Mythic = "rbxassetid://93144204558189",
+	Icon = "rbxassetid://80318270305273",
+})
+
 Config.WalkoutColorPalettes = table.freeze({
 	Base = table.freeze({ Main = Color3.fromHex("B7FF1A"), Accent = Color3.fromHex("FFFFFF"), Secondary = Color3.fromHex("55F2D2"), Dark = Color3.fromHex("071009") }),
 	Gold = table.freeze({ Main = Color3.fromHex("B7FF1A"), Accent = Color3.fromHex("FFD84A"), Secondary = Color3.fromHex("FFFFFF"), Dark = Color3.fromHex("1F1805") }),

@@ -83,6 +83,7 @@ function Service:_routeReceiverBeforePass(model: Model, target: Vector3, passKin
 	local assignment = {
 		PrimaryAssignment = "ReceivePass",
 		TargetWorld = target,
+		MovementTarget = target,
 		FaceWorld = self.Ball and self.Ball.Position or target,
 		MovementUrgency = 1,
 		SprintAllowed = sprint,

@@ -118,6 +118,71 @@ local function worldCupSummary(profile: any): any
 	}
 end
 
+local WEEK_SECONDS = 7 * 24 * 60 * 60
+local SEASON_SECONDS = 30 * 24 * 60 * 60
+
+local function rollingWindow(profile: any, key: string, duration: number): any
+	profile.ObjectiveWindows = type(profile.ObjectiveWindows) == "table" and profile.ObjectiveWindows or {}
+	profile.ObjectiveWindows[key] = type(profile.ObjectiveWindows[key]) == "table" and profile.ObjectiveWindows[key] or {}
+	local window = profile.ObjectiveWindows[key]
+	local now = os.time()
+	local startedAt = math.floor(tonumber(window.StartedAt) or tonumber(profile.CreatedAt) or now)
+	if startedAt <= 0 then startedAt = now end
+	local resetsAt = startedAt + duration
+	while resetsAt <= now do resetsAt += duration end
+	window.StartedAt = startedAt
+	window.ResetsAt = resetsAt
+	return {
+		StartedAt = startedAt,
+		ResetsAt = resetsAt,
+		SecondsUntilReset = math.max(0, resetsAt - now),
+	}
+end
+
+local function objectiveWindows(profile: any): any
+	return {
+		Weekly = rollingWindow(profile, "Weekly", WEEK_SECONDS),
+		Season = rollingWindow(profile, "Season", SEASON_SECONDS),
+	}
+end
+
+local function activeFixture(season: any): any?
+	if type(season) ~= "table" then return nil end
+	local fixtures = season.Status == "Recovery" and season.RecoveryFixtures or season.LeagueFixtures
+	if type(fixtures) == "table" then
+		for _, fixture in fixtures do
+			if fixture and fixture.Played ~= true then return fixture end
+		end
+	end
+	if season.Status == "PromotionFinal" and type(season.PromotionFinal) == "table" then return season.PromotionFinal end
+	return nil
+end
+
+local function ascensionSnapshot(profile: any): any
+	local progress = type(profile.CampaignProgress) == "table" and profile.CampaignProgress or {}
+	local season = type(progress.ActiveSeason) == "table" and progress.ActiveSeason or {}
+	local fixture = activeFixture(season)
+	local points = math.max(0, math.floor(tonumber(season.Points) or 0))
+	local position = tonumber(season.LeaguePosition or season.Position)
+	if not position then
+		-- Ascension currently stores the player's season points but not a full
+		-- live league table, so position is derived from their current points band.
+		position = math.clamp(8 - math.floor(points / 3), 1, 8)
+	end
+	return {
+		LeaguePosition = math.floor(position),
+		Points = points,
+		Wins = math.max(0, math.floor(tonumber(season.Wins) or 0)),
+		Draws = math.max(0, math.floor(tonumber(season.Draws) or 0)),
+		Losses = math.max(0, math.floor(tonumber(season.Losses) or 0)),
+		NextOpponent = fixture and {
+			Name = tostring(fixture.OpponentTeamName or "NEXT OPPONENT"),
+			OVR = math.max(0, math.floor(tonumber(fixture.OpponentOverall) or 0)),
+			Playstyle = tostring(fixture.TacticLabel or fixture.TacticIdentity or "Balanced"),
+		} or nil,
+	}
+end
+
 function ProgressionService:GetClientData(player: Player): any?
 	local profile = self.Profiles:GetProfile(player)
 	if not profile then return nil end
@@ -130,6 +195,7 @@ function ProgressionService:GetClientData(player: Player): any?
 		DivisionRewards = copy(Catalog.DivisionRewards),
 		Currency = copy(profile.Currency),
 		Objectives = ObjectiveService.Serialize(profile.Objectives),
+		ObjectiveWindows = objectiveWindows(profile),
 		Ranked = copy(profile.Ranked),
 		RankedRun = copy(profile.RankedRun),
 		MatchStats = copy(profile.MatchStats),
@@ -137,7 +203,13 @@ function ProgressionService:GetClientData(player: Player): any?
 		RewardsInbox = copy(profile.RewardsInbox),
 		PackInventory = copy(profile.PackInventory),
 		CampaignProgress = CampaignMigration.ClientSummary(profile.CampaignProgress),
+		Ascension = ascensionSnapshot(profile),
 		PlayerCardInventory = copy(profile.PlayerCardInventory),
+		Squad = copy(profile.Squad),
+		Bench = copy(profile.Bench),
+		Reserves = copy(profile.Reserves),
+		Formation = profile.Formation,
+		SquadState = copy(profile.SquadState),
 		TeamTactics = copy(profile.TeamTactics),
 		PlayerInstructions = copy(profile.PlayerInstructions),
 		CustomTactics = copy(profile.CustomTactics),

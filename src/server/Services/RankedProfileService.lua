@@ -6,11 +6,12 @@ local RunService=game:GetService("RunService")
 local Catalog=require(ReplicatedStorage.VTR.Shared.Catalog)
 local Service={};Service.__index=Service
 local LEADERBOARD_VERSION="VTR25_RankedLeaderboards_v4"
-local LEADERBOARD_ORDER={"Wins","Losses","Goals","WinRatio","Flawless","CleanSheets","BestStreak","PackRating"}
+local LEADERBOARD_ORDER={"RP","Wins","WinRatio","BestStreak","Flawless","Goals","CleanSheets","PackRating","Losses"}
 local MIN_DIVISION=1
 local MAX_DIVISION=10
 local ELITE_DIVISION=0
 local LEADERBOARD_INFO={
+	RP={Title="GLOBAL RP",ValueLabel="RP"},
 	Wins={Title="MOST WINS",ValueLabel="WINS"},
 	Losses={Title="MOST LOSSES",ValueLabel="LOSSES"},
 	Goals={Title="MOST GOALS",ValueLabel="GOALS"},
@@ -130,6 +131,7 @@ local function leaderboardValues(ranked:any):{[string]:number}
 	local decided=wins+losses
 	local ratio=decided>0 and math.floor((wins/decided)*10000+.5)or 0
 	return{
+		RP=math.max(0,math.floor(tonumber(ranked.VoltraRating)or 0)),
 		Wins=wins,
 		Losses=losses,
 		Goals=math.max(0,math.floor(tonumber(playerStats.Goals)or 0)),
@@ -166,6 +168,7 @@ local function resolveLeaderboardName(userId:number, key:any):{Name:string,Usern
 	return value
 end
 local RewardEconomyConfig=require(ReplicatedStorage.VTR.Shared.RewardEconomyConfig)
+local RankedTierConfig=require(ReplicatedStorage.VTR.Shared.RankedTierConfig)
 local function pathRewardPacks(wins:number):{string}
 	local packId=RewardEconomyConfig.RankedPathPackByWins[math.clamp(math.floor(tonumber(wins)or 0),0,7)]
 	return packId and{packId}or{}
@@ -188,6 +191,9 @@ end
 function Service.new(profiles:any,publish:(Player,string,any)->(),progression:any?)return setmetatable({Profiles=profiles,Publish=publish,Progression=progression,LeaderboardCache=nil,LeaderboardCacheAt=0,DebugRuns={}},Service)end
 function Service:GetClientData(player:Player):any?
 	local p=self.Profiles:GetProfile(player);if not p then return nil end;local r=p.Ranked
+	r.VoltraRating=math.max(0,math.floor(tonumber(r.VoltraRating)or 0))
+	local rankedTier=RankedTierConfig.Resolve(r.VoltraRating)
+	r.Rank=rankedTier.Rank
 	r.DivisionNumber=normalizeDivisionNumber(r.DivisionNumber)
 	r.Division=divisionName(r.DivisionNumber)
 	local storedRun=normalizeRun(p.RankedRun)
@@ -197,7 +203,7 @@ function Service:GetClientData(player:Player):any?
 	end
 	local run=normalizeRun(self.DebugRuns[player] or storedRun)
 	if not self.DebugRuns[player] then p.RankedRun=run end
-	return{Division=r.Division,DivisionNumber=r.DivisionNumber,DivisionWins=r.DivisionWins,ProtectedWins=r.ProtectedWins,CheckpointCount=r.DivisionNumber==0 and 0 or checkpointCount(r.DivisionNumber),VoltraRating=r.VoltraRating,Rank=r.Rank,PlacementStatus=r.PlacementStatus,Wins=r.Wins,Draws=r.Draws,Losses=r.Losses,RP=r.DivisionNumber==0 and r.VoltraRating or r.DivisionWins,RequiredRP=r.DivisionNumber==0 and 0 or 10,WinStreak=r.WinStreak,BestWinStreak=r.BestWinStreak,FlawlessRuns=r.FlawlessRuns,CleanSheets=r.CleanSheets,BestPackRating=r.BestPackRating,History=r.History,PlayerStats=r.PlayerStats,RankedRun=run,Run=run}
+	return{Division=r.Division,DivisionNumber=r.DivisionNumber,DivisionWins=r.DivisionWins,ProtectedWins=r.ProtectedWins,CheckpointCount=r.DivisionNumber==0 and 0 or checkpointCount(r.DivisionNumber),VoltraRating=r.VoltraRating,Rank=r.Rank,RankedTier=rankedTier,PlacementStatus=r.PlacementStatus,Wins=r.Wins,Draws=r.Draws,Losses=r.Losses,RP=r.VoltraRating,RequiredRP=rankedTier.MaxRP,WinStreak=r.WinStreak,BestWinStreak=r.BestWinStreak,FlawlessRuns=r.FlawlessRuns,CleanSheets=r.CleanSheets,BestPackRating=r.BestPackRating,History=r.History,PlayerStats=r.PlayerStats,RankedRun=run,Run=run}
 end
 function Service:RecordPackRating(player:Player,rating:any):boolean
 	local value=math.floor(tonumber(rating)or 0)
@@ -354,18 +360,27 @@ function Service:GetLeaderboards():any
 	return payload
 end
 function Service:RecordServerResult(player:Player,result:string,_legacyDelta:number,opponent:string,score:string,matchStats:any?,opponentTag:string?,opponentTeamName:string?):boolean
-	if result=="ForfeitWin"then result="Win"elseif result=="ForfeitLoss"then result="Loss"end;if result~="Win"and result~="Draw"and result~="Loss"then return false end;local p=self.Profiles:GetProfile(player);if not p then return false end;p.Ranked=p.Ranked or{};local r=p.Ranked;r.Wins=tonumber(r.Wins)or 0;r.Draws=tonumber(r.Draws)or 0;r.Losses=tonumber(r.Losses)or 0;r.DivisionWins=tonumber(r.DivisionWins)or 0;r.ProtectedWins=tonumber(r.ProtectedWins)or 0;r.DivisionNumber=normalizeDivisionNumber(r.DivisionNumber);r.Division=divisionName(r.DivisionNumber);r.VoltraRating=tonumber(r.VoltraRating)or 1000;r.WinStreak=tonumber(r.WinStreak)or 0;r.BestWinStreak=tonumber(r.BestWinStreak)or r.WinStreak;r.FlawlessRuns=tonumber(r.FlawlessRuns)or 0;r.CleanSheets=tonumber(r.CleanSheets)or 0;r.BestPackRating=tonumber(r.BestPackRating)or 0;r.History=r.History or{};r.PlayerStats=r.PlayerStats or{MatchesPlayed=0,AverageRating=0,Goals=0,Assists=0,MOTM=0,HatTricks=0};local resultId=type(matchStats)=="table"and tostring(matchStats.ResultId or "")or"";if resultId~=""then for _,entry in r.History do if tostring(entry.Id or "")==resultId then self.Publish(player,"Ranked",self:GetClientData(player));return false end end end;if self.Profiles.RecordMatchResult then self.Profiles:RecordMatchResult(player,"Ranked",resultId~=""and resultId or(score..":"..opponent..":"..tostring(os.time())),result,{Opponent=opponent,Score=score,OpponentTag=opponentTag,OpponentTeamName=opponentTeamName})end;local delta=0
+	if result=="ForfeitWin"then result="Win"elseif result=="ForfeitLoss"then result="Loss"end;if result~="Win"and result~="Draw"and result~="Loss"then return false end;local p=self.Profiles:GetProfile(player);if not p then return false end;p.Ranked=p.Ranked or{};local r=p.Ranked;r.Wins=tonumber(r.Wins)or 0;r.Draws=tonumber(r.Draws)or 0;r.Losses=tonumber(r.Losses)or 0;r.DivisionWins=tonumber(r.DivisionWins)or 0;r.ProtectedWins=tonumber(r.ProtectedWins)or 0;r.DivisionNumber=normalizeDivisionNumber(r.DivisionNumber);r.Division=divisionName(r.DivisionNumber);r.VoltraRating=tonumber(r.VoltraRating)or 0;r.WinStreak=tonumber(r.WinStreak)or 0;r.BestWinStreak=tonumber(r.BestWinStreak)or r.WinStreak;r.FlawlessRuns=tonumber(r.FlawlessRuns)or 0;r.CleanSheets=tonumber(r.CleanSheets)or 0;r.BestPackRating=tonumber(r.BestPackRating)or 0;r.History=r.History or{};r.PlayerStats=r.PlayerStats or{MatchesPlayed=0,AverageRating=0,Goals=0,Assists=0,MOTM=0,HatTricks=0};local resultId=type(matchStats)=="table"and tostring(matchStats.ResultId or "")or"";if resultId~=""then for _,entry in r.History do if tostring(entry.Id or "")==resultId then self.Publish(player,"Ranked",self:GetClientData(player));return false end end end;if self.Profiles.RecordMatchResult then self.Profiles:RecordMatchResult(player,"Ranked",resultId~=""and resultId or(score..":"..opponent..":"..tostring(os.time())),result,{Opponent=opponent,Score=score,OpponentTag=opponentTag,OpponentTeamName=opponentTeamName})end;local delta=0
 	local run=appendRunResult(p,result)
 	local promotedByStep=false
 	if result=="Win"then r.Wins+=1;r.WinStreak+=1;r.BestWinStreak=math.max(r.BestWinStreak,r.WinStreak) elseif result=="Draw"then r.Draws+=1;r.WinStreak=0 else r.Losses+=1;r.WinStreak=0 end
 	if run.Target==7 and #run.Results>=7 and run.Wins==7 then r.FlawlessRuns+=1 end
 	local conceded=concededInMatch(score,matchStats)
 	if conceded==0 then r.CleanSheets+=1 end
+	local opponentRP=type(matchStats)=="table"and tonumber(matchStats.OpponentRP or matchStats.OpponentVoltraRating or matchStats.OpponentRating)or nil
+	local placement=type(matchStats)=="table"and matchStats.PlacementMatch==true or r.PlacementStatus=="Active"
+	local abandoned=type(matchStats)=="table"and matchStats.OpponentAbandoned==true or false
+	local rpDelta=RankedTierConfig.CalculateDelta(result,r.VoltraRating,opponentRP,r.WinStreak,placement,abandoned)
+	if result=="Win"and rpDelta<=0 then rpDelta=25 end
+	r.VoltraRating=math.max(0,r.VoltraRating+rpDelta)
+	local resolvedTier=RankedTierConfig.Resolve(r.VoltraRating)
+	r.Rank=resolvedTier.Rank
 	if r.DivisionNumber==ELITE_DIVISION then
-		local tier=math.max(0,math.floor((r.VoltraRating-1000)/100));delta=(result=="Win" or result=="ForfeitWin")and math.max(8,30-tier*2)or (result=="Loss" or result=="ForfeitLoss")and-math.min(45,10+tier*2)or 0;r.VoltraRating=math.max(0,r.VoltraRating+delta);setElite(r)
+		delta=rpDelta;setElite(r);r.Rank=resolvedTier.Rank
 	else
 		if (result=="Win" or result=="ForfeitWin")then r.DivisionWins=math.min(10,r.DivisionWins+1);delta=1;r.ProtectedWins=math.max(r.ProtectedWins,protectedThreshold(r.DivisionWins,r.DivisionNumber))elseif (result=="Loss" or result=="ForfeitLoss")then local old=r.DivisionWins;r.DivisionWins=math.max(r.ProtectedWins,r.DivisionWins-1);delta=r.DivisionWins-old end
 		if r.DivisionWins>=10 then promotedByStep=true;promoteDivision(r)else setNumberedDivision(r,r.DivisionNumber,"STEP "..r.DivisionWins.." / 10")end
+		delta=rpDelta;r.Rank=resolvedTier.Rank
 	end
 	if run.Target==7 and #run.Results>=7 then
 		local promoted=run.Wins>=4
@@ -374,6 +389,8 @@ function Service:RecordServerResult(player:Player,result:string,_legacyDelta:num
 		end
 		publishPathCleared(player,promoted,run.Wins,run.Losses,r.DivisionNumber)
 	end
+	resolvedTier=RankedTierConfig.Resolve(r.VoltraRating)
+	r.Rank=resolvedTier.Rank
 	local playerStats=r.PlayerStats;playerStats.MatchesPlayed+=1
 	if matchStats and matchStats.PlayerRating then local previous=playerStats.AverageRating or 0;playerStats.AverageRating=math.floor(((previous*(playerStats.MatchesPlayed-1)+matchStats.PlayerRating)/playerStats.MatchesPlayed)*10+.5)/10;playerStats.Goals+=(matchStats.Match and matchStats.Match.Goals or 0);if matchStats.MOTM and matchStats.MOTM.Team==matchStats.Team then playerStats.MOTM+=1 end;local assists=0;for _,entry in matchStats.Full and matchStats.Full.PlayerRatings or{}do if entry.Team==matchStats.Team then assists+=entry.Assists or 0;if(entry.Goals or 0)>=3 then playerStats.HatTricks+=1 end end end;playerStats.Assists+=assists end
 	table.insert(r.History,1,{Id=resultId~=""and resultId or nil,Result=result,Opponent=string.sub(opponent,1,32),OpponentTag=opponentTag and string.sub(string.upper(opponentTag),1,8)or nil,OpponentTeamName=opponentTeamName and string.sub(opponentTeamName,1,40)or nil,Score=string.sub(score,1,12),RPDelta=delta,At=os.time(),Reward=compactReward(matchStats and matchStats.Reward),Stats=compactHistoryStats(matchStats)});while#r.History>100 do table.remove(r.History)end;self:_publishLeaderboards(player,r);if self.Profiles.Save then self.Profiles:Save(player)end;self.Publish(player,"Ranked",self:GetClientData(player));return true

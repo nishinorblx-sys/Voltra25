@@ -63,7 +63,7 @@ function MockModeService:Hydrate(ui:any,progression:any)
 				end
 			end
 		end
-		local packOrder={"common_pack","bronze_pack","silver_pack","gold_pack","rare_pack","elite_pack","legendary_pack","icon_pack","mythic_pack","voltra_pack"}
+		local packOrder={"common_pack","bronze_pack","silver_pack","gold_pack","rare_pack","elite_pack","legendary_pack","icon_pack","mythic_pack","totw_pack","rising_star_pack","hero_pack","elite_electrum","mythic_storm_pack","limited_pack","event_pack"}
 		local packsTab=tab(self.Spec,"Packs")
 		if packsTab then
 			packsTab.Cards={}

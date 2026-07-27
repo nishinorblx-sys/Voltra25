@@ -68,9 +68,16 @@ function Service:_operation(career: any, operationId: any): (boolean, string?)
 	career.Ledgers = type(career.Ledgers) == "table" and career.Ledgers or {}
 	career.Ledgers.ProcessedOperationIds = type(career.Ledgers.ProcessedOperationIds) == "table" and career.Ledgers.ProcessedOperationIds or {}
 	if career.Ledgers.ProcessedOperationIds[id] then return false, "DUPLICATE" end
+	return true, id
+end
+
+function Service:_commitOperation(career: any, operationId: any)
+	local id = tostring(operationId or "")
+	if id == "" then return end
+	career.Ledgers = type(career.Ledgers) == "table" and career.Ledgers or {}
+	career.Ledgers.ProcessedOperationIds = type(career.Ledgers.ProcessedOperationIds) == "table" and career.Ledgers.ProcessedOperationIds or {}
 	career.Ledgers.ProcessedOperationIds[id] = os.time()
 	trimLedger(career.Ledgers.ProcessedOperationIds, CareerConfig.MaxLedgerEntries)
-	return true, nil
 end
 
 function Service:_touch(player: Player, profile: any, career: any?, force: boolean?)
@@ -79,7 +86,7 @@ function Service:_touch(player: Player, profile: any, career: any?, force: boole
 		career.UpdatedAt = os.time()
 	end
 	if self.Profiles.Save then self.Profiles:Save(player, force == true) end
-	if self.Publish then self.Publish(player, "Progression", self:GetProgressionSummary(player)) self.Publish(player, "Career", self:GetClientData(player)) end
+	if self.Publish then self.Publish(player, "Career", self:GetClientData(player)) end
 end
 
 function Service:GetProgressionSummary(player: Player): any?
@@ -95,10 +102,16 @@ function Service:GetClientData(player: Player): any?
 	local profile = self:_profile(player)
 	if not profile then return nil end
 	local slots = {}
-	for _, slot in profile.CareerSaveSlots do table.insert(slots, CareerConfig.ClientSummary(slot)) end
+	for _, slot in profile.CareerSaveSlots do
+		if type(slot) == "table" and slot.Type == "Player" then SimulationService.EnsureCareerWorld(slot) end
+		table.insert(slots, CareerConfig.ClientSummary(slot))
+	end
 	local active = self:_selectedSlot(profile)
+	if type(active) == "table" and active.Type == "Player" then SimulationService.EnsureCareerWorld(active) end
+	local revision = active and tonumber(active.Revision) or 0
 	return {
 		Enabled = CareerConfig.Enabled,
+		Revision = revision or 0,
 		SelectedSlot = profile.UIState.CareerSaveSelection,
 		Slots = slots,
 		ActiveCareer = active and CareerConfig.ClientSummary(active) or nil,
@@ -124,7 +137,7 @@ function Service:CreatePlayerCareer(player: Player, payload: any): (boolean, str
 	if not ok then return false, message or "Career creation failed.", nil end
 	local career = CareerConfig.BuildPlayerCareer(slotNumber, creation)
 	NarrativeService.QueueOpeningMessages(career)
-	SimulationService.GenerateFixtures(career)
+	SimulationService.EnsureCareerWorld(career)
 	profile.CareerSaveSlots[slotNumber] = career
 	profile.UIState.CareerSaveSelection = slotNumber
 	self:_touch(player, profile, career, true)
@@ -150,6 +163,8 @@ function Service:SelectCareer(player: Player, payload: any): (boolean, string, a
 	if not profile then return false, "Profile unavailable.", nil end
 	local slotNumber = math.clamp(math.floor(tonumber(type(payload) == "table" and payload.Slot or payload) or 1), 1, 3)
 	profile.UIState.CareerSaveSelection = slotNumber
+	local selected = profile.CareerSaveSlots[slotNumber]
+	if type(selected) == "table" and selected.Type == "Player" then SimulationService.EnsureCareerWorld(selected) end
 	self:_touch(player, profile, nil, false)
 	return true, "Career selected.", CareerConfig.ClientSummary(profile.CareerSaveSlots[slotNumber])
 end
@@ -164,6 +179,58 @@ function Service:DeleteCareer(player: Player, payload: any): (boolean, string, a
 	return true, "Career deleted.", {Slot = slotNumber}
 end
 
+function Service:CompleteCareerActivity(player: Player, payload: any): (boolean, string, any?)
+	local profile = self:_profile(player)
+	if not profile then return false, "Profile unavailable.", nil end
+	local career = self:_findCareer(profile, payload and payload.CareerId, payload and payload.Slot)
+	if not career then return false, "Select a player career.", nil end
+	local ok, duplicate = self:_operation(career, payload and payload.OperationId)
+	if not ok and duplicate == "DUPLICATE" then return true, "Activity already handled.", nil end
+	if not ok then return false, duplicate or "Invalid operation.", nil end
+	local success, message, data = SimulationService.CompleteActivity(career, payload)
+	if success then self:_commitOperation(career, payload and payload.OperationId) self:_touch(player, profile, career, true) end
+	return success, message, data
+end
+
+function Service:SimulateCareerTraining(player: Player, payload: any): (boolean, string, any?)
+	local profile = self:_profile(player)
+	if not profile then return false, "Profile unavailable.", nil end
+	local career = self:_findCareer(profile, payload and payload.CareerId, payload and payload.Slot)
+	if not career then return false, "Select a player career.", nil end
+	local ok, duplicate = self:_operation(career, payload and payload.OperationId)
+	if not ok and duplicate == "DUPLICATE" then return true, "Training already handled.", nil end
+	if not ok then return false, duplicate or "Invalid operation.", nil end
+	local success, message, data = SimulationService.SimulateTraining(career, payload)
+	if success then self:_commitOperation(career, payload and payload.OperationId) self:_touch(player, profile, career, true) end
+	return success, message, data
+end
+
+function Service:AdvanceToImportantEvent(player: Player, payload: any): (boolean, string, any?)
+	local profile = self:_profile(player)
+	if not profile then return false, "Profile unavailable.", nil end
+	local career = self:_findCareer(profile, payload and payload.CareerId, payload and payload.Slot)
+	if not career then return false, "Select a player career.", nil end
+	local ok, duplicate = self:_operation(career, payload and payload.OperationId)
+	if not ok and duplicate == "DUPLICATE" then return true, "Advance already handled.", nil end
+	if not ok then return false, duplicate or "Invalid operation.", nil end
+	local success, message, data = SimulationService.AdvanceToImportantEvent(career)
+	if success then self:_commitOperation(career, payload and payload.OperationId) self:_touch(player, profile, career, true) end
+	return success, message, data
+end
+
+function Service:AdvanceMatchday(player: Player, payload: any): (boolean, string, any?)
+	local profile = self:_profile(player)
+	if not profile then return false, "Profile unavailable.", nil end
+	local career = self:_findCareer(profile, payload and payload.CareerId, payload and payload.Slot)
+	if not career then return false, "Select a player career.", nil end
+	local ok, duplicate = self:_operation(career, payload and payload.OperationId)
+	if not ok and duplicate == "DUPLICATE" then return true, "Matchday step already handled.", nil end
+	if not ok then return false, duplicate or "Invalid operation.", nil end
+	local success, message, data = SimulationService.AdvanceMatchday(career, payload)
+	if success then self:_commitOperation(career, payload and payload.OperationId) self:_touch(player, profile, career, true) end
+	return success, message, data
+end
+
 function Service:StartTraining(player: Player, payload: any): (boolean, string, any?)
 	local profile = self:_profile(player)
 	if not profile then return false, "Profile unavailable.", nil end
@@ -173,7 +240,7 @@ function Service:StartTraining(player: Player, payload: any): (boolean, string, 
 	if not ok and duplicate == "DUPLICATE" then return true, "Training request already handled.", career.Training and career.Training.ActiveSession end
 	if not ok then return false, duplicate or "Invalid operation.", nil end
 	local success, message, data = self.Training:StartSession(career, payload)
-	if success then self:_touch(player, profile, career, true) end
+	if success then self:_commitOperation(career, payload and payload.OperationId) self:_touch(player, profile, career, true) end
 	return success, message, data
 end
 
@@ -186,7 +253,7 @@ function Service:CompleteTraining(player: Player, payload: any): (boolean, strin
 	if not ok and duplicate == "DUPLICATE" then return true, "Training already handled.", nil end
 	if not ok then return false, duplicate or "Invalid operation.", nil end
 	local success, message, data = self.Training:CompleteSession(career, payload)
-	if success then self:_touch(player, profile, career, true) end
+	if success then self:_commitOperation(career, payload and payload.OperationId) self:_touch(player, profile, career, true) end
 	return success, message, data
 end
 
@@ -195,10 +262,7 @@ function Service:AdvanceCareerDay(player: Player, payload: any): (boolean, strin
 	if not profile then return false, "Profile unavailable.", nil end
 	local career = self:_findCareer(profile, payload and payload.CareerId, payload and payload.Slot)
 	if not career then return false, "Select a player career.", nil end
-	SimulationService.GenerateFixtures(career)
-	career.Condition = career.Condition or {}
-	career.Condition.Fatigue = math.max(0, (tonumber(career.Condition.Fatigue) or 0) - 8)
-	career.Condition.Fitness = math.clamp((tonumber(career.Condition.Fitness) or 90) + 3, 0, 100)
+	SimulationService.AdvanceDay(career)
 	self:_touch(player, profile, career, true)
 	return true, "Career day advanced.", CareerConfig.ClientSummary(career)
 end
@@ -274,16 +338,28 @@ function Service:Handle(player: Player, action: any, payload: any): (boolean, st
 	if action == "SelectCareer" then return self:SelectCareer(player, payload) end
 	if action == "DeleteCareer" then return self:DeleteCareer(player, payload) end
 	if action == "AdvanceCareerDay" then return self:AdvanceCareerDay(player, payload) end
+	if action == "AdvanceToImportantEvent" then return self:AdvanceToImportantEvent(player, payload) end
+	if action == "AdvanceMatchday" then return self:AdvanceMatchday(player, payload) end
+	if action == "CompleteCareerActivity" then return self:CompleteCareerActivity(player, payload) end
+	if action == "SimulateCareerTraining" or action == "SimulateTraining" then return self:SimulateCareerTraining(player, payload) end
 	if action == "StartTraining" then return self:StartTraining(player, payload) end
 	if action == "CompleteTraining" then return self:CompleteTraining(player, payload) end
-	if action == "SimulateTraining" then return self:CompleteTraining(player, payload) end
 	if action == "ChooseStoryOption" or action == "AnswerInterview" then return self:ChooseStoryOption(player, payload) end
 	if action == "RequestTransfer" then return self:RequestTransfer(player, payload) end
 	if action == "RequestLoan" then return self:RequestLoan(player, payload) end
 	if action == "WithdrawTransferRequest" then return self:WithdrawTransferRequest(player, payload) end
-	if action == "StartCareerMatch" or action == "ResumeCareerMatch" or action == "GetMatchBrief" or action == "SelectMatchExperience" then return self:StartCareerMatch(player, payload) end
+	if action == "StartCareerMatch" then return self:StartCareerMatch(player, payload) end
+	if action == "ResumeCareerMatch" then return false, "No career match resume is available yet.", nil end
+	if action == "GetMatchBrief" then return false, "Career match brief is not available yet.", nil end
+	if action == "SelectMatchExperience" then return false, "Career match experience selection is not available yet.", nil end
 	if action == "SimulateCareerMatch" then return self:SimulateCareerMatch(player, payload) end
-	if action == "SetWeeklyPlan" or action == "AcknowledgeMessage" or action == "RequestManagerMeeting" or action == "SetAgentPreferences" or action == "RespondToOffer" or action == "NegotiateContract" or action == "RetireCareer" then return true, "Career action recorded.", nil end
+	if action == "SetWeeklyPlan" then return false, "Weekly planning is not available yet.", nil end
+	if action == "AcknowledgeMessage" then return false, "Message acknowledgements are not available yet.", nil end
+	if action == "RequestManagerMeeting" then return false, "Manager meetings are not available yet.", nil end
+	if action == "SetAgentPreferences" then return false, "Agent preferences are not available yet.", nil end
+	if action == "RespondToOffer" then return false, "Career offers are not available yet.", nil end
+	if action == "NegotiateContract" then return false, "Contract negotiation is not available yet.", nil end
+	if action == "RetireCareer" then return false, "Retirement is not available yet.", nil end
 	return false, "Unsupported career action.", nil
 end
 

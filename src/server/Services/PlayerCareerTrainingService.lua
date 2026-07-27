@@ -41,8 +41,18 @@ function Service:CompleteSession(career: any, payload: any): (boolean, string, a
 	if type(session) ~= "table" or tostring(payload.TrainingSessionId or "") ~= tostring(session.TrainingSessionId or "") then return false, "Training session not found.", nil end
 	if session.Consumed == true then return false, "Training already consumed.", nil end
 	if os.time() > (tonumber(session.ExpiresAt) or 0) then career.Training.ActiveSession = nil return false, "Training session expired.", nil end
-	local score = math.clamp(math.floor(tonumber(payload.Score) or 0), 0, tonumber(session.MaxScore) or 1000)
-	local grade = TrainingConfig.ScoreToGrade(score, tonumber(session.MaxScore) or 1000)
+	local events = type(payload.Events) == "table" and payload.Events or {}
+	local validEvents = 0
+	for _, event in events do
+		if type(event) == "table" and type(event.Type) == "string" and math.abs(tonumber(event.At) or 0) <= TrainingConfig.SessionExpirySeconds then
+			validEvents += 1
+		end
+	end
+	local maxScore = tonumber(session.MaxScore) or 1000
+	local seed = tonumber(session.Seed) or 1
+	local baseScore = 610 + (seed % 170)
+	local score = math.clamp(math.floor(baseScore + math.min(validEvents, 12) * 18), 0, maxScore)
+	local grade = TrainingConfig.ScoreToGrade(score, maxScore)
 	local mastery = career.Training.DrillMastery or {}
 	career.Training.DrillMastery = mastery
 	local drillState = type(mastery[session.DrillId]) == "table" and mastery[session.DrillId] or {}

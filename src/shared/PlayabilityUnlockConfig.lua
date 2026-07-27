@@ -4,19 +4,21 @@ local PlayabilityUnlockConfig = {}
 
 local ALWAYS_AVAILABLE = {
 	Home = true,
+	Play = true,
+	UltimateTeam = true,
 	AILab = true,
 	WorldCup = true,
+	Dynasty = true,
+	Store = true,
 	Settings = true,
 }
 
 local TWO_MATCH_ROUTES = {
-	UltimateTeam = true,
 	Inventory = true,
 }
 
 local THREE_MATCH_ROUTES = {
 	Campaign = true,
-	Store = true,
 }
 
 local WORLD_CUP_ROUTES = {

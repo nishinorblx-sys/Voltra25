@@ -23,8 +23,9 @@ end
 
 local function showMatchLoadSyncCover()
 	local data = TeleportService:GetLocalPlayerTeleportData()
-	local matchTeleport = type(data) == "table" and (data.MatchMode == "Ranked1v1" or data.MatchMode == "AICampaignSolo" or data.MatchMode == "WorldCupSolo" or data.WorldCup == true)
+	local matchTeleport = type(data) == "table" and (data.MatchMode == "Ranked1v1" or data.MatchMode == "AICampaignSolo" or data.MatchMode == "WorldCupSolo" or data.MatchMode == "FiveVFive" or data.WorldCup == true)
 	if not matchTeleport then return nil end
+	local playTeleport = type(data) == "table" and data.MatchMode == "FiveVFive"
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 	local old = playerGui:FindFirstChild("VTRMatchLoadSyncCover")
 	if old then old:Destroy() end
@@ -47,6 +48,8 @@ local function showMatchLoadSyncCover()
 	title.Font = Theme.Fonts.Display
 	if data.MatchMode == "Ranked1v1" then
 		title.Text = "SYNCING MATCH"
+	elseif playTeleport then
+		title.Text = "LOADING PLAY MATCH"
 	elseif data.MatchMode == "WorldCupSolo" or data.WorldCup == true then
 		title.Text = "LOADING WORLD CUP MATCH"
 	else
@@ -61,14 +64,21 @@ local function showMatchLoadSyncCover()
 	sub.Position = UDim2.fromScale(.5, .52)
 	sub.Size = UDim2.fromScale(.78, .05)
 	sub.Font = Theme.Fonts.Strong
-	sub.Text = "PREPARING CINEMATIC BROADCAST"
+	sub.Text = playTeleport and "PREPARING PARK INTRO" or "PREPARING CINEMATIC BROADCAST"
 	sub.TextColor3 = Theme.Colors.Silver
 	sub.TextSize = 11
 	sub.Parent = bg
 	task.spawn(function()
 		local started = os.clock()
 		while gui.Parent and os.clock() - started < 55 do
+			if playTeleport and os.clock() - started >= 1.2 then
+				break
+			end
 			local prematch = playerGui:FindFirstChild("VTRPrematchBroadcast")
+			local playIntro = playerGui:FindFirstChild("VTRPlayParkIntro")
+			if playIntro then
+				break
+			end
 			if prematch then
 				task.wait(.35)
 				break
@@ -197,7 +207,7 @@ task.defer(function()
 end)
 
 local teleportData = TeleportService:GetLocalPlayerTeleportData()
-local reservedRankedBoot = type(teleportData) == "table" and (teleportData.MatchMode == "Ranked1v1" or teleportData.MatchMode == "AICampaignSolo" or teleportData.MatchMode == "WorldCupSolo" or teleportData.WorldCup == true)
+local reservedRankedBoot = type(teleportData) == "table" and (teleportData.MatchMode == "Ranked1v1" or teleportData.MatchMode == "AICampaignSolo" or teleportData.MatchMode == "WorldCupSolo" or teleportData.MatchMode == "FiveVFive" or teleportData.WorldCup == true)
 
 local function showReservedRankedBoot()
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")

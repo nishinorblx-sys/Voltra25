@@ -10,7 +10,6 @@ local KitPreview=require(script.Parent.KitPreview)
 local MatchSetupService=require(script.Parent.Parent.Services.MatchSetupService)
 local EssentialMatchPreloadService=require(script.Parent.Parent.Services.EssentialMatchPreloadService)
 local MatchPresentationService=require(script.Parent.Parent.Services.MatchPresentationService)
-local AnimationConfig=require(ReplicatedStorage.VTR.Shared.AnimationConfig)
 
 local Presentation={}
 local function label(parent:Instance,value:string,position:UDim2,size:UDim2,textSize:number,color:Color3,font:Enum.Font):TextLabel local item=Instance.new("TextLabel");item.BackgroundTransparency=1;item.Position=position;item.Size=size;item.Text=value;item.TextColor3=color;item.TextSize=textSize;item.Font=font;item.TextXAlignment=Enum.TextXAlignment.Center;item.TextWrapped=true;item.ZIndex=184;item.Parent=parent;return item end
@@ -72,7 +71,7 @@ function Presentation.play(root:Frame,setup:any,home:any,away:any,onReturn:(()->
 	status.Text="LOADING MATCH ESSENTIALS"
 	local worldName=started.Data and started.Data.WorldName
 	local world=type(worldName)=="string"and Workspace:FindFirstChild(worldName)or nil
-	preloadHandle=EssentialMatchPreloadService.Begin({world,setup,home,away,homeKit,awayKit,AnimationConfig},function(progress:number,processed:number,total:number)
+	preloadHandle=EssentialMatchPreloadService.Begin({world,setup,home,away,homeKit,awayKit},function(progress:number,processed:number,total:number)
 		if not overlay or not overlay.Parent then return end
 		fill.Size=UDim2.fromScale(math.clamp(progress,0,1),1)
 		entering.Text=total>0 and string.format("ESSENTIAL ASSETS  %d / %d",processed,total)or"ESSENTIAL ASSETS READY"

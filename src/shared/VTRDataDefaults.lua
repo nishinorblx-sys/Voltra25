@@ -94,7 +94,7 @@ function VTRDataDefaults.ForKey(player, key)
 
 	if key == "UIState" then
 		return {
-			Page = "Home",
+			Page = "Play",
 			Modal = nil,
 			Busy = false,
 		}

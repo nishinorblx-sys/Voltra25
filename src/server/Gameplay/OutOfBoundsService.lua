@@ -7,12 +7,13 @@ local Service = {}
 Service.__index = Service
 
 function Service.new(ball: BasePart, pitchCFrame: CFrame, width: number, length: number, ballService: any, onRestart: (string, string, Vector3) -> ())
-	return setmetatable({Ball = ball, PitchCFrame = pitchCFrame, Width = width, Length = length, BallService = ballService, OnRestart = onRestart, Locked = false, Pending = nil, Half = 1, Half = 1}, Service)
+	return setmetatable({Ball = ball, PitchCFrame = pitchCFrame, Width = width, Length = length, BallService = ballService, OnRestart = onRestart, Locked = false, Pending = nil, Half = 1, Half = 1, PreviousLocalPosition = nil}, Service)
 end
 
 function Service:Reset()
 	self.Locked = false
 	self.Pending=nil
+	self.PreviousLocalPosition=nil
 end
 
 function Service:SetHalf(half: number?)
@@ -31,7 +32,26 @@ function Service:Step()
 	local localPosition = self.PitchCFrame:PointToObjectSpace(self.Ball.Position)
 	local outsideSide = math.abs(localPosition.X) > self.Width / 2
 	local outsideGoalLine = math.abs(localPosition.Z) > self.Length / 2
+	local wallMargin = math.max(0, tonumber(self.WallBoundaryMargin) or 0)
+	if wallMargin > 0 and not outsideSide and not outsideGoalLine then
+		local previous = self.PreviousLocalPosition
+		local velocity = self.PitchCFrame:VectorToObjectSpace(self.Ball.AssemblyLinearVelocity)
+		local nearSide = math.abs(localPosition.X) >= self.Width / 2 - wallMargin
+		local nearGoalLine = math.abs(localPosition.Z) >= self.Length / 2 - wallMargin
+		local sideSign = localPosition.X >= 0 and 1 or -1
+		local goalSign = localPosition.Z >= 0 and 1 or -1
+		local sideBouncedIn = nearSide and (velocity.X * sideSign < -0.25 or previous and math.abs(previous.X) > math.abs(localPosition.X) + 0.05)
+		local goalBouncedIn = nearGoalLine and (velocity.Z * goalSign < -0.25 or previous and math.abs(previous.Z) > math.abs(localPosition.Z) + 0.05)
+		if goalBouncedIn then
+			outsideGoalLine = true
+			localPosition = Vector3.new(localPosition.X, localPosition.Y, goalSign * (self.Length / 2 + 0.25))
+		elseif sideBouncedIn then
+			outsideSide = true
+			localPosition = Vector3.new(sideSign * (self.Width / 2 + 0.25), localPosition.Y, localPosition.Z)
+		end
+	end
 	if not outsideSide and not outsideGoalLine then
+		self.PreviousLocalPosition = localPosition
 		return
 	end
 	self.Locked = true

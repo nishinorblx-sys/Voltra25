@@ -124,10 +124,14 @@ local function line(parent:Instance,pos:UDim2,size:UDim2)
 end
 
 local function statLine(parent:Instance,index:number,country:string,standing:any,selected:string?)
-	local row=Instance.new("Frame");row.BackgroundColor3=country==selected and Theme.Colors.Electric or Theme.Colors.Raised;row.BackgroundTransparency=country==selected and 0 or .18;row.BorderSizePixel=0;row.Position=UDim2.fromOffset(10,72+(index-1)*35);row.Size=UDim2.new(1,-20,0,30);row.Parent=parent;corner(row,5)
-	text(row,tostring(index),UDim2.fromOffset(8,0),UDim2.fromOffset(18,30),9,country==selected and Theme.Colors.Black or Theme.Colors.Muted,Theme.Fonts.Strong).TextXAlignment=Enum.TextXAlignment.Center
-	flag(row,country,UDim2.fromOffset(30,5),UDim2.fromOffset(28,20))
-	text(row,string.upper(country),UDim2.fromOffset(64,0),UDim2.new(1,-268,1,0),9,country==selected and Theme.Colors.Black or Theme.Colors.White,Theme.Fonts.Strong)
+	local selectedRow=country==selected
+	local row=Instance.new("Frame");row.BackgroundColor3=selectedRow and Color3.fromHex("8CFF00") or index<=2 and Color3.fromHex("15220A") or Color3.fromHex("090B09");row.BackgroundTransparency=selectedRow and 0 or index<=2 and .06 or .16;row.BorderSizePixel=0;row.Position=UDim2.fromOffset(12,78+(index-1)*37);row.Size=UDim2.new(1,-24,0,30);row.Parent=parent;corner(row,4)
+	local rowStroke=Instance.new("UIStroke");rowStroke.Color=selectedRow and Theme.Colors.Electric or index<=2 and Color3.fromHex("6EAD12") or Color3.fromHex("2D3329");rowStroke.Transparency=selectedRow and .02 or index<=2 and .25 or .45;rowStroke.Thickness=selectedRow and 2 or 1;rowStroke.Parent=row
+	local grad=Instance.new("UIGradient");grad.Color=ColorSequence.new(selectedRow and Color3.fromHex("B2FF0B") or index<=2 and Color3.fromHex("26390E") or Color3.fromHex("111411"),selectedRow and Color3.fromHex("76BE00") or Color3.fromHex("050705"));grad.Rotation=0;grad.Parent=row
+	text(row,tostring(index),UDim2.fromOffset(8,0),UDim2.fromOffset(20,30),9,selectedRow and Theme.Colors.Black or Theme.Colors.Electric,Theme.Fonts.Strong).TextXAlignment=Enum.TextXAlignment.Center
+	flag(row,country,UDim2.fromOffset(34,6),UDim2.fromOffset(30,19))
+	local nation=text(row,string.upper(country),UDim2.fromOffset(72,0),UDim2.new(1,-286,1,0),9,selectedRow and Theme.Colors.Black or Theme.Colors.White,Theme.Fonts.Strong)
+	nation.TextTruncate=Enum.TextTruncate.AtEnd
 	local values={
 		standing and standing.P or 0,
 		standing and standing.W or 0,
@@ -141,7 +145,8 @@ local function statLine(parent:Instance,index:number,country:string,standing:any
 	local offset=0
 	for valueIndex,value in ipairs(values)do
 		local w=widths[valueIndex]
-		local stats=text(row,tostring(value),UDim2.new(startX,-188+offset,0,0),UDim2.fromOffset(w,30),9,country==selected and Theme.Colors.Black or Theme.Colors.Silver,Theme.Fonts.Strong)
+		local display=valueIndex==5 and tonumber(value) and tonumber(value)>0 and("+"..tostring(value))or tostring(value)
+		local stats=text(row,display,UDim2.new(startX,-188+offset,0,0),UDim2.fromOffset(w,30),9,selectedRow and Theme.Colors.Black or valueIndex==6 and Theme.Colors.Electric or Theme.Colors.Silver,Theme.Fonts.Strong)
 		stats.TextXAlignment=Enum.TextXAlignment.Center
 		offset+=w+4
 	end
@@ -162,12 +167,19 @@ end
 
 local function renderGroupLeaderboard(parent:Instance,state:any,selected:string?)
 	for _,child in parent:GetChildren()do if child:IsA("GuiObject")then child:Destroy()end end
-	text(parent,"YOUR GROUP LEADERBOARD",UDim2.fromOffset(12,8),UDim2.new(1,-24,0,22),14,Theme.Colors.White,Theme.Fonts.Display)
-	local legend=text(parent,"P PLAYED   W WINS   D DRAWS   L LOSSES   GD GOAL DIFFERENCE   PTS POINTS",UDim2.fromOffset(12,31),UDim2.new(1,-24,0,18),7,Theme.Colors.Muted,Theme.Fonts.Strong)
-	legend.TextWrapped=false
-	local headers={{"#",8,18},{"NATION",64,92},{"P",-188,24},{"W",-160,24},{"D",-132,24},{"L",-104,24},{"GD",-76,34},{"PTS",-38,34}}
+	parent.BackgroundColor3=Color3.fromHex("050705")
+	parent.BackgroundTransparency=.02
+	local heroGlow=Instance.new("Frame");heroGlow.Name="LeaderboardGlow";heroGlow.BackgroundColor3=Theme.Colors.Electric;heroGlow.BackgroundTransparency=.9;heroGlow.BorderSizePixel=0;heroGlow.Position=UDim2.new(.74,0,0,0);heroGlow.Size=UDim2.new(.26,0,0,62);heroGlow.Parent=parent
+	local glowGrad=Instance.new("UIGradient");glowGrad.Color=ColorSequence.new(Color3.fromHex("171F08"),Color3.fromHex("050705"));glowGrad.Rotation=0;glowGrad.Parent=heroGlow
+	local icon=Instance.new("Frame");icon.Name="LeaderboardIcon";icon.BackgroundColor3=Color3.fromHex("10170A");icon.BorderSizePixel=0;icon.Position=UDim2.fromOffset(12,14);icon.Size=UDim2.fromOffset(24,24);icon.Parent=parent;corner(icon,5)
+	local iconStroke=Instance.new("UIStroke");iconStroke.Color=Theme.Colors.Electric;iconStroke.Transparency=.05;iconStroke.Thickness=2;iconStroke.Parent=icon
+	local star=text(icon,"★",UDim2.fromScale(0,0),UDim2.fromScale(1,1),12,Theme.Colors.Electric,Theme.Fonts.Display);star.TextXAlignment=Enum.TextXAlignment.Center
+	text(parent,"YOUR GROUP LEADERBOARD",UDim2.fromOffset(48,9),UDim2.new(1,-72,0,22),15,Theme.Colors.White,Theme.Fonts.Display)
+	local groupLabel=text(parent,state and state.UserGroup and("GROUP "..tostring(state.UserGroup))or"GROUP",UDim2.fromOffset(48,31),UDim2.new(1,-72,0,16),8,Theme.Colors.Electric,Theme.Fonts.Strong)
+	groupLabel.TextWrapped=false
+	local headers={{"#",16,18},{"NATION",54,92},{"P",-188,24},{"W",-160,24},{"D",-132,24},{"L",-104,24},{"GD",-76,34},{"PTS",-38,34}}
 	for _,header in ipairs(headers)do
-		local pos=type(header[2])=="number"and(header[2]>=0 and UDim2.fromOffset(header[2],52)or UDim2.new(1,header[2],0,52))or UDim2.fromOffset(0,52)
+		local pos=type(header[2])=="number"and(header[2]>=0 and UDim2.fromOffset(header[2],54)or UDim2.new(1,header[2],0,54))or UDim2.fromOffset(0,54)
 		local item=text(parent,tostring(header[1]),pos,UDim2.fromOffset(tonumber(header[3])or 24,16),7,Theme.Colors.Electric,Theme.Fonts.Strong)
 		item.TextXAlignment=header[1]=="NATION"and Enum.TextXAlignment.Left or Enum.TextXAlignment.Center
 	end
@@ -178,6 +190,8 @@ local function renderGroupLeaderboard(parent:Instance,state:any,selected:string?
 		local empty=text(parent,"NO DRAW YET",UDim2.fromOffset(12,82),UDim2.new(1,-24,0,32),16,Theme.Colors.Muted,Theme.Fonts.Display)
 		empty.TextXAlignment=Enum.TextXAlignment.Center
 	end
+	local foot=text(parent,"ⓘ  Top 2 nations qualify for the knockout stage.",UDim2.new(.5,-180,1,-22),UDim2.fromOffset(360,16),8,Theme.Colors.Muted,Theme.Fonts.Body)
+	foot.TextXAlignment=Enum.TextXAlignment.Center
 end
 
 local function renderWorldCupTicker(parent:Instance,state:any)
@@ -259,32 +273,40 @@ local CUTOFF_RED=Color3.fromHex("E02020")
 local function groupCard(parent:Instance,groupName:string,teams:any,selected:string?,standings:any?)
 	local card=Panel.new({Name="Group"..groupName,Size=UDim2.fromScale(1,1)});card.Parent=parent
 	local userGroup=table.find(teams or{},selected)~=nil
-	local stroke=card:FindFirstChildOfClass("UIStroke")or Instance.new("UIStroke");stroke.Color=userGroup and Theme.Colors.Electric or Theme.Colors.Border;stroke.Thickness=userGroup and 3 or 1;stroke.Transparency=userGroup and 0 or .35;stroke.Parent=card
-	text(card,"GROUP "..groupName,UDim2.fromOffset(12,8),UDim2.new(1,-88,0,18),12,userGroup and Theme.Colors.Electric or Theme.Colors.White,Theme.Fonts.Display)
-	local ptsHeader=text(card,"PTS",UDim2.new(1,-48,0,8),UDim2.fromOffset(34,18),7,Theme.Colors.Muted,Theme.Fonts.Strong);ptsHeader.TextXAlignment=Enum.TextXAlignment.Center
+	card.BackgroundColor3=Color3.fromHex("050705")
+	card.BackgroundTransparency=.02
+	local stroke=card:FindFirstChildOfClass("UIStroke")or Instance.new("UIStroke");stroke.Color=userGroup and Theme.Colors.Electric or Color3.fromHex("2B3128");stroke.Thickness=1;stroke.Transparency=userGroup and .05 or .18;stroke.Parent=card
+	text(card,"GROUP "..groupName,UDim2.fromOffset(8,6),UDim2.new(1,-72,0,18),10,userGroup and Theme.Colors.Electric or Theme.Colors.White,Theme.Fonts.Display)
+	local ptsHeader=text(card,"PTS",UDim2.new(1,-40,0,7),UDim2.fromOffset(28,14),6,Theme.Colors.Muted,Theme.Fonts.Strong);ptsHeader.TextXAlignment=Enum.TextXAlignment.Center
 	local ranked=rankedGroup(teams or{},standings)
 	for index,country in ipairs(ranked)do
-		local y=32+(index-1)*30
+		local y=30+(index-1)*25
 		local qualifies=index<=2
 		local selectedRow=country==selected
-		local row=Instance.new("Frame");row.BackgroundColor3=selectedRow and Theme.Colors.Electric or qualifies and QUALIFY_ORANGE or Theme.Colors.Black;row.BackgroundTransparency=selectedRow and 0 or qualifies and .06 or .25;row.BorderSizePixel=0;row.Position=UDim2.fromOffset(10,y);row.Size=UDim2.new(1,-20,0,24);row.Parent=card;corner(row,4)
-		flag(row,country,UDim2.fromOffset(5,4),UDim2.fromOffset(24,16))
-		local color=selectedRow and Theme.Colors.Black or qualifies and Theme.Colors.Black or Theme.Colors.White
-		text(row,string.upper(country),UDim2.fromOffset(35,0),UDim2.new(1,-82,1,0),8,color,Theme.Fonts.Strong)
+		local row=Instance.new("Frame");row.BackgroundColor3=selectedRow and Color3.fromHex("96FF00") or qualifies and Color3.fromHex("152507") or Color3.fromHex("070907");row.BackgroundTransparency=selectedRow and 0 or qualifies and .1 or .2;row.BorderSizePixel=0;row.Position=UDim2.fromOffset(8,y);row.Size=UDim2.new(1,-16,0,21);row.Parent=card;corner(row,3)
+		local rowStroke=Instance.new("UIStroke");rowStroke.Color=selectedRow and Theme.Colors.Electric or qualifies and Color3.fromHex("5F8F10") or Color3.fromHex("232923");rowStroke.Transparency=selectedRow and .05 or qualifies and .34 or .5;rowStroke.Thickness=1;rowStroke.Parent=row
+		local rowGrad=Instance.new("UIGradient");rowGrad.Color=ColorSequence.new(selectedRow and Color3.fromHex("B0FF05") or qualifies and Color3.fromHex("2C400D") or Color3.fromHex("111411"),selectedRow and Color3.fromHex("6FB500") or Color3.fromHex("040604"));rowGrad.Rotation=0;rowGrad.Parent=row
+		text(row,tostring(index),UDim2.fromOffset(5,0),UDim2.fromOffset(16,21),7,selectedRow and Theme.Colors.Black or Theme.Colors.Electric,Theme.Fonts.Strong).TextXAlignment=Enum.TextXAlignment.Center
+		flag(row,country,UDim2.fromOffset(25,4),UDim2.fromOffset(22,14))
+		local color=selectedRow and Theme.Colors.Black or Theme.Colors.White
+		local countryLabel=text(row,string.upper(country),UDim2.fromOffset(53,0),UDim2.new(1,-88,1,0),7,color,Theme.Fonts.Strong)
+		countryLabel.TextTruncate=Enum.TextTruncate.AtEnd
+		countryLabel.TextWrapped=false
 		local pts=standings and standings[country]and standings[country].PTS or 0
-		local ptsLabel=text(row,tostring(pts),UDim2.new(1,-40,0,0),UDim2.fromOffset(34,24),9,color,Theme.Fonts.Display);ptsLabel.TextXAlignment=Enum.TextXAlignment.Center
+		local ptsLabel=text(row,tostring(pts),UDim2.new(1,-31,0,0),UDim2.fromOffset(24,21),8,color,Theme.Fonts.Display);ptsLabel.TextXAlignment=Enum.TextXAlignment.Center
 		if index==2 then
-			local cutoff=Instance.new("Frame");cutoff.Name="QualificationCutoff";cutoff.BackgroundColor3=CUTOFF_RED;cutoff.BorderSizePixel=0;cutoff.Position=UDim2.fromOffset(10,y+27);cutoff.Size=UDim2.new(1,-20,0,2);cutoff.Parent=card
+			local cutoff=Instance.new("Frame");cutoff.Name="QualificationCutoff";cutoff.BackgroundColor3=CUTOFF_RED;cutoff.BorderSizePixel=0;cutoff.Position=UDim2.fromOffset(8,y+23);cutoff.Size=UDim2.new(1,-16,0,2);cutoff.Parent=card
 		end
 		row.BackgroundTransparency=1
-		task.delay(index*.08,function()if row.Parent then TweenService:Create(row,TweenInfo.new(.28,Enum.EasingStyle.Quad),{BackgroundTransparency=selectedRow and 0 or qualifies and .06 or .25}):Play()end end)
+		task.delay(index*.08,function()if row.Parent then TweenService:Create(row,TweenInfo.new(.28,Enum.EasingStyle.Quad),{BackgroundTransparency=selectedRow and 0 or qualifies and .1 or .2}):Play()end end)
 	end
 	return card
 end
 
 local function renderBracket(parent:Instance,state:any)
 	for _,child in parent:GetChildren()do if child:IsA("GuiObject")then child:Destroy()end end
-	text(parent,"KNOCKOUT ROAD",UDim2.fromOffset(12,8),UDim2.new(1,-24,0,22),14,Theme.Colors.White,Theme.Fonts.Display)
+	parent.BackgroundColor3=Color3.fromHex("030503")
+	parent.BackgroundTransparency=.01
 	if not state or not state.Knockout then
 		local empty=text(parent,"BRACKET UNLOCKS AFTER GROUP STAGE",UDim2.fromOffset(12,82),UDim2.new(1,-24,0,34),16,Theme.Colors.Muted,Theme.Fonts.Display)
 		empty.TextXAlignment=Enum.TextXAlignment.Center
@@ -292,9 +314,6 @@ local function renderBracket(parent:Instance,state:any)
 	end
 	local selected=state.SelectedCountry
 	local nextFixture=state.NextFixture
-	local roundName=WorldCupConfig.KnockoutRounds[tonumber(state.Knockout.Round)or 1]or"KNOCKOUT"
-	local roundLabel=text(parent,string.upper(roundName),UDim2.new(1,-210,0,8),UDim2.fromOffset(190,22),10,Theme.Colors.Electric,Theme.Fonts.Strong)
-	roundLabel.TextXAlignment=Enum.TextXAlignment.Right
 	local rounds={}
 	for _,history in ipairs(state.Knockout.History or{})do
 		local round=tonumber(history.Round)
@@ -307,96 +326,93 @@ local function renderBracket(parent:Instance,state:any)
 		if not hg or not ag or hg==ag then return nil end
 		return hg>ag and tostring(fixture.Home)or tostring(fixture.Away)
 	end
+	local bgGlow=Instance.new("Frame");bgGlow.Name="KnockoutGlow";bgGlow.BackgroundColor3=Theme.Colors.Electric;bgGlow.BackgroundTransparency=.9;bgGlow.BorderSizePixel=0;bgGlow.AnchorPoint=Vector2.new(.5,.5);bgGlow.Position=UDim2.fromScale(.5,.55);bgGlow.Size=UDim2.fromScale(.28,.5);bgGlow.ZIndex=0;bgGlow.Parent=parent
+	local glowGradient=Instance.new("UIGradient");glowGradient.Color=ColorSequence.new(Color3.fromHex("1F3304"),Color3.fromHex("020302"));glowGradient.Rotation=90;glowGradient.Parent=bgGlow
+	local topLine=Instance.new("Frame");topLine.BackgroundColor3=Theme.Colors.Electric;topLine.BackgroundTransparency=.72;topLine.BorderSizePixel=0;topLine.Position=UDim2.fromScale(.015,.035);topLine.Size=UDim2.new(.97,0,0,1);topLine.Parent=parent
+	local labels={
+		{"ROUND OF 16",.04,Theme.Colors.Electric},{"QUARTER FINAL",.18,Theme.Colors.Silver},{"SEMI FINAL",.325,Theme.Colors.Silver},
+		{"FINAL",.47,Theme.Colors.Electric},{"SEMI FINAL",.61,Theme.Colors.Silver},{"QUARTER FINAL",.735,Theme.Colors.Silver},{"ROUND OF 16",.89,Theme.Colors.Electric},
+	}
+	for _,item in ipairs(labels)do
+		local label=text(parent,item[1],UDim2.new(item[2],0,0,38),UDim2.fromScale(.12,.04),8,item[3],Theme.Fonts.Strong)
+		label.TextXAlignment=Enum.TextXAlignment.Center
+		label.TextWrapped=false
+	end
+	local cupIcon=Instance.new("ImageLabel");cupIcon.Name="WorldCupIcon";cupIcon.BackgroundTransparency=1;cupIcon.Image=WORLD_CUP_ICON;cupIcon.AnchorPoint=Vector2.new(.5,.5);cupIcon.Position=UDim2.fromScale(.5,.3);cupIcon.Size=UDim2.fromOffset(96,96);cupIcon.ZIndex=5;cupIcon.Parent=parent
+	text(parent,"FINAL",UDim2.new(.5,-90,0,184),UDim2.fromOffset(180,36),26,Theme.Colors.Electric,Theme.Fonts.Display).TextXAlignment=Enum.TextXAlignment.Center
+	local function currentFixture(fixture:any):boolean
+		return nextFixture and fixture and fixture.Home==nextFixture.Home and fixture.Away==nextFixture.Away or false
+	end
+	local function blankTeam(row:Frame,y:number,leftSlot:boolean)
+		local crest=Instance.new("ImageLabel");crest.BackgroundTransparency=.75;crest.BackgroundColor3=Theme.Colors.Raised;crest.Image=WORLD_CUP_ICON;crest.ImageTransparency=.72;crest.Position=UDim2.new(leftSlot and 0 or 1,leftSlot and 12 or -34,0,y+4);crest.Size=UDim2.fromOffset(22,22);crest.ZIndex=row.ZIndex+1;crest.Parent=row;corner(crest,4)
+	end
+	local function renderMatch(fixture:any?,x:number,y:number,w:number,h:number,side:string,finalBox:boolean?):any
+		local current=currentFixture(fixture)
+		local box=Instance.new("Frame");box.Name="KnockoutMatch";box.BackgroundColor3=Color3.fromHex("080A08");box.BackgroundTransparency=current and .02 or .08;box.BorderSizePixel=0;box.Position=UDim2.new(x,0,y,0);box.Size=UDim2.new(w,0,0,h);box.ZIndex=4;box.Parent=parent;corner(box,6)
+		local stroke=Instance.new("UIStroke");stroke.Color=current and QUALIFY_ORANGE or finalBox and Theme.Colors.Electric or Color3.fromHex("5B6357");stroke.Thickness=current and 2 or 1;stroke.Transparency=current and 0 or finalBox and .08 or .28;stroke.Parent=box
+		local grad=Instance.new("UIGradient");grad.Color=ColorSequence.new(Color3.fromHex("151815"),Color3.fromHex("040504"));grad.Rotation=90;grad.Parent=box
+		if current and side=="left"then
+			local pointer=Instance.new("TextLabel");pointer.BackgroundTransparency=1;pointer.Text="▶";pointer.TextColor3=QUALIFY_ORANGE;pointer.TextSize=14;pointer.Font=Theme.Fonts.Display;pointer.Position=UDim2.fromOffset(-16,0);pointer.Size=UDim2.fromOffset(14,h);pointer.ZIndex=box.ZIndex+2;pointer.Parent=box
+		end
+		local winner=fixture and winnerOf(fixture)or nil
+		local teams={{fixture and tostring(fixture.Home or"TBD")or"TBD",fixture and tonumber(fixture.HomeGoals)or nil},{fixture and tostring(fixture.Away or"TBD")or"TBD",fixture and tonumber(fixture.AwayGoals)or nil}}
+		for index,entry in ipairs(teams)do
+			local country=entry[1]
+			local score=entry[2]
+			local rowY=index==1 and 8 or 38
+			if country~="TBD"then
+				local f=flag(box,country,UDim2.fromOffset(14,rowY+1),UDim2.fromOffset(27,18));f.ZIndex=box.ZIndex+1
+			else
+				blankTeam(box,rowY,true)
+			end
+			local isWinner=winner==country
+			local color=country==selected and Theme.Colors.Electric or isWinner and Theme.Colors.White or Theme.Colors.Silver
+			local name=text(box,country=="TBD"and"-"or wcCode(country),UDim2.fromOffset(50,rowY),UDim2.new(1,-88,0,20),8,color,Theme.Fonts.Strong);name.TextWrapped=false;name.TextTruncate=Enum.TextTruncate.AtEnd;name.ZIndex=box.ZIndex+1
+			local scoreLabel=text(box,score and tostring(score)or"-",UDim2.new(1,-30,0,rowY),UDim2.fromOffset(20,20),8,color,Theme.Fonts.Display);scoreLabel.TextXAlignment=Enum.TextXAlignment.Center;scoreLabel.ZIndex=box.ZIndex+1
+		end
+		if finalBox and (not fixture)then
+			blankTeam(box,18,true);blankTeam(box,18,false)
+			local dash=text(box,"-  :  -",UDim2.fromScale(.36,.35),UDim2.fromScale(.28,.28),22,Theme.Colors.Electric,Theme.Fonts.Display);dash.TextXAlignment=Enum.TextXAlignment.Center;dash.ZIndex=box.ZIndex+1
+		end
+		return{x=x,y=y,w=w,h=h,side=side}
+	end
 	local function connector(x1:number,y1:number,x2:number,y2:number)
-		local item=Instance.new("Frame");item.BackgroundColor3=Theme.Colors.White;item.BackgroundTransparency=.34;item.BorderSizePixel=0;item.ZIndex=1;item.Parent=parent
+		local item=Instance.new("Frame");item.BackgroundColor3=Theme.Colors.Electric;item.BackgroundTransparency=.18;item.BorderSizePixel=0;item.ZIndex=2;item.Parent=parent
 		if math.abs(x2-x1)>=math.abs(y2-y1)then
 			item.Position=UDim2.new(math.min(x1,x2),0,y1,0);item.Size=UDim2.new(math.abs(x2-x1),0,0,2)
 		else
 			item.Position=UDim2.new(x1,0,math.min(y1,y2),0);item.Size=UDim2.new(0,2,math.abs(y2-y1),0)
 		end
-		return item
 	end
-	local function renderMatch(fixture:any,x:number,y:number,w:number,h:number,current:boolean)
-		local winner=winnerOf(fixture)
-		local box=Instance.new("Frame");box.BackgroundColor3=current and QUALIFY_ORANGE or Theme.Colors.Raised;box.BackgroundTransparency=current and .03 or .12;box.BorderSizePixel=0;box.Position=UDim2.new(x,0,y,0);box.Size=UDim2.new(w,0,0,h);box.ZIndex=5;box.Parent=parent;corner(box,6)
-		local stroke=Instance.new("UIStroke");stroke.Color=current and QUALIFY_ORANGE or Theme.Colors.Border;stroke.Thickness=current and 2 or 1;stroke.Transparency=current and 0 or .35;stroke.Parent=box
-		local teams={{tostring(fixture.Home or"TBD"),tonumber(fixture.HomeGoals)},{tostring(fixture.Away or"TBD"),tonumber(fixture.AwayGoals)}}
-		for index,entry in ipairs(teams)do
-			local country=entry[1]
-			local score=entry[2]
-			local rowY=index==1 and 5 or 26
-			local f=flag(box,country,UDim2.fromOffset(6,rowY),UDim2.fromOffset(24,16));f.ZIndex=6
-			local color=current and Theme.Colors.Black or country==selected and Theme.Colors.Electric or winner==country and Theme.Colors.White or Theme.Colors.Silver
-			local name=text(box,wcCode(country),UDim2.fromOffset(35,rowY-1),UDim2.new(1,-58,0,18),7,color,Theme.Fonts.Strong);name.TextTruncate=Enum.TextTruncate.AtEnd;name.ZIndex=6
-			local scoreLabel=text(box,score and tostring(score)or"",UDim2.new(1,-21,0,rowY-1),UDim2.fromOffset(15,18),8,color,Theme.Fonts.Display);scoreLabel.TextXAlignment=Enum.TextXAlignment.Center;scoreLabel.ZIndex=6
-		end
-		return{x=x,y=y,w=w,h=h,cx=x+w/2,cy=y,mid=y+(h/2)/430}
+	local function joinToNext(a:any,b:any,next:any,left:boolean)
+		if not a or not b or not next then return end
+		local startX=left and (a.x+a.w)or a.x
+		local bX=left and (b.x+b.w)or b.x
+		local ay=a.y+.08
+		local by=b.y+.08
+		local nx=left and next.x or(next.x+next.w)
+		local ny=next.y+.08
+		local mid=left and math.min(nx-.012,startX+.018)or math.max(nx+.012,startX-.018)
+		connector(startX,ay,mid,ay);connector(bX,by,mid,by);connector(mid,ay,mid,by);connector(mid,ny,nx,ny)
 	end
-	local roundLayouts={
-		[1]={{.035,.14},{.035,.32},{.035,.50},{.035,.68},{.855,.14},{.855,.32},{.855,.50},{.855,.68}},
-		[2]={{.225,.23},{.225,.59},{.660,.23},{.660,.59}},
-		[3]={{.385,.41},{.505,.41}},
-		[4]={{.445,.57}},
-	}
-	local cupIcon=Instance.new("ImageLabel");cupIcon.Name="WorldCupIcon";cupIcon.BackgroundTransparency=1;cupIcon.Image=WORLD_CUP_ICON;cupIcon.AnchorPoint=Vector2.new(.5,.5);cupIcon.Position=UDim2.fromScale(.5,.27);cupIcon.Size=UDim2.fromOffset(48,48);cupIcon.ZIndex=7;cupIcon.Parent=parent
-	local sideLabels={
-		{1,.035,.075,.13},
-		{2,.225,.075,.13},
-		{3,.385,.075,.12},
-		{3,.505,.075,.12},
-		{2,.660,.075,.13},
-		{1,.855,.075,.13},
-		{4,.445,.365,.12},
-	}
-	for _,item in ipairs(sideLabels)do
-		local round=item[1]
-		local label=WorldCupConfig.KnockoutRounds[round]or("ROUND "..round)
-		local roundText=text(parent,string.upper(label),UDim2.new(item[2],0,item[3],0),UDim2.new(item[4],0,0,16),7,round==4 and Theme.Colors.Electric or Theme.Colors.Muted,Theme.Fonts.Strong)
-		roundText.TextXAlignment=Enum.TextXAlignment.Center
-	end
-	local rendered:{[number]:{any}}={}
-	for round=1,4 do
-		local fixtures=rounds[round]or{}
-		rendered[round]={}
-		for index,fixture in ipairs(fixtures)do
-			local pos=roundLayouts[round]and roundLayouts[round][index]
-			if not pos then continue end
-			local current=(nextFixture and fixture.Home==nextFixture.Home and fixture.Away==nextFixture.Away)or false
-			local width=round==1 and .105 or round==2 and .115 or round==3 and .112 or .11
-			rendered[round][index]=renderMatch(fixture,pos[1],pos[2],width,42,current)
-		end
-	end
-	local function join(left:any,right:any)
-		if not left or not right then return end
-		local x1=left.x+left.w
-		local y1=left.y+.053
-		local x2=right.x
-		local y2=right.y+.053
-		local mid=math.min(x2-.015,math.max(x1+.015,(x1+x2)/2))
-		connector(x1,y1,mid,y1);connector(mid,y1,mid,y2);connector(mid,y2,x2,y2)
-	end
-	local function joinRight(left:any,right:any)
-		if not left or not right then return end
-		local x1=left.x
-		local y1=left.y+.053
-		local x2=right.x+right.w
-		local y2=right.y+.053
-		local mid=math.max(x2+.015,math.min(x1-.015,(x1+x2)/2))
-		connector(x1,y1,mid,y1);connector(mid,y1,mid,y2);connector(mid,y2,x2,y2)
-	end
-	join(rendered[1]and rendered[1][1],rendered[2]and rendered[2][1]);join(rendered[1]and rendered[1][2],rendered[2]and rendered[2][1])
-	join(rendered[1]and rendered[1][3],rendered[2]and rendered[2][2]);join(rendered[1]and rendered[1][4],rendered[2]and rendered[2][2])
-	joinRight(rendered[1]and rendered[1][5],rendered[2]and rendered[2][3]);joinRight(rendered[1]and rendered[1][6],rendered[2]and rendered[2][3])
-	joinRight(rendered[1]and rendered[1][7],rendered[2]and rendered[2][4]);joinRight(rendered[1]and rendered[1][8],rendered[2]and rendered[2][4])
-	join(rendered[2]and rendered[2][1],rendered[3]and rendered[3][1]);join(rendered[2]and rendered[2][2],rendered[3]and rendered[3][1])
-	joinRight(rendered[2]and rendered[2][3],rendered[3]and rendered[3][2]);joinRight(rendered[2]and rendered[2][4],rendered[3]and rendered[3][2])
-	join(rendered[3]and rendered[3][1],rendered[4]and rendered[4][1]);joinRight(rendered[3]and rendered[3][2],rendered[4]and rendered[4][1])
-	if nextFixture then
-		local hint=text(parent,"ORANGE = CURRENT MATCH",UDim2.new(.5,-95,1,-28),UDim2.fromOffset(190,18),8,QUALIFY_ORANGE,Theme.Fonts.Strong)
-		hint.TextXAlignment=Enum.TextXAlignment.Center
-	end
+	local r16=rounds[1]or{}
+	local qf=rounds[2]or{}
+	local sf=rounds[3]or{}
+	local finalFixture=(rounds[4]or{})[1]
+	local boxes={}
+	boxes.l16={renderMatch(r16[1],.012,.12,.128,60,"left"),renderMatch(r16[2],.012,.315,.128,60,"left"),renderMatch(r16[3],.012,.51,.128,60,"left"),renderMatch(r16[4],.012,.705,.128,60,"left")}
+	boxes.r16={renderMatch(r16[5],.86,.12,.128,60,"right"),renderMatch(r16[6],.86,.315,.128,60,"right"),renderMatch(r16[7],.86,.51,.128,60,"right"),renderMatch(r16[8],.86,.705,.128,60,"right")}
+	boxes.lqf={renderMatch(qf[1],.165,.235,.115,58,"left"),renderMatch(qf[2],.165,.625,.115,58,"left")}
+	boxes.rqf={renderMatch(qf[3],.72,.235,.115,58,"right"),renderMatch(qf[4],.72,.625,.115,58,"right")}
+	boxes.lsf=renderMatch(sf[1],.33,.43,.112,58,"left")
+	boxes.rsf=renderMatch(sf[2],.558,.43,.112,58,"right")
+	local final=renderMatch(finalFixture,.40,.675,.20,74,"center",true)
+	joinToNext(boxes.l16[1],boxes.l16[2],boxes.lqf[1],true);joinToNext(boxes.l16[3],boxes.l16[4],boxes.lqf[2],true)
+	joinToNext(boxes.r16[1],boxes.r16[2],boxes.rqf[1],false);joinToNext(boxes.r16[3],boxes.r16[4],boxes.rqf[2],false)
+	joinToNext(boxes.lqf[1],boxes.lqf[2],boxes.lsf,true);joinToNext(boxes.rqf[1],boxes.rqf[2],boxes.rsf,false)
+	joinToNext(boxes.lsf,boxes.lsf,final,true);joinToNext(boxes.rsf,boxes.rsf,final,false)
 	if state.WorldCupWinner then
-		local winner=text(parent,"WINNER  /  "..string.upper(tostring(state.WorldCupWinner)),UDim2.new(.5,-160,1,-72),UDim2.fromOffset(320,22),12,Theme.Colors.Electric,Theme.Fonts.Display)
+		local winner=text(parent,"WINNER  /  "..string.upper(tostring(state.WorldCupWinner)),UDim2.new(.5,-150,1,-30),UDim2.fromOffset(300,18),10,Theme.Colors.Electric,Theme.Fonts.Display)
 		winner.TextXAlignment=Enum.TextXAlignment.Center
 	end
 	if state and(state.Stage=="Champion"or state.Stage=="Eliminated")then
@@ -1793,20 +1809,20 @@ function Page.new(context:any):Frame
 		renderQuestPanel(questsPanel,quests,context,rerenderQuests)
 	end
 	rerenderQuests()
-	local groups=Instance.new("Frame");groups.Name="Groups";groups.BackgroundTransparency=1;groups.Position=UDim2.fromOffset(0,1072);groups.Size=UDim2.new(1,0,0,318);groups.Parent=scroll
-	local groupLayout=Instance.new("UIGridLayout");groupLayout.CellPadding=UDim2.fromOffset(12,12);groupLayout.CellSize=UDim2.new(.25,-9,0,146);groupLayout.SortOrder=Enum.SortOrder.LayoutOrder;groupLayout.Parent=groups
+	local groups=Instance.new("Frame");groups.Name="Groups";groups.BackgroundTransparency=1;groups.Position=UDim2.fromOffset(0,1072);groups.Size=UDim2.new(1,0,0,286);groups.Parent=scroll
+	local groupLayout=Instance.new("UIGridLayout");groupLayout.CellPadding=UDim2.fromOffset(12,12);groupLayout.CellSize=UDim2.new(.25,-9,0,136);groupLayout.SortOrder=Enum.SortOrder.LayoutOrder;groupLayout.Parent=groups
 	if state and state.Groups then
 		for _,groupName in ipairs(WorldCupConfig.GroupNames)do groupCard(groups,groupName,state.Groups[groupName],state.SelectedCountry,state.Standings)end
 	else
-		local drawPreview=Panel.new({Name="DrawPreview",Size=UDim2.new(1,0,0,146)});drawPreview.Parent=groups
+		local drawPreview=Panel.new({Name="DrawPreview",Size=UDim2.new(1,0,0,136)});drawPreview.Parent=groups
 		text(drawPreview,"GROUP DRAW PREVIEW",UDim2.fromOffset(18,16),UDim2.new(1,-36,0,32),22,Theme.Colors.White,Theme.Fonts.Display)
 		text(drawPreview,"Press START WORLD CUP to animate and reveal eight groups of four teams. Your nation is placed into the tournament and the road updates after every match.",UDim2.fromOffset(20,58),UDim2.new(1,-40,0,54),12,Theme.Colors.Silver,Theme.Fonts.Strong)
 	end
-	local tablePanel=Panel.new({Name="GroupTable",Position=UDim2.fromOffset(0,1412),Size=UDim2.new(1,0,0,224)});tablePanel.Parent=scroll
+	local tablePanel=Panel.new({Name="GroupTable",Position=UDim2.fromOffset(0,1378),Size=UDim2.new(1,0,0,216)});tablePanel.Parent=scroll
 	renderGroupLeaderboard(tablePanel,state,state and state.SelectedCountry or selected)
-	local bracket=Panel.new({Name="Bracket",Position=UDim2.fromOffset(0,1656),Size=UDim2.new(1,0,0,430)});bracket.Parent=scroll
+	local bracket=Panel.new({Name="Bracket",Position=UDim2.fromOffset(0,1614),Size=UDim2.new(1,0,0,430)});bracket.Parent=scroll
 	renderBracket(bracket,state)
-	local historyPanel=Panel.new({Name="WorldCupHistory",Position=UDim2.fromOffset(0,2112),Size=UDim2.new(1,0,0,170)});historyPanel.Parent=scroll
+	local historyPanel=Panel.new({Name="WorldCupHistory",Position=UDim2.fromOffset(0,2070),Size=UDim2.new(1,0,0,170)});historyPanel.Parent=scroll
 	local function renderHistoryPanel()
 		for _,child in historyPanel:GetChildren()do if child:IsA("GuiObject")then child:Destroy()end end
 		text(historyPanel,"WORLD CUP HISTORY",UDim2.fromOffset(18,12),UDim2.new(1,-36,0,28),20,Theme.Colors.White,Theme.Fonts.Display)

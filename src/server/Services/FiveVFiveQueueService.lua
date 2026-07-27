@@ -7,7 +7,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TeleportService = game:GetService("TeleportService")
 
+local CharacterVisibilityService = require(script.Parent.CharacterVisibilityService)
 local PlayBuilderConfig = require(ReplicatedStorage.VTR.Shared.PlayBuilderConfig)
+local PlayWeeklyObjectiveConfig = require(ReplicatedStorage.VTR.Shared.PlayWeeklyObjectiveConfig)
 
 local Service = {}
 Service.__index = Service
@@ -66,6 +68,15 @@ local function compactMatchPlayer(player: Player, team: string?, builder: any?):
 	return entry
 end
 
+local function playerRuntimeReady(player: Player?): boolean
+	if not player or player.Parent ~= Players then return false end
+	local character = player.Character
+	if not character or not character.Parent then return false end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local root = character:FindFirstChild("HumanoidRootPart")
+	return humanoid ~= nil and root ~= nil
+end
+
 local function cleanText(value: any, fallback: string, maxLength: number): string
 	local text = tostring(value or fallback):gsub("[%c\r\n\t]", " "):gsub("^%s+", ""):gsub("%s+$", "")
 	if text == "" then text = fallback end
@@ -74,8 +85,46 @@ end
 
 local function validTeamSize(value: any): number
 	local size = math.floor(tonumber(value) or 5)
-	if size ~= 3 and size ~= 4 and size ~= 5 then size = 5 end
+	if size < 1 or size > 5 then size = 5 end
 	return size
+end
+
+local function validRegion(value: any): string
+	local text = string.upper(tostring(value or "US_EAST")):gsub("%s+", "_")
+	local allowed = {
+		US_EAST = true,
+		US_WEST = true,
+		EUROPE = true,
+		SOUTH_AMERICA = true,
+		ASIA = true,
+		OCEANIA = true,
+	}
+	return allowed[text] and text or "US_EAST"
+end
+
+local function accessType(value: any, openJoin: boolean?, password: string?): string
+	local text = string.upper(tostring(value or ""))
+	if text == "FRIENDS" then return "Friends" end
+	if text == "CODE" or tostring(password or "") ~= "" then return "Code" end
+	return openJoin == false and "Code" or "Public"
+end
+
+local function canJoinFriendsLobby(player: Player, hostUserId: any): boolean
+	local hostId = tonumber(hostUserId)
+	if not hostId or hostId == player.UserId then return true end
+	local ok, isFriend = pcall(function()
+		return player:IsFriendsWith(hostId)
+	end)
+	return ok and isFriend == true
+end
+
+local function modeLabel(teamSize: any): string
+	local size = validTeamSize(teamSize)
+	return tostring(size) .. "v" .. tostring(size)
+end
+
+local function queueKey(teamSize: any, region: any): string
+	return modeLabel(teamSize) .. ":" .. validRegion(region)
 end
 
 local function characterReady(player: Player): boolean
@@ -133,6 +182,66 @@ function Service:_playBuilder(player: Player): any
 	return PlayBuilderConfig.Normalize(nil)
 end
 
+function Service:_playWeeklyState(player: Player): (any, any?)
+	local profile = self:_profile(player)
+	local now = os.time()
+	local fallback = PlayWeeklyObjectiveConfig.Summary(nil, PlayWeeklyObjectiveConfig.WeekSeconds)
+	if not profile then return fallback, nil end
+	profile.ObjectiveWindows = type(profile.ObjectiveWindows) == "table" and profile.ObjectiveWindows or {}
+	profile.ObjectiveWindows.PlayWeekly = type(profile.ObjectiveWindows.PlayWeekly) == "table" and profile.ObjectiveWindows.PlayWeekly or {}
+	local window = profile.ObjectiveWindows.PlayWeekly
+	local startedAt = math.floor(tonumber(window.StartedAt) or tonumber(profile.CreatedAt) or now)
+	if startedAt <= 0 then startedAt = now end
+	local resetsAt = startedAt + PlayWeeklyObjectiveConfig.WeekSeconds
+	local reset = false
+	while resetsAt <= now do
+		startedAt = resetsAt
+		resetsAt += PlayWeeklyObjectiveConfig.WeekSeconds
+		reset = true
+	end
+	window.StartedAt = startedAt
+	window.ResetsAt = resetsAt
+	profile.PlayWeeklyStats = type(profile.PlayWeeklyStats) == "table" and profile.PlayWeeklyStats or PlayWeeklyObjectiveConfig.EmptyStats()
+	if reset then
+		profile.PlayWeeklyStats = PlayWeeklyObjectiveConfig.EmptyStats()
+		if self.Profiles and self.Profiles.Save then task.defer(function() self.Profiles:Save(player) end) end
+	end
+	return PlayWeeklyObjectiveConfig.Summary(profile.PlayWeeklyStats, resetsAt - now), profile
+end
+
+function Service:_statusWithWeekly(player: Player, status: any): any
+	status = type(status) == "table" and status or {}
+	local weekly = self:_playWeeklyState(player)
+	status.WeeklyObjectives = weekly
+	return status
+end
+
+local function personalGoalsFromStats(player: Player, stats: any, side: string, fallback: number): number
+	local userId = tostring(player.UserId)
+	for _, entry in type(stats and stats.PlayerRatings) == "table" and stats.PlayerRatings or {} do
+		local playerId = tostring(entry.playerId or entry.PlayerId or "")
+		if tostring(entry.Team or side) == side and string.match(playerId, "^fivevfive_" .. userId .. "_") then
+			return math.max(0, math.floor(tonumber(entry.Goals) or 0))
+		end
+	end
+	return math.max(0, math.floor(tonumber(fallback) or 0))
+end
+
+function Service:RecordPlayMatchResult(player: Player, result: string, side: string, stats: any)
+	local weekly, profile = self:_playWeeklyState(player)
+	if not profile then return weekly end
+	local bucket = type(profile.PlayWeeklyStats) == "table" and profile.PlayWeeklyStats or PlayWeeklyObjectiveConfig.EmptyStats()
+	profile.PlayWeeklyStats = bucket
+	local teamStats = side == "Away" and stats and stats.Away or stats and stats.Home
+	bucket.Matches = math.max(0, math.floor(tonumber(bucket.Matches) or 0)) + 1
+	if result == "Win" or result == "ForfeitWin" then
+		bucket.Wins = math.max(0, math.floor(tonumber(bucket.Wins) or 0)) + 1
+	end
+	bucket.Goals = math.max(0, math.floor(tonumber(bucket.Goals) or 0)) + personalGoalsFromStats(player, stats, side, tonumber(teamStats and teamStats.Goals) or 0)
+	if self.Profiles and self.Profiles.Save then task.defer(function() self.Profiles:Save(player) end) end
+	return PlayWeeklyObjectiveConfig.Summary(bucket, tonumber(profile.ObjectiveWindows and profile.ObjectiveWindows.PlayWeekly and profile.ObjectiveWindows.PlayWeekly.ResetsAt) and (profile.ObjectiveWindows.PlayWeekly.ResetsAt - os.time()) or PlayWeeklyObjectiveConfig.WeekSeconds)
+end
+
 function Service:_refreshEntryBuilder(entry: any): any
 	if type(entry)~="table"then return entry end
 	local userId=tonumber(entry.UserId)or 0
@@ -185,19 +294,25 @@ function Service:SavePlayBuilder(player: Player, payload: any?): (boolean, strin
 	return true, "PLAY builder saved.", builder
 end
 
-function Service:_countQueued(): number
+function Service:_countQueued(teamSize: number?, region: string?): number
 	local total = 0
 	for _, entry in self.Queue do
-		if entry.Player and entry.Player.Parent == Players then total += 1 end
+		if entry.Player and entry.Player.Parent == Players then
+			local matchesSize = not teamSize or validTeamSize(entry.TeamSize) == validTeamSize(teamSize)
+			local matchesRegion = not region or validRegion(entry.Region) == validRegion(region)
+			if matchesSize and matchesRegion then total += 1 end
+		end
 	end
 	return total
 end
 
-function Service:_queuedPlayers(): {any}
+function Service:_queuedPlayers(teamSize: number?, region: string?): {any}
 	local queued = {}
 	for _, entry in self.Queue do
 		local player = entry.Player
-		if player and player.Parent == Players then
+		local matchesSize = not teamSize or validTeamSize(entry.TeamSize) == validTeamSize(teamSize)
+		local matchesRegion = not region or validRegion(entry.Region) == validRegion(region)
+		if player and player.Parent == Players and matchesSize and matchesRegion then
 			table.insert(queued, compactPlayer(player, self:_playBuilder(player)))
 		end
 	end
@@ -245,7 +360,80 @@ function Service:_clearActivePlayers(players: {any})
 	end
 end
 
+function Service:ReleaseActivePlayer(playerOrUserId: any): boolean
+	local userId = typeof(playerOrUserId) == "Instance" and playerOrUserId:IsA("Player") and playerOrUserId.UserId or tonumber(playerOrUserId)
+	if not userId or userId <= 0 then return false end
+	local map = activeMap()
+	if map then
+		pcall(function()
+			map:RemoveAsync(activeKey(userId))
+		end)
+	end
+	local player = Players:GetPlayerByUserId(userId)
+	if player then
+		self:_remove(player)
+		self:_removeFromLobby(player)
+		self.Matches[player] = nil
+		player:SetAttribute("VTRFiveVFiveMatchId", nil)
+		CharacterVisibilityService.ShowPlayer(player, "PlayQueue")
+		CharacterVisibilityService.ShowPlayer(player, "PlayLobby")
+		CharacterVisibilityService.ShowPlayer(player, "PlayMatch")
+	end
+	return true
+end
+
+function Service:_clearPendingQuickMatch(player: Player, reason: string?)
+	self:_remove(player)
+	self.Matches[player] = nil
+	player:SetAttribute("VTRFiveVFiveQueued", nil)
+	player:SetAttribute("VTRFiveVFiveMatchId", nil)
+	local map = activeMap()
+	if map then
+		pcall(function()
+			map:RemoveAsync(activeKey(player.UserId))
+		end)
+	end
+	if self.Runtime and self.Runtime.ClearFiveVFivePlayer then
+		pcall(function()
+			self.Runtime:ClearFiveVFivePlayer(player, reason or "CustomLobby")
+		end)
+	end
+	local session = self.Runtime and self.Runtime.GetSession and self.Runtime:GetSession(player) or nil
+	if not session or session.FiveVFive == true then
+		player:SetAttribute("VTRInMatch", false)
+	end
+	CharacterVisibilityService.ShowPlayer(player, "PlayQueue")
+	CharacterVisibilityService.ShowPlayer(player, "PlayLobby")
+	CharacterVisibilityService.ShowPlayer(player, "PlayMatch")
+end
+
+function Service:ReleaseActiveMatch(match: any): boolean
+	local players = type(match) == "table" and match.Players or nil
+	if not players then return false end
+	self:_clearActivePlayers(players)
+	for _, entry in players do
+		local player = Players:GetPlayerByUserId(tonumber(entry.UserId) or 0)
+		if player then
+			self.Matches[player] = nil
+			player:SetAttribute("VTRFiveVFiveMatchId", nil)
+			CharacterVisibilityService.ShowPlayer(player, "PlayQueue")
+			CharacterVisibilityService.ShowPlayer(player, "PlayLobby")
+			CharacterVisibilityService.ShowPlayer(player, "PlayMatch")
+		end
+	end
+	return true
+end
+
 function Service:_activeFor(player: Player): any?
+	local localMatch = self.Matches[player]
+	if type(localMatch) == "table" then
+		if tonumber(localMatch.ExpiresAt) and tonumber(localMatch.ExpiresAt) < os.time() then
+			self.Matches[player] = nil
+			player:SetAttribute("VTRFiveVFiveMatchId", nil)
+		else
+			return localMatch
+		end
+	end
 	local map = activeMap()
 	if not map then return nil end
 	local ok, match = pcall(function()
@@ -290,6 +478,8 @@ function Service:_lobbySummary(lobby: any): any
 		Home = lobby.Home or {},
 		Away = lobby.Away or {},
 		OpenJoin = lobby.OpenJoin == true,
+		AccessType = lobby.AccessType or accessType(nil, lobby.OpenJoin == true, lobby.Password),
+		Region = validRegion(lobby.Region),
 		HasPassword = tostring(lobby.Password or "") ~= "",
 		JobId = game.JobId,
 		PlaceId = game.PlaceId,
@@ -335,7 +525,11 @@ function Service:_removeFromLobby(player: Player)
 	if lobby.HostUserId == player.UserId or #lobby.Players <= 0 then
 		for _, entry in lobby.Players do
 			local other = Players:GetPlayerByUserId(tonumber(entry.UserId) or 0)
-			if other then self.PlayerLobby[other] = nil; self:_notify(other, "5V5 LOBBY", "Lobby closed.", "Error") end
+			if other then
+				self.PlayerLobby[other] = nil
+				CharacterVisibilityService.ShowPlayer(other, "PlayLobby")
+				self:_notify(other, "5V5 LOBBY", "Lobby closed.", "Error")
+			end
 		end
 		self.Lobbies[lobby.LobbyId] = nil
 		self:_removeLobbyListing(lobby.LobbyId)
@@ -372,9 +566,10 @@ function Service:_autoBalance(lobby: any)
 end
 
 function Service:_teleportMatch(entries: {any}, teamSize: number?): (boolean, string, any?)
-	local matchId = "fivevfive_" .. HttpService:GenerateGUID(false)
+	local matchId = "play_" .. HttpService:GenerateGUID(false)
 	teamSize = validTeamSize(teamSize)
 	local required = teamSize * 2
+	local label = modeLabel(teamSize)
 	local players = {}
 	local teleportPlayers = {}
 	for _, entry in entries do
@@ -383,22 +578,21 @@ function Service:_teleportMatch(entries: {any}, teamSize: number?): (boolean, st
 			table.insert(teleportPlayers, entry.Player)
 		end
 	end
-	if #teleportPlayers < required then return false, "Not enough 5v5 players are online.", nil end
+	if #teleportPlayers < required then return false, "Not enough PLAY players are online for " .. label .. ".", nil end
 
 	if RunService:IsStudio() or game.PlaceId == 0 then
 		local payload = self:_matchPayload(matchId, players, nil, nil, teamSize)
-		local modeLabel = tostring(teamSize) .. "v" .. tostring(teamSize)
 		for _, player in teleportPlayers do
 			self.Matches[player] = payload
 			player:SetAttribute("VTRFiveVFiveMatchId", matchId)
-			self:_notify(player, "PLAY", "Studio fallback: starting the " .. modeLabel .. " match locally.", "Info")
+			self:_notify(player, "PLAY", "Studio fallback: starting the " .. label .. " match locally.", "Info")
 		end
 		task.defer(function()
 			local startedAt = os.clock()
 			while os.clock() - startedAt < 12 do
 				local ready = true
 				for _, player in teleportPlayers do
-					if player.Parent ~= Players or not characterReady(player) then
+					if not playerRuntimeReady(player) then
 						ready = false
 						break
 					end
@@ -407,28 +601,34 @@ function Service:_teleportMatch(entries: {any}, teamSize: number?): (boolean, st
 				task.wait(.25)
 			end
 			if not self.Runtime or not self.Runtime.StartFiveVFiveMatch then return end
+			for _, player in teleportPlayers do
+				if self.Matches[player] ~= payload or tostring(player:GetAttribute("VTRFiveVFiveMatchId") or "") ~= matchId then
+					self:_clearActive(payload)
+					return
+				end
+			end
 			local ok, message = self.Runtime:StartFiveVFiveMatch(teleportPlayers, self:_refreshMatchPayloadBuilders(payload))
 			for _, player in teleportPlayers do
 				if player.Parent == Players then
-					self:_notify(player, ok and "5V5 MATCH" or "5V5 MATCH FAILED", message, ok and "Reward" or "Error")
+					self:_notify(player, ok and "PLAY MATCH" or "PLAY MATCH FAILED", message, ok and "Reward" or "Error")
 				end
 			end
 		end)
-		return true, "Studio " .. modeLabel .. " match starting locally.", payload
+		return true, "Studio " .. label .. " match starting locally.", payload
 	end
 
 	local okReserve, accessCode, privateServerId = pcall(function()
 		return TeleportService:ReserveServer(game.PlaceId)
 	end)
 	if not okReserve or type(accessCode) ~= "string" then
-		return false, "Could not reserve a 5v5 match server.", nil
+		return false, "Could not reserve a PLAY match server.", nil
 	end
 	local payload = self:_matchPayload(matchId, players, accessCode, tostring(privateServerId or ""), teamSize)
 	self:_writeActive(payload)
 	for _, player in teleportPlayers do
 		self.Matches[player] = payload
 		player:SetAttribute("VTRFiveVFiveMatchId", matchId)
-		self:_notify(player, "5V5 MATCH FOUND", "Teleporting to the 5v5 match server.", "Info")
+		self:_notify(player, "PLAY MATCH FOUND", "Teleporting to the " .. label .. " match server.", "Info")
 	end
 	local options = Instance.new("TeleportOptions")
 	options.ReservedServerAccessCode = accessCode
@@ -438,23 +638,45 @@ function Service:_teleportMatch(entries: {any}, teamSize: number?): (boolean, st
 	end)
 	if not okTeleport then
 		self:_clearActive(payload)
-		return false, "5v5 teleport failed: " .. tostring(err), nil
+		return false, "PLAY teleport failed: " .. tostring(err), nil
 	end
-	return true, "5v5 match found.", payload
+	return true, label .. " match found.", payload
 end
 
 function Service:_tryMatch(): any?
-	if #self.Queue < MATCH_SIZE then return nil end
-	local entries = {}
+	if #self.Queue < 2 then return nil end
+	local buckets: {[string]: {any}} = {}
 	for _, entry in self.Queue do
-		if #entries >= MATCH_SIZE then break end
-		if entry.Player and entry.Player.Parent == Players then table.insert(entries, entry) end
+		if entry.Player and entry.Player.Parent == Players then
+			local key = queueKey(entry.TeamSize, entry.Region)
+			local bucket = buckets[key]
+			if not bucket then
+				bucket = {}
+				buckets[key] = bucket
+			end
+			table.insert(bucket, entry)
+		end
 	end
-	if #entries < MATCH_SIZE then return nil end
+	local entries = {}
+	local teamSize = 5
+	for _, bucket in buckets do
+		local bucketSize = validTeamSize(bucket[1] and bucket[1].TeamSize)
+		local required = bucketSize * 2
+		if #bucket >= required then
+			teamSize = bucketSize
+			for index = 1, required do
+				local entry = bucket[index]
+				entry.Team = index <= bucketSize and "Home" or "Away"
+				table.insert(entries, entry)
+			end
+			break
+		end
+	end
+	if #entries < teamSize * 2 then return nil end
 	for _, entry in entries do
 		self:_remove(entry.Player)
 	end
-	local ok, message, payload = self:_teleportMatch(entries)
+	local ok, message, payload = self:_teleportMatch(entries, teamSize)
 	if not ok then
 		for _, entry in entries do
 			if entry.Player and entry.Player.Parent == Players then
@@ -469,36 +691,94 @@ function Service:_tryMatch(): any?
 	return payload
 end
 
-function Service:Join(player: Player): (boolean, string, any?)
-	return self:RandomJoin(player)
+function Service:Join(player: Player, payload: any?): (boolean, string, any?)
+	payload = type(payload) == "table" and payload or {}
+	self:_clearPreviousPlayState(player)
+	local session = self.Runtime and self.Runtime.GetSession and self.Runtime:GetSession(player) or nil
+	if player:GetAttribute("VTRInMatch") == true and session and session.FiveVFive ~= true then
+		return false, "Finish the current match first.", self:GetStatus(player)
+	end
+	local teamSize = validTeamSize(payload.TeamSize)
+	local region = validRegion(payload.Region)
+	if self.ByPlayer[player] then
+		local entry = self.ByPlayer[player]
+		entry.TeamSize = teamSize
+		entry.Region = region
+		CharacterVisibilityService.HidePlayer(player, "PlayQueue")
+		return true, "PLAY search updated.", self:GetStatus(player)
+	end
+	local entry = {
+		Player = player,
+		TeamSize = teamSize,
+		Region = region,
+		JoinedAt = os.clock(),
+		DeviceType = tostring(payload.DeviceType or ""),
+	}
+	self.ByPlayer[player] = entry
+	table.insert(self.Queue, entry)
+	player:SetAttribute("VTRFiveVFiveQueued", true)
+	CharacterVisibilityService.HidePlayer(player, "PlayQueue")
+	local match = self:_tryMatch()
+	if match then
+		return true, modeLabel(teamSize) .. " match found.", self:_statusWithWeekly(player, {Status = "Matched", Match = match, TeamSize = teamSize, PlayerCount = teamSize * 2, RequiredPlayers = teamSize * 2, QueuedPlayers = teamSize * 2, QueuedPlayerNames = match.Players or {}})
+	end
+	return true, "Searching for a " .. modeLabel(teamSize) .. " PLAY match.", self:GetStatus(player)
 end
 
 function Service:Leave(player: Player): (boolean, string, any?)
 	if self.PlayerLobby[player] then
 		self:_removeFromLobby(player)
-		return true, "Left 5v5 lobby.", self:GetStatus(player)
+		CharacterVisibilityService.ShowPlayer(player, "PlayLobby")
+		return true, "Left PLAY lobby.", self:GetStatus(player)
 	end
-	if not self.ByPlayer[player] then return false, "You are not in the 5v5 queue.", self:GetStatus(player) end
+	if not self.ByPlayer[player] then return false, "You are not in the PLAY queue.", self:GetStatus(player) end
 	self:_remove(player)
-	return true, "5v5 search cancelled.", self:GetStatus(player)
+	CharacterVisibilityService.ShowPlayer(player, "PlayQueue")
+	return true, "PLAY search cancelled.", self:GetStatus(player)
+end
+
+function Service:_clearPreviousPlayState(player: Player)
+	self:ReleaseActivePlayer(player)
+	if self.Runtime and self.Runtime.ClearFiveVFivePlayer then
+		pcall(function()
+			self.Runtime:ClearFiveVFivePlayer(player, "NewLobby")
+		end)
+	end
+	self:_remove(player)
+	self:_removeFromLobby(player)
+	player:SetAttribute("VTRFiveVFiveQueued", nil)
+	player:SetAttribute("VTRFiveVFiveMatchId", nil)
+	if self.Runtime and self.Runtime.GetSession then
+		local session = self.Runtime:GetSession(player)
+		if not session or session.FiveVFive == true then
+			player:SetAttribute("VTRInMatch", false)
+		end
+	end
+	CharacterVisibilityService.ShowPlayer(player, "PlayQueue")
+	CharacterVisibilityService.ShowPlayer(player, "PlayLobby")
+	CharacterVisibilityService.ShowPlayer(player, "PlayMatch")
 end
 
 function Service:CreateLobby(player: Player, payload: any?): (boolean, string, any?)
-	if player:GetAttribute("VTRInMatch") == true then return false, "Finish the current match first.", self:GetStatus(player) end
-	local active = self:_activeFor(player)
-	if active then return true, "You have a 5v5 match in progress.", {Status = "Rejoin", Mode = "FiveVFive", Match = active} end
-	if self.PlayerLobby[player] then return false, "Leave your current 5v5 lobby first.", self:GetStatus(player) end
+	self:_clearPreviousPlayState(player)
+	local session = self.Runtime and self.Runtime.GetSession and self.Runtime:GetSession(player) or nil
+	if player:GetAttribute("VTRInMatch") == true and session and session.FiveVFive ~= true then return false, "Finish the current match first.", self:GetStatus(player) end
 	payload = type(payload) == "table" and payload or {}
 	local lobbyId = "lobby_" .. HttpService:GenerateGUID(false)
 	local host = compactPlayer(player, self:_playBuilder(player))
+	local password = payload.Password and cleanText(payload.Password, "", 24) or ""
+	local access = accessType(payload.AccessType, payload.OpenJoin ~= false, password)
+	local region = validRegion(payload.Region)
 	local lobby = {
 		LobbyId = lobbyId,
 		Name = cleanText(payload.Name, playerName(player) .. "'s Lobby", 32),
 		HostUserId = player.UserId,
 		HostName = playerName(player),
 		TeamSize = validTeamSize(payload.TeamSize),
-		OpenJoin = payload.OpenJoin ~= false,
-		Password = payload.Password and cleanText(payload.Password, "", 24) or "",
+		OpenJoin = access == "Public",
+		AccessType = access,
+		Region = region,
+		Password = access == "Code" and password or "",
 		Players = {host},
 		Home = {[player.UserId] = true},
 		Away = {},
@@ -506,11 +786,12 @@ function Service:CreateLobby(player: Player, payload: any?): (boolean, string, a
 	}
 	self.Lobbies[lobbyId] = lobby
 	self.PlayerLobby[player] = lobbyId
+	CharacterVisibilityService.HidePlayer(player, "PlayLobby")
 	self:_writeLobby(lobby)
-	return true, "5v5 lobby hosted.", self:GetStatus(player)
+	return true, modeLabel(lobby.TeamSize) .. " lobby hosted.", self:GetStatus(player)
 end
 
-function Service:ListLobbies(_player: Player, query: any?): (boolean, string, any?)
+function Service:ListLobbies(player: Player, query: any?): (boolean, string, any?)
 	local search = string.lower(tostring(query or ""))
 	local lobbies = {}
 	for _, lobby in self.Lobbies do
@@ -535,16 +816,17 @@ function Service:ListLobbies(_player: Player, query: any?): (boolean, string, an
 		local id = tostring(lobby.LobbyId or "")
 		if id ~= "" and not dedup[id] then
 			dedup[id] = true
+			local access = lobby.AccessType or accessType(nil, lobby.OpenJoin == true, lobby.Password)
+			local visible = access ~= "Friends" or canJoinFriendsLobby(player, lobby.HostUserId)
 			local haystack = string.lower(tostring(lobby.Name or "") .. " " .. tostring(lobby.HostName or ""))
-			if search == "" or string.find(haystack, search, 1, true) then table.insert(filtered, lobby) end
+			if visible and (search == "" or string.find(haystack, search, 1, true)) then table.insert(filtered, lobby) end
 		end
 	end
 	table.sort(filtered, function(a, b) return (tonumber(a.UpdatedAt) or 0) > (tonumber(b.UpdatedAt) or 0) end)
-	return true, "5v5 lobbies loaded.", {Lobbies = filtered}
+	return true, "PLAY lobbies loaded.", {Lobbies = filtered}
 end
 
 function Service:JoinLobby(player: Player, payload: any?): (boolean, string, any?)
-	if player:GetAttribute("VTRInMatch") == true then return false, "Finish the current match first.", self:GetStatus(player) end
 	payload = type(payload) == "table" and payload or {}
 	local lobbyId = tostring(payload.LobbyId or "")
 	local currentLobbyId = self.PlayerLobby[player] and tostring(self.PlayerLobby[player]) or ""
@@ -554,6 +836,9 @@ function Service:JoinLobby(player: Player, payload: any?): (boolean, string, any
 		end
 		return false, "Leave your current PLAY lobby before joining another.", self:GetStatus(player)
 	end
+	self:_clearPendingQuickMatch(player, "JoinLobby")
+	local session = self.Runtime and self.Runtime.GetSession and self.Runtime:GetSession(player) or nil
+	if player:GetAttribute("VTRInMatch") == true and session and session.FiveVFive ~= true then return false, "Finish the current match first.", self:GetStatus(player) end
 	local lobby = self.Lobbies[lobbyId]
 	if not lobby then
 		local remoteJob = tostring(payload.JobId or "")
@@ -561,32 +846,40 @@ function Service:JoinLobby(player: Player, payload: any?): (boolean, string, any
 			local options = Instance.new("TeleportOptions")
 			options:SetTeleportData({MatchMode = "FiveVFiveLobbyJoin", LobbyId = lobbyId, Password = tostring(payload.Password or "")})
 			local ok, err = pcall(function() TeleportService:TeleportAsync(game.PlaceId, {player}, options) end)
-			return ok, ok and "Joining hosted 5v5 lobby." or ("Lobby teleport failed: " .. tostring(err)), self:GetStatus(player)
+			return ok, ok and "Joining hosted PLAY lobby." or ("Lobby teleport failed: " .. tostring(err)), self:GetStatus(player)
 		end
-		return false, "That 5v5 lobby is no longer available.", self:GetStatus(player)
+		return false, "That PLAY lobby is no longer available.", self:GetStatus(player)
 	end
 	if #lobby.Players >= lobby.TeamSize * 2 then return false, "That lobby is full.", self:GetStatus(player) end
-	if lobby.OpenJoin ~= true and tostring(lobby.Password or "") ~= tostring(payload.Password or "") then
+	local access = lobby.AccessType or accessType(nil, lobby.OpenJoin == true, lobby.Password)
+	if access == "Friends" and not canJoinFriendsLobby(player, lobby.HostUserId) then
+		return false, "Friends only.", self:GetStatus(player)
+	end
+	if access == "Code" and tostring(lobby.Password or "") ~= tostring(payload.Password or "") then
 		return false, "Password required.", self:GetStatus(player)
 	end
 	self:_removeFromLobby(player)
 	local entry = compactPlayer(player, self:_playBuilder(player))
 	table.insert(lobby.Players, entry)
 	self.PlayerLobby[player] = lobby.LobbyId
+	CharacterVisibilityService.HidePlayer(player, "PlayLobby")
 	self:_autoBalance(lobby)
 	self:_writeLobby(lobby)
-	return true, "Joined 5v5 lobby.", self:GetStatus(player)
+	return true, "Joined PLAY lobby.", self:GetStatus(player)
 end
 
-function Service:RandomJoin(player: Player): (boolean, string, any?)
+function Service:RandomJoin(player: Player, payload: any?): (boolean, string, any?)
+	payload = type(payload) == "table" and payload or {}
+	local wantedSize = validTeamSize(payload.TeamSize)
+	local wantedRegion = validRegion(payload.Region)
 	local ok, _, data = self:ListLobbies(player, "")
 	local lobbies = ok and data and data.Lobbies or {}
 	for _, lobby in lobbies do
-		if lobby.OpenJoin == true and tonumber(lobby.PlayerCount) < tonumber(lobby.RequiredPlayers) then
+		if lobby.OpenJoin == true and validTeamSize(lobby.TeamSize) == wantedSize and validRegion(lobby.Region) == wantedRegion and tonumber(lobby.PlayerCount) < tonumber(lobby.RequiredPlayers) then
 			return self:JoinLobby(player, lobby)
 		end
 	end
-	return self:CreateLobby(player, {Name = playerName(player) .. "'s Lobby", TeamSize = 5, OpenJoin = true})
+	return self:CreateLobby(player, {Name = playerName(player) .. "'s " .. modeLabel(wantedSize) .. " Lobby", TeamSize = wantedSize, OpenJoin = true, Region = wantedRegion})
 end
 
 function Service:AssignLobbyPlayer(player: Player, payload: any?): (boolean, string, any?)
@@ -626,6 +919,7 @@ function Service:KickLobbyPlayer(player: Player, payload: any?): (boolean, strin
 	local kicked = Players:GetPlayerByUserId(userId)
 	if kicked then
 		self.PlayerLobby[kicked] = nil
+		CharacterVisibilityService.ShowPlayer(kicked, "PlayLobby")
 		self:_notify(kicked, "PLAY LOBBY", "You were kicked from the lobby.", "Error")
 	end
 	self:_autoBalance(lobby)
@@ -653,12 +947,15 @@ function Service:StartLobby(player: Player): (boolean, string, any?)
 	if ok then
 		for _, entry in lobby.Players do
 			local online = Players:GetPlayerByUserId(tonumber(entry.UserId) or 0)
-			if online then self.PlayerLobby[online] = nil end
+			if online then
+				self.PlayerLobby[online] = nil
+				CharacterVisibilityService.HidePlayer(online, "PlayMatch")
+			end
 		end
 		self.Lobbies[lobby.LobbyId] = nil
 		self:_removeLobbyListing(lobby.LobbyId)
 	end
-	return ok, message, match and {Status = "Matched", Match = match} or self:GetStatus(player)
+	return ok, message, match and self:_statusWithWeekly(player, {Status = "Matched", Match = match}) or self:GetStatus(player)
 end
 
 function Service:Rejoin(player: Player): (boolean, string, any?)
@@ -678,21 +975,28 @@ end
 
 function Service:GetStatus(player: Player): any
 	local active = self:_activeFor(player)
-	if active then return {Status = "Rejoin", Mode = "FiveVFive", Match = active, QueuedPlayers = self:_countQueued(), RequiredPlayers = MATCH_SIZE, QueuedPlayerNames = active.Players or {}} end
+	if active then
+		local teamSize = validTeamSize(active.TeamSize)
+		local players = type(active.Players) == "table" and active.Players or {}
+		return self:_statusWithWeekly(player, {Status = "Rejoin", Mode = "FiveVFive", Match = active, TeamSize = teamSize, PlayerCount = #players, QueuedPlayers = self:_countQueued(), RequiredPlayers = teamSize * 2, QueuedPlayerNames = players})
+	end
 	local lobby = self:_currentLobby(player)
 	if lobby then
 		local summary = self:_lobbySummary(lobby)
 		summary.Status = lobby.HostUserId == player.UserId and "Hosting" or "InLobby"
 		summary.IsHost = lobby.HostUserId == player.UserId
-		return summary
+		return self:_statusWithWeekly(player, summary)
 	end
-	return {
+	return self:_statusWithWeekly(player, {
 		Status = self.ByPlayer[player] and "Searching" or "Idle",
 		Mode = "FiveVFive",
-		QueuedPlayers = self:_countQueued(),
-		RequiredPlayers = MATCH_SIZE,
-		QueuedPlayerNames = self:_queuedPlayers(),
-	}
+		TeamSize = self.ByPlayer[player] and validTeamSize(self.ByPlayer[player].TeamSize) or 5,
+		Region = self.ByPlayer[player] and validRegion(self.ByPlayer[player].Region) or "US_EAST",
+		QueuedPlayers = self.ByPlayer[player] and self:_countQueued(self.ByPlayer[player].TeamSize, self.ByPlayer[player].Region) or self:_countQueued(),
+		PlayerCount = self.ByPlayer[player] and self:_countQueued(self.ByPlayer[player].TeamSize, self.ByPlayer[player].Region) or self:_countQueued(),
+		RequiredPlayers = self.ByPlayer[player] and validTeamSize(self.ByPlayer[player].TeamSize) * 2 or MATCH_SIZE,
+		QueuedPlayerNames = self.ByPlayer[player] and self:_queuedPlayers(self.ByPlayer[player].TeamSize, self.ByPlayer[player].Region) or self:_queuedPlayers(),
+	})
 end
 
 function Service:CancelActiveMatches(reason: string?): (boolean, string, any?)
@@ -717,6 +1021,7 @@ function Service:PlayerRemoving(player: Player)
 	self:_remove(player)
 	self:_removeFromLobby(player)
 	self.Matches[player] = nil
+	CharacterVisibilityService.ShowPlayer(player)
 end
 
 function Service:_teleportData(player: Player): any?
@@ -766,25 +1071,16 @@ function Service:_tryStartTeleportedMatch(matchId: string)
 		local participants = {}
 		for _, entry in data.Players or {} do
 			local player = bucket.Players[tonumber(entry.UserId) or -1]
-			if player and player.Parent == Players then table.insert(participants, player) end
+			if playerRuntimeReady(player) then table.insert(participants, player) end
 		end
 		if #participants >= required then
-			local allCharactersReady = true
-			for _, participant in participants do
-				if not characterReady(participant) then
-					allCharactersReady = false
-					break
-				end
+			bucket.Started = true
+			local ok, message = self.Runtime:StartFiveVFiveMatch(participants, data)
+			if not ok then
+				for _, player in participants do self:_notify(player, "5V5 MATCH FAILED", message, "Error") end
+				self:_clearActive(data)
 			end
-			if allCharactersReady then
-				bucket.Started = true
-				local ok, message = self.Runtime:StartFiveVFiveMatch(participants, data)
-				if not ok then
-					for _, player in participants do self:_notify(player, "5V5 MATCH FAILED", message, "Error") end
-					self:_clearActive(data)
-				end
-				return
-			end
+			return
 		end
 		task.wait(.5)
 	end

@@ -133,7 +133,11 @@ function Service:StartCampaignMatch():any
 end
 function Service:LeaveRankedQueue():any return request("LeaveRankedQueue")end
 function Service:GetRankedQueue():any return request("GetRankedQueue")end
-function Service:JoinFiveVFiveQueue():any return request("JoinFiveVFiveQueue",{DeviceType=deviceType()})end
+function Service:JoinFiveVFiveQueue(payload:any?):any
+	payload=type(payload)=="table"and payload or{}
+	payload.DeviceType=deviceType()
+	return request("JoinFiveVFiveQueue",payload)
+end
 function Service:LeaveFiveVFiveQueue():any return request("LeaveFiveVFiveQueue")end
 function Service:RejoinFiveVFive():any return request("RejoinFiveVFive")end
 function Service:GetFiveVFiveQueue():any return request("GetFiveVFiveQueue")end
@@ -142,7 +146,7 @@ function Service:SavePlayBuilder(payload:any):any return request("SavePlayBuilde
 function Service:CreateFiveVFiveLobby(payload:any):any return request("CreateFiveVFiveLobby",payload)end
 function Service:ListFiveVFiveLobbies(query:string?):any return request("ListFiveVFiveLobbies",{Query=query or ""})end
 function Service:JoinFiveVFiveLobby(payload:any):any return request("JoinFiveVFiveLobby",payload)end
-function Service:RandomFiveVFiveLobby():any return request("RandomFiveVFiveLobby")end
+function Service:RandomFiveVFiveLobby(payload:any?):any return request("RandomFiveVFiveLobby",payload or{})end
 function Service:AssignFiveVFiveLobbyPlayer(payload:any):any return request("AssignFiveVFiveLobbyPlayer",payload)end
 function Service:KickFiveVFiveLobbyPlayer(payload:any):any return request("KickFiveVFiveLobbyPlayer",payload)end
 function Service:StartFiveVFiveLobby():any

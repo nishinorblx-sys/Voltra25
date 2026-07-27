@@ -2,7 +2,7 @@
 local PhysicsService = game:GetService("PhysicsService")
 
 local Service = {}
-local GROUPS = {"Players", "Ball", "ScoredBall", "Pitch", "Goal", "GoalNet", "Stadium"}
+local GROUPS = {"Players", "Ball", "ScoredBall", "PlayBall", "Pitch", "Goal", "GoalNet", "Stadium", "BounceWalls"}
 
 local function isGoalDetector(instance: Instance): boolean
 	local name = string.lower(instance.Name)
@@ -33,18 +33,31 @@ function Service.Configure()
 	PhysicsService:CollisionGroupSetCollidable("Ball", "Goal", true)
 	PhysicsService:CollisionGroupSetCollidable("Ball", "GoalNet", true)
 	PhysicsService:CollisionGroupSetCollidable("Ball", "Stadium", true)
+	PhysicsService:CollisionGroupSetCollidable("Ball", "BounceWalls", true)
 	PhysicsService:CollisionGroupSetCollidable("ScoredBall", "Players", false)
 	PhysicsService:CollisionGroupSetCollidable("ScoredBall", "Pitch", true)
 	PhysicsService:CollisionGroupSetCollidable("ScoredBall", "Goal", false)
 	PhysicsService:CollisionGroupSetCollidable("ScoredBall", "GoalNet", true)
 	PhysicsService:CollisionGroupSetCollidable("ScoredBall", "Stadium", true)
+	PhysicsService:CollisionGroupSetCollidable("ScoredBall", "BounceWalls", true)
+	PhysicsService:CollisionGroupSetCollidable("PlayBall", "Default", false)
+	PhysicsService:CollisionGroupSetCollidable("PlayBall", "Ball", false)
+	PhysicsService:CollisionGroupSetCollidable("PlayBall", "ScoredBall", false)
+	PhysicsService:CollisionGroupSetCollidable("PlayBall", "Players", false)
+	PhysicsService:CollisionGroupSetCollidable("PlayBall", "Pitch", true)
+	PhysicsService:CollisionGroupSetCollidable("PlayBall", "BounceWalls", true)
+	PhysicsService:CollisionGroupSetCollidable("PlayBall", "Goal", false)
+	PhysicsService:CollisionGroupSetCollidable("PlayBall", "GoalNet", false)
+	PhysicsService:CollisionGroupSetCollidable("PlayBall", "Stadium", false)
 	PhysicsService:CollisionGroupSetCollidable("Players", "Players", false)
 	PhysicsService:CollisionGroupSetCollidable("Players", "Pitch", true)
+	PhysicsService:CollisionGroupSetCollidable("Players", "BounceWalls", true)
 	PhysicsService:CollisionGroupSetCollidable("Players", "Stadium", true)
 end
 
 function Service.ApplyBall(ball: BasePart)
 	Service.Configure()
+	ball:SetAttribute("VTRPlayBall", nil)
 	ball.CollisionGroup = "Ball"
 	ball.CanCollide = true
 	ball.CanTouch = true
@@ -57,8 +70,29 @@ function Service.ApplyBall(ball: BasePart)
 	end
 end
 
+function Service.ApplyPlayBall(ball: BasePart)
+	Service.Configure()
+	ball:SetAttribute("VTRPlayBall", true)
+	ball.CollisionGroup = "PlayBall"
+	ball.CanCollide = true
+	ball.CanTouch = true
+	ball.CanQuery = true
+	local model = ball.Parent
+	if model and model:IsA("Model") then
+		for _, descendant in model:GetDescendants() do
+			if descendant:IsA("BasePart") and descendant ~= ball then
+				descendant.CollisionGroup = "PlayBall"
+				descendant.CanCollide = false
+				descendant.CanTouch = false
+				descendant.CanQuery = false
+			end
+		end
+	end
+end
+
 function Service.ApplyScoredBall(ball: BasePart)
 	Service.Configure()
+	ball:SetAttribute("VTRPlayBall", nil)
 	ball.CollisionGroup = "ScoredBall"
 	ball.CanCollide = true
 	ball.CanTouch = true

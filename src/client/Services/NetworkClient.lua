@@ -3,6 +3,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local VTRDataDefaults = require((ReplicatedStorage:FindFirstChild("VTR") and ReplicatedStorage.VTR:FindFirstChild("Shared") or ReplicatedStorage:WaitForChild("Shared")):WaitForChild("VTRDataDefaults"))
 local NetworkConfig = require(ReplicatedStorage.VTR.Shared.NetworkConfig)
+local ServicePayloadContract = require(ReplicatedStorage.VTR.Shared.ServicePayloadContract)
 local RemoteResolver = require(script.Parent.RemoteResolver)
 
 local remotes = ReplicatedStorage.VTR:WaitForChild(NetworkConfig.FolderName)
@@ -17,8 +18,10 @@ local NetworkClient = { Cache = {}, Listeners = {}, LastError = {} }
 
 dataUpdated.OnClientEvent:Connect(function(serviceName: any, payload: any)
 	if type(serviceName) ~= "string" or not NetworkConfig.Services[serviceName] or type(payload) ~= "table" then return end
-	NetworkClient.Cache[serviceName] = payload
-	for _, callback in NetworkClient.Listeners[serviceName] or {} do task.spawn(callback, payload) end
+	local normalized = ServicePayloadContract.Normalize(serviceName, NetworkClient.Cache[serviceName], payload)
+	if normalized == nil then return end
+	NetworkClient.Cache[serviceName] = normalized
+	for _, callback in NetworkClient.Listeners[serviceName] or {} do task.spawn(callback, normalized) end
 end)
 
 function NetworkClient:Request(serviceName: string): any?
@@ -30,9 +33,10 @@ function NetworkClient:Request(serviceName: string): any?
 		attempt += 1
 		local ok, response = pcall(function() return requestData:InvokeServer(serviceName) end)
 		if ok and type(response) == "table" and response.Success and type(response.Data) == "table" then
-			self.Cache[serviceName] = response.Data
+			local normalized = ServicePayloadContract.Normalize(serviceName, self.Cache[serviceName], response.Data)
+			self.Cache[serviceName] = normalized or response.Data
 			self.LastError[serviceName] = nil
-			return response.Data
+			return self.Cache[serviceName]
 		end
 		if ok and type(response) == "table" then
 			lastError = response.Error or response.Message or "REQUEST_FAILED"

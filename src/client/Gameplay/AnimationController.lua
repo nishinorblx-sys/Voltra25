@@ -1,6 +1,5 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ContentProvider = game:GetService("ContentProvider")
 local AnimationConfig = require(ReplicatedStorage.VTR.Shared.AnimationConfig)
 local NeededAnimationsReport = require(ReplicatedStorage.VTR.Shared.NeededAnimationsReport)
 
@@ -11,7 +10,6 @@ Controller.AnimationIds = AnimationConfig
 local MOVEMENT = {Idle = true, Walk = true, Jog = true, Sprint = true, Dribble = true, Jockey = true, GoalkeeperIdle = true, GoalkeeperMove = true, Turn = true}
 local ACTION = {ReceiveBall = true, Receive = true, Pass = true, Shoot = true, ShootRight = true, ShootLeft = true, Tackle = true, SlideTackle=true,DribbleMove1=true,DribbleMove4=true, Header = true, GoalkeeperDive = true, GoalkeeperDiveLow = true, GoalkeeperDiveLowRight = true, GoalkeeperDiveLowLeft = true, Celebrate = true, GoalCelebration = true}
 local reportPrinted = false
-local preloadedIds = {}
 
 local function printReport()
 	if reportPrinted then return end
@@ -42,10 +40,6 @@ function Controller.new(model: Model)
 			animation.Name = "VTR_" .. name
 			animation.AnimationId = id
 			self.Animations[name] = animation
-			if not preloadedIds[id] then
-				preloadedIds[id] = true
-				pcall(function() ContentProvider:PreloadAsync({animation}) end)
-			end
 			local ok, track = pcall(function() return animator:LoadAnimation(animation) end)
 			if ok and track then
 				if ACTION[name] then track.Priority = Enum.AnimationPriority.Action elseif name == "Idle" or name == "GoalkeeperIdle" then track.Priority = Enum.AnimationPriority.Idle else track.Priority = Enum.AnimationPriority.Movement end

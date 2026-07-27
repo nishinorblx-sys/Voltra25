@@ -187,6 +187,8 @@ end
 
 local function attackingGoalSign(active: Model?, half: number): number
 	local side = tostring(active and active:GetAttribute("VTRTeam") or "Home")
+	local playSign = active and active:GetAttribute("VTRFiveVFive") == true and tonumber(workspace:GetAttribute(side == "Away" and "VTRPlayAwayAttackSign" or "VTRPlayHomeAttackSign")) or nil
+	if playSign then return playSign >= 0 and 1 or -1 end
 	return side == "Home" and (half >= 2 and 1 or -1) or (half >= 2 and -1 or 1)
 end
 
@@ -875,7 +877,7 @@ end
 function Controller:_updatePlayThirdPerson(dt: number, root: BasePart)
 	local ownerName = tostring(self.Ball:GetAttribute("OwnerModel") or "")
 	local hasBall = self.Active and ownerName == self.Active.Name
-	local attackSign = attackingGoalSign(self.Active, tonumber(workspace:GetAttribute("VTRMatchHalf")) or 1)
+	local attackSign = tonumber(self.ForcedShootingGoalSign) or attackingGoalSign(self.Active, tonumber(workspace:GetAttribute("VTRMatchHalf")) or 1)
 	local ballPosition = self:_receptionFocus(cameraBallFocusPosition(self.Ball, self.Active, self.ModelCache))
 	local goalTarget = self.PitchCFrame:PointToWorldSpace(Vector3.new(0, 5.5, attackSign * self.Length * .5))
 	local target = hasBall and goalTarget or (ballPosition + Vector3.new(0, 2.4, 0))

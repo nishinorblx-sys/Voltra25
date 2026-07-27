@@ -209,6 +209,9 @@ function Service:_terminal(contract: any, phase: string, reason: string, propert
 		self.Metrics.UserRouteAbandonMisses += 1
 	end
 	contract.QueuedAction = nil
+	if contract.Receiver and contract.Receiver.Parent then
+		contract.Receiver:SetAttribute("VTRLetRunReception", nil)
+	end
 	if self.Active == contract then self.Active = nil end
 	self:_clearReceiver(contract)
 	self:_rememberTerminal(contract)
@@ -667,9 +670,11 @@ function Service:_rate(player: Player, key: string, seconds: number): boolean
 	return true
 end
 
-function Service:HandleMovement(player: Player, model: Model, direction: Vector3, contractId: any, revision: any, clientTimestamp: any): (Vector3, number, boolean)
+function Service:HandleMovement(player: Player, model: Model, direction: Vector3, contractId: any, revision: any, clientTimestamp: any, letRunReception: boolean?): (Vector3, number, boolean)
 	local contract = self:_identity(player, model, contractId, revision, clientTimestamp)
 	if not contract or not contract.ControlTransferred or not finiteVector(direction, 1.1) then return direction, 0, false end
+	contract.LetRunReception = letRunReception == true
+	model:SetAttribute("VTRLetRunReception", contract.LetRunReception)
 	if not self:_rate(player, "Move", PassReceptionConfig.InputRateSeconds) then
 		local target = contract.LiveInterceptPoint
 		if target and not contract.ExplicitOverride and contract.AssistanceMode ~= "Manual" then return ReceiverMovementService.RouteDirection(model, target), 1, true end
@@ -740,6 +745,15 @@ function Service:_firstTouch(contract: any, receiver: Model, incomingVelocity: V
 		return queued.Payload.Type == "Shot" and "FirstTimeShot" or "FirstTimePass", incomingVelocity
 	end
 	contract.QueuedAction = nil
+	if contract.LetRunReception == true or receiver:GetAttribute("VTRLetRunReception") == true then
+		local forward = flat(receiverRoot.CFrame.LookVector)
+		local incoming = flat(incomingVelocity)
+		if incoming.Magnitude <= 2 and forward.Magnitude > 0.05 then
+			incoming = forward.Unit * 14
+		end
+		local receiverVelocity = flat(receiverRoot.AssemblyLinearVelocity)
+		return "LetRun", incoming * 0.92 + receiverVelocity * 0.12
+	end
 	local intent = flat(contract.FirstTouchIntentVector or Vector3.zero)
 	local forward = flat(receiverRoot.CFrame.LookVector)
 	local right = flat(receiverRoot.CFrame.RightVector)
@@ -782,6 +796,17 @@ function Service:HandleContact(model: Model, evaluation: any, contactPosition: V
 	contract.FirstTouchIntent = style
 	self:_transition(contract, "FirstTouch")
 	if self.BallService.Animations then self.BallService.Animations:PlayAction(model, contactKind == "Header" and "Header" or "Receive") end
+	if style == "LetRun" then
+		if self.BallService.ResolveReceptionLetRun and not self.BallService:ResolveReceptionLetRun(model, touchVelocity) then
+			self:_terminal(contract, "Cancelled", "BallDeflectedLoose")
+			return false
+		end
+		model:SetAttribute("VTRFirstTouchStyle", style)
+		model:SetAttribute("VTRLetRunReception", nil)
+		self.Remote:FireAllClients({Type = "FirstTouch", Actor = model, Mode = contract.AssistanceMode, Outcome = style, ContactKind = contactKind})
+		self:_terminal(contract, "Cancelled", "BallDeflectedLoose", {firstTouchIntent = style, actualCollectorRelation = model == contract.Receiver and "Intended" or "Teammate"})
+		return true
+	end
 	if self.BallService.ResolveReceptionPickup and not self.BallService:ResolveReceptionPickup(model, touchVelocity, completionReason) then
 		self:_terminal(contract, "Cancelled", "BallDeflectedLoose")
 		return false
@@ -796,6 +821,7 @@ function Service:HandleContact(model: Model, evaluation: any, contactPosition: V
 		if model.Parent and tonumber(model:GetAttribute("VTRReceivedAt")) == receivedAt then
 			model:SetAttribute("VTRFirstTouchStyle", nil)
 			model:SetAttribute("VTRReceiveContactKind", nil)
+			model:SetAttribute("VTRLetRunReception", nil)
 		end
 	end)
 	if self.TeamControl and contract.Player then self.TeamControl:OnReceptionCollector(contract.Player, model, completionReason, contract.AutoSwitchMode) end

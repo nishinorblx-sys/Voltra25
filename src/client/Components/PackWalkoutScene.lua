@@ -129,26 +129,51 @@ local function lightingSet(property: string, value: any)
 	pcall(function() (Lighting :: any)[property] = value end)
 end
 
-local function hideLocalCharacter(): { any }
-	local player = Players.LocalPlayer
-	local character = player and player.Character
-	local hidden = {}
-	if not character then return hidden end
+local function hideCharacter(character: Model?, hidden: { any }, tracked: { [Instance]: boolean })
+	if not character then return end
 	for _, descendant in character:GetDescendants() do
+		if tracked[descendant] then continue end
 		if descendant:IsA("BasePart") then
+			tracked[descendant] = true
 			table.insert(hidden, { Object = descendant, LocalTransparencyModifier = descendant.LocalTransparencyModifier })
 			descendant.LocalTransparencyModifier = 1
 		elseif descendant:IsA("Decal") or descendant:IsA("Texture") then
+			tracked[descendant] = true
 			table.insert(hidden, { Object = descendant, Transparency = descendant.Transparency })
 			descendant.Transparency = 1
 		end
 	end
-	return hidden
 end
 
-local function restoreLocalCharacter(hidden: { any }?)
-	if not hidden then return end
-	for _, item in hidden do
+local function hideLobbyCharacters(): any
+	local state = {
+		Items = {},
+		Connections = {},
+		Tracked = {},
+	}
+	local function hidePlayer(player: Player)
+		hideCharacter(player.Character, state.Items, state.Tracked)
+		table.insert(state.Connections, player.CharacterAdded:Connect(function(character)
+			task.defer(function()
+				hideCharacter(character, state.Items, state.Tracked)
+			end)
+		end))
+	end
+	for _, player in Players:GetPlayers() do
+		hidePlayer(player)
+	end
+	table.insert(state.Connections, Players.PlayerAdded:Connect(hidePlayer))
+	return state
+end
+
+local function restoreLobbyCharacters(state: any?)
+	if not state then return end
+	for _, connection in state.Connections or {} do
+		if typeof(connection) == "RBXScriptConnection" then
+			connection:Disconnect()
+		end
+	end
+	for _, item in state.Items or {} do
 		local object = item.Object
 		if typeof(object) == "Instance" and object.Parent then
 			if object:IsA("BasePart") then
@@ -406,7 +431,7 @@ function Scene.new(parent: Instance, props: any, selection: any)
 		self:_buildAvatar()
 	end
 	self.HiddenGui = hideUnderlyingGui(parent, overlay)
-	self.HiddenCharacter = hideLocalCharacter()
+	self.HiddenCharacter = hideLobbyCharacters()
 	TweenService:Create(overlay, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { GroupTransparency = 0 }):Play()
 	return self
 end
@@ -1590,7 +1615,7 @@ end
 
 function Scene:_restoreCharacter()
 	if not self.HiddenCharacter then return end
-	restoreLocalCharacter(self.HiddenCharacter)
+	restoreLobbyCharacters(self.HiddenCharacter)
 	self.HiddenCharacter = nil
 end
 

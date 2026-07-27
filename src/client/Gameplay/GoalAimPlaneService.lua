@@ -10,17 +10,18 @@ function Service.new(pitchCFrame: CFrame, width: number, length: number)
 	return setmetatable({PitchCFrame = pitchCFrame, Width = width, Length = length, Cache = {}}, Service)
 end
 
-local function attackSignFor(active: Model?): number
-	local side = active and tostring(active:GetAttribute("VTRTeam") or "Home") or "Home"
-	local half = tonumber(workspace:GetAttribute("VTRMatchHalf")) or 1
-	if side == "Home" then
-		return half >= 2 and 1 or -1
-	end
-	return half >= 2 and -1 or 1
+local function playAttackSignFor(active:Model?,side:string):number?
+	if not active or active:GetAttribute("VTRFiveVFive")~=true then return nil end
+	local attribute=side=="Away" and "VTRPlayAwayAimGoalSign" or "VTRPlayHomeAimGoalSign"
+	local value=tonumber(workspace:GetAttribute(attribute))
+	if value then return value>=0 and 1 or -1 end
+	return nil
 end
 
 local function attackSignFor(active: Model?): number
 	local side = active and tostring(active:GetAttribute("VTRTeam") or "Home") or "Home"
+	local playSign=playAttackSignFor(active,side)
+	if playSign then return playSign end
 	local half = tonumber(workspace:GetAttribute("VTRMatchHalf")) or 1
 	if side == "Home" then
 		return half >= 2 and 1 or -1

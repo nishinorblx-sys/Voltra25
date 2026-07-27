@@ -32,8 +32,11 @@ end
 
 function Resolver.GetHitboxForSide(scoringSide:string):BasePart?
 	-- A goal named for the defending side awards the opposing/scoring side.
+	local detectorName=scoringSide=="Home"and"AwayDetection"or"HomeDetection"
+	local direct=workspace:FindFirstChild(detectorName,true)
+	if direct and direct:IsA("BasePart")then return direct end
 	local name=scoringSide=="Home"and"AwayGoal"or"HomeGoal"
-	local direct=workspace:FindFirstChild(name)
+	direct=workspace:FindFirstChild(name,true)
 	return direct and direct:IsA("BasePart")and direct or nil
 end
 
@@ -69,6 +72,29 @@ local function resolveCandidate(side: string, pitchCFrame: CFrame, length: numbe
 	end
 	return best
 end
+local function resolveNamedHitbox(side:string,pitchCFrame:CFrame,targetZ:number):BasePart?
+	local detectorName=side=="Home"and"AwayDetection"or"HomeDetection"
+	local oppositeDetectorName=side=="Home"and"HomeDetection"or"AwayDetection"
+	local goalName=side=="Home"and"AwayGoal"or"HomeGoal"
+	local oppositeGoalName=side=="Home"and"HomeGoal"or"AwayGoal"
+	local preferred={[detectorName]=0,[goalName]=20,[oppositeDetectorName]=35,[oppositeGoalName]=45}
+	local best:BasePart?=nil
+	local bestScore=math.huge
+	for _,instance in workspace:GetDescendants()do
+		if instance:IsA("BasePart")then
+			local base=preferred[instance.Name]
+			if base then
+				local localPosition=pitchCFrame:PointToObjectSpace(instance.Position)
+				local score=base+math.abs(localPosition.Z-targetZ)+math.abs(localPosition.X)*.15
+				if score<bestScore then
+					best=instance
+					bestScore=score
+				end
+			end
+		end
+	end
+	return best
+end
 
 function Resolver.ResolveSide(side: string, pitchCFrame: CFrame, width: number, length: number): GoalRectangle
 	local targetZ = side == "Home" and -length / 2 or length / 2
@@ -76,7 +102,7 @@ function Resolver.ResolveSide(side: string, pitchCFrame: CFrame, width: number, 
 	local right = pitchCFrame.RightVector
 	local expectedNormal = pitchCFrame.LookVector * (targetZ < 0 and -1 or 1)
 	local normal = expectedNormal
-	local authoritativeHitbox=Resolver.GetHitboxForSide(side)
+	local authoritativeHitbox=resolveNamedHitbox(side,pitchCFrame,targetZ)or Resolver.GetHitboxForSide(side)
 	if authoritativeHitbox then return rectangleFromHitbox(authoritativeHitbox,expectedNormal)end
 	local candidate = resolveCandidate(side, pitchCFrame, length)
 	if candidate then

@@ -245,7 +245,8 @@ function Controller:IsForwardPassSwipe(delta: Vector2): boolean
 	if not camera or not root or typeof(self.PitchCFrame) ~= "CFrame" then return -delta.Y > math.abs(delta.X) * 0.7 end
 	local half = tonumber(workspace:GetAttribute("VTRMatchHalf")) or 1
 	local team = tostring(model:GetAttribute("VTRTeam") or "Home")
-	local attackSign = team == "Home" and (half >= 2 and 1 or -1) or (half >= 2 and -1 or 1)
+	local playSign = model:GetAttribute("VTRFiveVFive") == true and tonumber(workspace:GetAttribute(team == "Away" and "VTRPlayAwayAttackSign" or "VTRPlayHomeAttackSign")) or nil
+	local attackSign = playSign and (playSign >= 0 and 1 or -1) or (team == "Home" and (half >= 2 and 1 or -1) or (half >= 2 and -1 or 1))
 	local attackDirection = self.PitchCFrame:VectorToWorldSpace(Vector3.new(0, 0, attackSign))
 	local origin = camera:WorldToViewportPoint(root.Position)
 	local destination = camera:WorldToViewportPoint(root.Position + attackDirection * 24)
@@ -456,6 +457,10 @@ function Controller:IsActionQueued(): boolean
 	return self.PendingAction ~= nil and os.clock() <= (tonumber(self.PendingAction.ExpiresAt) or 0)
 end
 
+function Controller:LetRunReceptionRequested(): boolean
+	return self.ReceivingPass == true and keyDown(self.Keys, Enum.KeyCode.LeftControl, Enum.KeyCode.RightControl)
+end
+
 function Controller:_stickVector(input: InputObject): Vector2
 	local raw = Vector2.new(input.Position.X, input.Position.Y)
 	return if raw.Magnitude > 0.14 then raw else Vector2.zero
@@ -577,6 +582,9 @@ function Controller:Start()
 		elseif key == self.SlideTackleKey then
 			self:_sendDefensiveAction("SlideTackle")
 		elseif not self.Defending and matchesBindingKey(key, self.ManualPassKey, Enum.KeyCode.LeftControl, Enum.KeyCode.RightControl) then
+			if self.ReceivingPass then
+				return
+			end
 			self:_chargeStart("Pass", {PassMode = "Ground", ManualAim = true, TriggerKey = key})
 		elseif not self.Defending and matchesBindingKey(key, self.LobbedPassKey, Enum.KeyCode.LeftAlt, Enum.KeyCode.RightAlt) then
 			self:_chargeStart("Pass", {PassMode = "Lob", ManualAim = true, TriggerKey = key})
@@ -692,6 +700,12 @@ function Controller:Move(): Vector2
 end
 
 function Controller:MobileAimVector(kind: string?): Vector2?
+	if UserInputService.TouchEnabled and (kind == "Shot" or kind == "GamepadShot") then
+		local move = if self.MobileControls then self.MobileControls:MoveVector() else Vector2.zero
+		if move.Magnitude > 0.08 then
+			return move
+		end
+	end
 	if (kind == "Shot" or kind == "GamepadShot" or kind == "Switch") and self.GamepadAim.Magnitude > 0.08 then
 		return self.GamepadAim
 	end

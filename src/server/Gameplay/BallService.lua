@@ -71,12 +71,13 @@ local function keepDribbleTargetAtFeet(ball: BasePart, raycast: RaycastParams, o
 	local origin = Vector3.new(targetFlat.X, ownerRoot.Position.Y + 3.5, targetFlat.Z)
 	local ground = workspace:Raycast(origin, Vector3.new(0, -10, 0), raycast)
 	local y = ownerRoot.Position.Y - Config.Ball.DribbleVerticalOffset
+	local playLift = ball:GetAttribute("VTRPlayBall") == true and 0.12 or 0
 	if ground and ground.Normal.Y > 0.55 then
-		y = ground.Position.Y + visualRadius + 0.015
+		y = ground.Position.Y + visualRadius + 0.015 + playLift
 	end
 
 	local maxOwnedHeight = ownerRoot.Position.Y - 0.35
-	return Vector3.new(targetFlat.X, math.min(y, maxOwnedHeight), targetFlat.Z)
+	return Vector3.new(targetFlat.X, math.min(y, maxOwnedHeight + playLift), targetFlat.Z)
 end
 
 local function clearFlightAttributes(ball: BasePart)
@@ -270,6 +271,14 @@ function Service:_passerReclaimLocked(model: Model): boolean
 	return true
 end
 
+function Service:_shooterReclaimLocked(model: Model): boolean
+	if model ~= self.LastShooter then return false end
+	local untilTime = tonumber(model:GetAttribute("VTRShotReclaimLockedUntil")) or 0
+	if untilTime <= os.clock() then return false end
+	local motion = tostring(self.Ball:GetAttribute("VTRMotionKind") or self.MotionKind or "")
+	return motion == "Shot" or motion == "Deflection" or motion == "Loose"
+end
+
 function Service:_contactPoints(model: Model, modelRoot: BasePart): {any}
 	local cache = self.ContactPartCache[model]
 	if not cache then
@@ -298,6 +307,7 @@ end
 
 function Service:_contactCandidate(model: Model): any?
 	if self:_passerReclaimLocked(model) then return nil end
+	if self:_shooterReclaimLocked(model) then return nil end
 	local modelRoot = self:_root(model)
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	if not modelRoot or not humanoid then return nil end
@@ -360,6 +370,9 @@ function Service:_rollingBallClaimCandidate(preferred: Model?): Model?
 	local bestScore = math.huge
 	for _, model in self.Models do
 		if self:_passerReclaimLocked(model) then
+			continue
+		end
+		if self:_shooterReclaimLocked(model) then
 			continue
 		end
 		local assignment = tostring(model:GetAttribute("currentAssignment") or model:GetAttribute("SupportRole") or "")
@@ -1412,6 +1425,7 @@ function Service:Kick(model: Model, kind: string, direction: Vector3, charge: nu
 		self.LastShotChance=shotChance
 		self.LastShotChancePercent=math.floor(shotChance*100+.5)
 		self.LastShotXG=shotChance
+		self.LastShotDistance=shotDistance
 		local shotOnTarget=executedTarget~=nil
 		if self.ShotPlan then
 			self.ShotPlan.Quality=shotChance
@@ -1424,7 +1438,8 @@ function Service:Kick(model: Model, kind: string, direction: Vector3, charge: nu
 			self.ShotPlan.ShotType=shotType
 		end
 		self.LastShooter=model
-		self.Stats:RecordShot(model,shotOnTarget,shotChance)
+		model:SetAttribute("VTRShotReclaimLockedUntil", os.clock() + math.clamp((flightTime or 0.9) + 0.95, 1.55, 2.8))
+		self.Stats:RecordShot(model,shotOnTarget,shotChance,shotDistance)
 		if VTRGoalPassThrough and VTRGoalPassThrough.Force then
 			VTRGoalPassThrough.Force(self.Ball, shotType=="Penalty" and 3.1 or 1.85)
 		end
@@ -1826,10 +1841,47 @@ end
 
 function Service:ResolveReceptionPickup(model: Model, touchVelocity: Vector3, _reason: string): boolean
 	local maxDistance = self:_isTargetedLobReceiver(model) and 15.25 or 7.5
+	self:_cancelKinematicFlight()
+	self.Ball.Anchored = false
+	self.Ball.CanCollide = true
+	self.Ball.CanTouch = true
+	self.Ball.CanQuery = true
+	pcall(function() self.Ball:SetNetworkOwner(nil) end)
 	if not self.Possession:ForcePickup(model, maxDistance) then return false end
 	self.Ball.AssemblyLinearVelocity = touchVelocity
 	self.Ball.AssemblyAngularVelocity = Vector3.zero
 	return self:_finalizePickup(model, true)
+end
+
+function Service:ResolveReceptionLetRun(model: Model, touchVelocity: Vector3): boolean
+	self:_cancelKinematicFlight()
+	self.Ball.Anchored = false
+	self.Ball.CanCollide = true
+	self.Ball.CanTouch = true
+	self.Ball.CanQuery = true
+	pcall(function() self.Ball:SetNetworkOwner(nil) end)
+	if self.Possession:GetOwner() == model then
+		self.Possession:Release(touchVelocity, .45)
+	else
+		self.Possession:Block(model, .45)
+	end
+	local horizontal = Vector3.new(touchVelocity.X, 0, touchVelocity.Z)
+	if horizontal.Magnitude < 8 then
+		local rootPart = self:_root(model)
+		local forward = rootPart and Vector3.new(rootPart.CFrame.LookVector.X, 0, rootPart.CFrame.LookVector.Z) or Vector3.zero
+		if forward.Magnitude > .05 then
+			horizontal = forward.Unit * 8
+		end
+	end
+	self.Ball.AssemblyLinearVelocity = Vector3.new(horizontal.X, math.max(touchVelocity.Y, 0), horizontal.Z)
+	self.Ball.AssemblyAngularVelocity = Vector3.zero
+	self.MotionKind = "Loose"
+	self.MotionStarted = os.clock()
+	self.Ball:SetAttribute("VTRMotionKind", "Loose")
+	self.Ball:SetAttribute("OwnerModel", "")
+	self.Ball:SetAttribute("OwnerUserId", 0)
+	self.Ball:SetAttribute("VTRPossessionTeam", "")
+	return true
 end
 
 function Service:Step(dt: number)

@@ -1,6 +1,7 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
 local Config = require(ReplicatedStorage.VTR.Shared.GameplayConfig)
 local GoalAimPlaneService = require(script.Parent.GoalAimPlaneService)
 
@@ -36,6 +37,11 @@ function Controller:_opponentGoalZ(): number
 end
 
 function Controller:Update()
+	if UserInputService.TouchEnabled then
+		self.GoalAiming = false
+		self.GoalAimPoint = nil
+		return
+	end
 	-- Mouse.UnitRay is already aligned to the rendered cursor and avoids the
 	-- inconsistent top-bar inset behavior of manual viewport conversion.
 	local ray = self.Mouse.UnitRay

@@ -73,10 +73,11 @@ local function pressureZone(self: any, team: string, position: Vector3?, half: n
 	return "DefensiveThirdPossession"
 end
 
-function Service:_pressureAt(now: number): (number, number, boolean)
+function Service:_pressureAt(now: number): (number, number, boolean, boolean)
 	local homePressure = 0
 	local awayPressure = 0
 	local major = false
+	local immediateGoal = false
 	local window = math.max(1, Config.RollingWindowSeconds)
 	for index = #self.Events, 1, -1 do
 		local event = self.Events[index]
@@ -87,25 +88,31 @@ function Service:_pressureAt(now: number): (number, number, boolean)
 		end
 		if age >= 0 then
 			local recency = 1 - math.clamp(age / window, 0, 1)
-			local weighted = (tonumber(event.Value) or 0) * (0.3 + recency * 0.7)
-			if event.Team == "Away" then awayPressure += weighted else homePressure += weighted end
+			local weighted = math.clamp((tonumber(event.Value) or 0) * (0.08 + recency * 0.92), 0, 1)
+			if event.Team == "Away" then awayPressure = math.max(awayPressure, weighted) else homePressure = math.max(homePressure, weighted) end
 			major = major or event.Major == true and age <= Config.SampleMatchSeconds * 1.35
+			immediateGoal = immediateGoal or event.Type == "Goal" and age <= Config.SampleMatchSeconds * 1.35
 		end
 	end
-	return homePressure, awayPressure, major
+	return homePressure, awayPressure, major, immediateGoal
 end
 
 function Service:_sample(now: number)
-	local homePressure, awayPressure, major = self:_pressureAt(now)
+	local homePressure, awayPressure, major, immediateGoal = self:_pressureAt(now)
 	if self.LastOwnerTeam then
 		local zone = pressureZone(self, self.LastOwnerTeam, self.LastBallPosition, self.LastHalf)
 		local zoneValue = tonumber((Config.EventWeights :: any)[zone]) or 0
-		if self.LastOwnerTeam == "Away" then awayPressure += zoneValue else homePressure += zoneValue end
+		local wobble = 0.96 + math.sin(now * 0.37) * 0.04
+		zoneValue = math.clamp(zoneValue * wobble, 0.15, 0.25)
+		if self.LastOwnerTeam == "Away" then awayPressure = math.max(awayPressure, zoneValue) else homePressure = math.max(homePressure, zoneValue) end
 	end
 	local raw = math.clamp((homePressure - awayPressure) / math.max(1, Config.MaxPressure), -1, 1)
 	local previousWeight = major and Config.BigEventSmoothingPrevious or Config.SmoothingPrevious
 	local incomingWeight = major and Config.BigEventSmoothingIncoming or Config.SmoothingIncoming
 	local smoothed = math.clamp(self.PreviousMomentum * previousWeight + raw * incomingWeight, -1, 1)
+	if immediateGoal and math.abs(raw) >= 0.95 then
+		smoothed = raw
+	end
 	self.PreviousMomentum = smoothed
 	local sample = {
 		Time = now,

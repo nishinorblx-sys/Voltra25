@@ -133,7 +133,7 @@ local function receiveAssignment(context: any, info: any): any?
 	local lobbed = receiveFamily == "Lob" or receiveFamily == "Lofted" or receiveFamily == "ManualLobbed" or receiveFamily == "FarPostCross" or (context.Ball and context.Ball:GetAttribute("VTRLobPassActive") == true)
 	local ballVelocity = context.BallVelocity or Vector3.zero
 	local ballSpeed = Vector3.new(ballVelocity.X, 0, ballVelocity.Z).Magnitude
-	if lobbed and hardLock and (context.Ball and context.Ball:GetAttribute("VTRLobLanded") == true or PitchConfig.GetDistanceStuds(context.BallWorld, target) > 5.5 and ballSpeed > 1.5) then
+	if lobbed and hardLock and context.Ball and context.Ball:GetAttribute("VTRLobLanded") == true then
 		target = rollingLobCutoffTarget(context, info.World)
 		targetPitch = PitchConfig.WorldToTeamPitchPosition(target, info.Side, context.Options)
 		info.Model:SetAttribute("VTRReceiveIntercept", target)
