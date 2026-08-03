@@ -12,6 +12,7 @@ local UISoundService = require(script.Parent.Parent.Services.UISoundService)
 local ControlGlyphService = require(script.Parent.Parent.Services.ControlGlyphService)
 local PlayabilityUnlockConfig = require(ReplicatedStorage.VTR.Shared.PlayabilityUnlockConfig)
 local PageBase = require(script.Parent.PageBase)
+local UIMotionService = require(script.Parent.Parent.Services.UIMotionService)
 
 local SettingsPage = {}
 local TABS = {"Controls", "Audio", "Camera", "Accessibility", "Account"}
@@ -87,9 +88,12 @@ end
 local function toggle(parent: Instance, context: any, key: string, title: string, subtitle: string, y: number)
 	local holder = row(parent, title, subtitle, y)
 	local current = settings(context)[key] == true
-	local button = Button.new({Text = current and "ON" or "OFF", Variant = current and "Primary" or "Secondary", Size = UDim2.fromOffset(92, 34), OnActivated = function()
-		commit(context, key, not current)
-		if context.RefreshSettings then context.RefreshSettings(key) end
+	local button: TextButton
+	button = Button.new({Text = current and "ON" or "OFF", Variant = current and "Primary" or "Secondary", Size = UDim2.fromOffset(92, 34), OnActivated = function()
+		current = not current
+		commit(context, key, current)
+		Button.setText(button, current and "ON" or "OFF")
+		Button.setPrimary(button, current)
 	end})
 	button.AnchorPoint = Vector2.new(1, .5)
 	button.Position = UDim2.new(1, -14, .5, 0)
@@ -100,16 +104,19 @@ local function option(parent: Instance, context: any, key: string, title: string
 	local holder = row(parent, title, subtitle, y)
 	local current = normalizeOptionValue(key, settings(context)[key] or values[1])
 	local x = 0
+	local buttons: {[string]: TextButton} = {}
 	for index, value in ipairs(values) do
 		local active = value == current
 		local width = math.clamp(72 + #value * 5, 96, 154)
 		local button = Button.new({Text = value, Variant = active and "Primary" or "Secondary", Size = UDim2.fromOffset(width, 32), OnActivated = function()
+			current = value
 			commit(context, key, value)
-			if context.RefreshSettings then context.RefreshSettings(key) end
+			for optionValue, optionButton in buttons do Button.setPrimary(optionButton, optionValue == current) end
 		end})
 		button.AnchorPoint = Vector2.new(1, .5)
 		button.Position = UDim2.new(1, -14 - x, .5, 0)
 		button.Parent = holder
+		buttons[value] = button
 		x += width + 8
 	end
 end
@@ -168,18 +175,22 @@ local function slider(parent: Instance, context: any, key: string, title: string
 	end
 	track.InputBegan:Connect(beginDrag)
 	thumb.InputBegan:Connect(beginDrag)
-	UserInputService.InputChanged:Connect(function(input)
+	local changedConnection = UserInputService.InputChanged:Connect(function(input)
 		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
 			setFromX(input.Position.X, false)
 		end
 	end)
-	UserInputService.InputEnded:Connect(function(input)
+	local endedConnection = UserInputService.InputEnded:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			if dragging then
 				commit(context, key, pendingValue, true)
 			end
 			dragging = false
 		end
+	end)
+	holder.Destroying:Connect(function()
+		changedConnection:Disconnect()
+		endedConnection:Disconnect()
 	end)
 end
 
@@ -211,7 +222,7 @@ local function keybind(parent: Instance, context: any, key: string, title: strin
 	button.Parent = holder
 	button.Activated:Connect(function()
 		if editable then
-			button.Text = "PRESS KEY"
+			Button.setText(button, "PRESS KEY")
 		end
 	end)
 	if editable then
@@ -221,10 +232,12 @@ local function keybind(parent: Instance, context: any, key: string, title: strin
 			local name = inputName(input)
 			if not name then return end
 			waiting = false
-			button.Text = displayKeyName(name)
+			Button.setText(button, displayKeyName(name))
 			UISoundService.PlayType()
 			commit(context, key, name)
-			if context.RefreshSettings then context.RefreshSettings(key) end
+			if connection then connection:Disconnect() end
+		end)
+		holder.Destroying:Connect(function()
 			if connection then connection:Disconnect() end
 		end)
 	end
@@ -282,6 +295,8 @@ local function renderTab(context: any, scroll: ScrollingFrame, active: string)
 			reset.Parent = account
 		end
 	end
+	local body = scroll:FindFirstChild(active == "Audio" and "AudioMix" or active == "Camera" and "CameraOptions" or active)
+	if body and body:IsA("GuiObject") then UIMotionService.Enter(body, "Content") end
 end
 
 function SettingsPage.new(context: any): Frame
@@ -300,12 +315,16 @@ function SettingsPage.new(context: any): Frame
 		renderTab(context, scroll, active)
 	end
 	for index, tab in ipairs(TABS) do
-		local button = Button.new({Text = tab, Variant = tab == active and "Primary" or "Secondary", Size = UDim2.new(1 / #TABS, -8, 0, 36), OnActivated = function()
+		local button: TextButton
+		button = Button.new({Text = tab, Variant = tab == active and "Primary" or "Secondary", Size = UDim2.new(1 / #TABS, -8, 0, 36), OnActivated = function()
 			if tab == active then return end
 			active = tab
 			context.Data.UIState.SelectedTabs.Settings = tab
 			context.StateService:SetTab("Settings", tab)
 			context.RefreshSettings()
+			for _, candidate in tabs:GetChildren() do
+				if candidate:IsA("TextButton") then Button.setPrimary(candidate, candidate == button) end
+			end
 		end})
 		button.Position = UDim2.new((index - 1) / #TABS, 4, 0, 0)
 		button.Parent = tabs

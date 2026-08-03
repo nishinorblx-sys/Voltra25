@@ -1,13 +1,16 @@
 --!strict
+local Players = game:GetService("Players")
+
 local Controller = {}
 Controller.__index = Controller
 
-function Controller.new(remote: RemoteEvent, camera: any, hud: any, active: Model)
+function Controller.new(remote: RemoteEvent, camera: any, hud: any, active: Model, rankedMode: boolean?)
 	return setmetatable({
 		Remote = remote,
 		Camera = camera,
 		HUD = hud,
 		Active = active,
+		RankedMode = rankedMode == true,
 		ActiveInitialized = false,
 		MoveClock = 0,
 		LastMoveDirection = nil,
@@ -31,13 +34,24 @@ end
 
 function Controller:Update(dt: number, input: Vector2, letRunReception: boolean?)
 	self.MoveClock += dt
+	local direction = self.Camera:Movement(input)
+	local rankedLocal = self.RankedMode
+		and tonumber(self.Active:GetAttribute("VTRRankedControlUserId")) == Players.LocalPlayer.UserId
+	if rankedLocal then
+		local humanoid = self.Active:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			humanoid.AutoRotate = true
+			humanoid:Move(direction, false)
+		end
+	end
 	if self.MoveClock >= 0.033 then
+		local playMode = self.Active:GetAttribute("VTRFiveVFive") == true
 		self.MoveClock -= 0.033
-		local direction=self.Camera:Movement(input)
 		local previous=self.LastMoveDirection
 		local now=os.clock()
-		local changed=typeof(previous)~="Vector3"or(direction-previous).Magnitude>.012
-		if not changed and now-self.LastMoveSentAt<.12 then return end
+		local changed=typeof(previous)~="Vector3"or(direction-previous).Magnitude>(rankedLocal and .008 or .012)
+		local keepAlive=rankedLocal and .1 or(playMode and .12 or .033)
+		if not changed and now-self.LastMoveSentAt<keepAlive then return end
 		local contractId = self.Active:GetAttribute("VTRReceptionContractId")
 		local revision = self.Active:GetAttribute("VTRReceptionRevision")
 		self.LastMoveDirection=direction

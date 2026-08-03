@@ -42,6 +42,7 @@ end
 function Service:StartShot(model:Model,direction:Vector3,flightTime:number,targetPoint:Vector3?):Vector3
 	local flat=Vector3.new(direction.X,0,direction.Z);if flat.Magnitude<.1 then return Vector3.zero end
 	local curve=math.clamp(tonumber(model:GetAttribute("Curve"))or tonumber(model:GetAttribute("SHO"))or 60,1,99)
+	local curveAlpha=math.clamp((curve-1)/98,0,1)
 	local userCurve=tonumber(model:GetAttribute("VTRFreeKickCurve"))
 	local footSign=model:GetAttribute("PreferredFoot")=="Left"and-1 or 1
 	local shotFoot=tostring(model:GetAttribute("VTRShotFoot")or"")
@@ -58,7 +59,7 @@ function Service:StartShot(model:Model,direction:Vector3,flightTime:number,targe
 		end
 	end
 	local lateral=flat.Unit:Cross(Vector3.yAxis)*(finesse and -footSign or footSign);local duration=math.clamp(flightTime,.28,1.35);local strength=(7+curve*.085)*(userCurve and math.clamp(math.abs(userCurve),0,2.5) or 1);local decay=.9
-	if finesse then strength*=3.65*(1+practiceFinesseCurve*4.5);duration=math.clamp(duration*(1.48+practiceFinesseCurve*.42),.7,2.6);decay=math.max(.14,.24-practiceFinesseCurve*.1)end
+	if finesse then strength=(18+curve*.34)*(2.1+curveAlpha*2.35)*(1+practiceFinesseCurve*4.5);duration=math.clamp(duration*(1.52+curveAlpha*.5+practiceFinesseCurve*.42),.78,2.8);decay=math.max(.09,.2-curveAlpha*.07-practiceFinesseCurve*.1)end
 	local horizontalSpeed=Vector3.new(self.Ball.AssemblyLinearVelocity.X,0,self.Ball.AssemblyLinearVelocity.Z).Magnitude
 	local guided=finesse and practiceFinesseCurve>.01
 	local displacement=strength/decay*duration-strength/(decay*decay)*(1-math.exp(-decay*duration))
@@ -82,7 +83,8 @@ function Service:StartShot(model:Model,direction:Vector3,flightTime:number,targe
 	else
 		self.Active={Lateral=lateral,Strength=strength,Remaining=duration,Decay=decay}
 	end
-	self.Ball.AssemblyAngularVelocity+=Vector3.new(0,(finesse and -footSign or footSign)*strength*(finesse and 4.4 or 2.4),0)
+	local spinSign=finesse and -footSign or footSign
+	self.Ball.AssemblyAngularVelocity+=Vector3.new(0,spinSign*strength*(finesse and(5.8+curveAlpha*4.2)or 2.4),0)
 	return compensation
 end
 

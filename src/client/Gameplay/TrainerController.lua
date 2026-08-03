@@ -12,7 +12,11 @@ local PROMPTS: any = {
 }
 
 function Controller.new(parent: Instance, ball: BasePart, mode: string?, settings: any?)
-	return setmetatable({Ball = ball, Mode = mode or "Basic", Settings = settings or {}, Prompt = TrainerPromptComponent.new(parent), LastState = "", LastDevice = "", MatchActive = false, HiddenActions = {}, StateVisibleUntil = 0, Busy = false}, Controller)
+	local resolvedMode = mode or "Basic"
+	if ball:GetAttribute("VTRRankedMatch") == true then
+		resolvedMode = "Full"
+	end
+	return setmetatable({Ball = ball, Mode = resolvedMode, Settings = settings or {}, Prompt = TrainerPromptComponent.new(parent), LastState = "", LastDevice = "", MatchActive = false, HiddenActions = {}, StateVisibleUntil = 0, Busy = false}, Controller)
 end
 
 function Controller:SetMatchActive(active: boolean)
@@ -47,6 +51,7 @@ function Controller:SetBusy(busy: boolean)
 end
 
 function Controller:NotifyAction(action: string?)
+	if self.Mode == "Full" then return end
 	if action then self.HiddenActions[action] = os.clock() + 30 end
 	self.HiddenUntil = os.clock() + 2.4
 	self.Prompt:SetVisible(false)
@@ -81,7 +86,7 @@ function Controller:_prompts(state: string): {{Label: string, Key: string}}
 		return {}
 	end
 	for _, prompt in PROMPTS[state] or {} do
-		if os.clock() >= (self.HiddenActions[prompt.Action] or 0) then
+		if self.Mode == "Full" or os.clock() >= (self.HiddenActions[prompt.Action] or 0) then
 			table.insert(prompts, {Label=prompt.Label,Key=ControlGlyphService.Glyph(prompt.Glyph or prompt.Action,self.Settings,{MobilePassContext="Swipe"}),Action=prompt.Action})
 			if #prompts >= 5 then break end
 		end
@@ -111,7 +116,7 @@ function Controller:Update()
 	end
 	local velocity = Vector3.new(activeRoot.AssemblyLinearVelocity.X, 0, activeRoot.AssemblyLinearVelocity.Z).Magnitude
 	local idle = velocity < 0.65
-	if os.clock() < (self.HiddenUntil or 0) or (self.Mode ~= "WorldCupOnboarding" and os.clock() > self.StateVisibleUntil and not idle) then
+	if os.clock() < (self.HiddenUntil or 0) or (self.Mode ~= "Full" and self.Mode ~= "WorldCupOnboarding" and os.clock() > self.StateVisibleUntil and not idle) then
 		self.Prompt:SetVisible(false)
 		return
 	end

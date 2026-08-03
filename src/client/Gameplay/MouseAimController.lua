@@ -19,8 +19,19 @@ local function footballerFrom(instance: Instance?): Model?
 	return nil
 end
 
+local function playBounceWallFrom(instance: Instance?): BasePart?
+	local current = instance
+	while current and current ~= workspace do
+		if current:IsA("BasePart") and (current.Name == "BounceWalls" or current:GetAttribute("VTRPlayBounceWall") == true) then
+			return current
+		end
+		current = current.Parent
+	end
+	return nil
+end
+
 function Controller.new(camera: Camera, pitchCFrame: CFrame, width: number, length: number)
-	return setmetatable({Camera = camera, Mouse=Players.LocalPlayer:GetMouse(), PitchCFrame = pitchCFrame, Width = width, Length = length, GoalPlane = GoalAimPlaneService.new(pitchCFrame, width, length), AimWorldPosition = pitchCFrame.Position, GoalAiming = false, GoalAimPoint = nil}, Controller)
+	return setmetatable({Camera = camera, Mouse=Players.LocalPlayer:GetMouse(), PitchCFrame = pitchCFrame, Width = width, Length = length, GoalPlane = GoalAimPlaneService.new(pitchCFrame, width, length), AimWorldPosition = pitchCFrame.Position, GoalAiming = false, GoalAimPoint = nil, WallAiming = false, WallAimPoint = nil}, Controller)
 end
 
 function Controller:SetActive(model: Model?)
@@ -40,6 +51,8 @@ function Controller:Update()
 	if UserInputService.TouchEnabled then
 		self.GoalAiming = false
 		self.GoalAimPoint = nil
+		self.WallAiming = false
+		self.WallAimPoint = nil
 		return
 	end
 	-- Mouse.UnitRay is already aligned to the rendered cursor and avoids the
@@ -49,6 +62,8 @@ function Controller:Update()
 	local direction = self.PitchCFrame:VectorToObjectSpace(ray.Direction)
 	self.GoalAiming = false
 	self.GoalAimPoint = nil
+	self.WallAiming = false
+	self.WallAimPoint = nil
 	local goalAiming, goalPoint = self.GoalPlane:ProjectRay(self.Active, ray.Origin, ray.Direction, self.ForcedGoalSign)
 	-- A keeper stands in front of the goal plane and is a natural mouse target.
 	-- Treat hitting the opposing GK as goal aim, then place the reticle on the
@@ -73,6 +88,16 @@ function Controller:Update()
 		self.GoalAiming = true
 		return
 	end
+	local wall = result and playBounceWallFrom(result.Instance) or nil
+	if wall and result then
+		local localPoint = self.PitchCFrame:PointToObjectSpace(result.Position)
+		if localPoint.Y > 0.65 then
+			self.WallAimPoint = result.Position + result.Normal * 0.04
+			self.AimWorldPosition = self.WallAimPoint
+			self.WallAiming = true
+			return
+		end
+	end
 	local hitLocal: Vector3
 	if math.abs(direction.Y) > 0.0001 then
 		local pitchTime = -origin.Y / direction.Y
@@ -95,6 +120,14 @@ end
 
 function Controller:IsAimingAtGoal(): boolean
 	return self.GoalAiming
+end
+
+function Controller:IsAimingAtWall(): boolean
+	return self.WallAiming
+end
+
+function Controller:GetWallAimPoint(): Vector3?
+	return self.WallAimPoint
 end
 
 function Controller:GetGoalAimPoint(charge:number?): Vector3?

@@ -5,6 +5,7 @@ local TweenService=game:GetService("TweenService")
 local Theme=require(ReplicatedStorage.VTR.Shared.Theme)
 local Panel=require(script.Parent.Panel)
 local Button=require(script.Parent.Button)
+local UIMotionService=require(script.Parent.Parent.Services.UIMotionService)
 local Modal={}
 
 local function text(parent:Instance,value:string,position:UDim2,size:UDim2,textSize:number,color:Color3,font:Enum.Font)
@@ -17,11 +18,13 @@ local function rejectField(input:TextBox,message:string)
 	input.PlaceholderText=string.upper(message)
 	local stroke=input:FindFirstChild("ValidationStroke")or Instance.new("UIStroke")
 	stroke.Name="ValidationStroke";stroke.Color=Theme.Colors.Danger;stroke.Thickness=2;stroke.Transparency=0;stroke.Parent=input
-	local shifts={-8,8,-5,5,0}
-	for index,shift in ipairs(shifts)do
-		task.delay((index-1)*.045,function()
-			if input.Parent then TweenService:Create(input,TweenInfo.new(.04),{Position=originalPosition+UDim2.fromOffset(shift,0),BackgroundColor3=Color3.fromHex("3A1016")}):Play()end
-		end)
+	if not UIMotionService.IsReduced()then
+		local shifts={-8,8,-5,5,0}
+		for index,shift in ipairs(shifts)do
+			task.delay((index-1)*.045,function()
+				if input.Parent then TweenService:Create(input,TweenInfo.new(.04),{Position=originalPosition+UDim2.fromOffset(shift,0),BackgroundColor3=Color3.fromHex("3A1016")}):Play()end
+			end)
+		end
 	end
 	task.delay(.45,function()
 		if not input.Parent then return end
@@ -32,12 +35,16 @@ local function rejectField(input:TextBox,message:string)
 end
 
 function Modal.open(parent:Instance,props:any)
+	local previousSelection=GuiService.SelectedObject
 	local existing=parent:FindFirstChild("ModalOverlay")
-	if existing then existing:Destroy() end
-	local overlay=Instance.new("Frame");overlay.Name="ModalOverlay";overlay.BackgroundColor3=Theme.Colors.Black;overlay.BackgroundTransparency=.18;overlay.BorderSizePixel=0;overlay.Size=UDim2.fromScale(1,1);overlay.ZIndex=120;overlay.Active=true;overlay.Selectable=false;overlay.Parent=parent
+	if existing then existing.Name="ModalOverlayExiting";local closeEvent=existing:FindFirstChild("Close");if closeEvent and closeEvent:IsA("BindableEvent")then closeEvent:Fire(false)else existing:Destroy()end end
+	local overlay=Instance.new("Frame");overlay.Name="ModalOverlay";overlay.BackgroundColor3=Theme.Colors.Black;overlay.BackgroundTransparency=1;overlay.BorderSizePixel=0;overlay.Size=UDim2.fromScale(1,1);overlay.ZIndex=120;overlay.Active=true;overlay.Selectable=false;overlay.Parent=parent
 	local shield=Instance.new("TextButton");shield.Name="ModalInputShield";shield.BackgroundTransparency=1;shield.BorderSizePixel=0;shield.Size=UDim2.fromScale(1,1);shield.Text="";shield.AutoButtonColor=false;shield.Selectable=false;shield.Modal=true;shield.Active=true;shield.ZIndex=120;shield.Parent=overlay
 	local hasFields=props.Fields and #props.Fields>0
 	local panel=Panel.new({Name="Modal",Size=UDim2.fromOffset(500,hasFields and 350 or 270),ClipsDescendants=true});panel.AnchorPoint=Vector2.new(.5,.5);panel.Position=UDim2.fromScale(.5,.5);panel.ZIndex=121;panel.Parent=overlay
+	local panelScale=Instance.new("UIScale");panelScale.Name="ModalScale";panelScale.Scale=UIMotionService.IsReduced()and 1 or Theme.Animation.ModalScale;panelScale.Parent=panel
+	UIMotionService.Tween(overlay,"entrance",{BackgroundTransparency=.18},"Modal")
+	UIMotionService.Tween(panelScale,"entrance",{Scale=1},"Modal")
 	text(panel,props.Kicker or "VTR 25",UDim2.fromOffset(24,18),UDim2.new(1,-48,0,20),8,Theme.Colors.Electric,Theme.Fonts.Strong).ZIndex=122
 	text(panel,props.Title or "CONFIRM ACTION",UDim2.fromOffset(24,48),UDim2.new(1,-48,0,36),22,Theme.Colors.White,Theme.Fonts.Display).ZIndex=122
 	text(panel,props.Meta or "",UDim2.fromOffset(24,84),UDim2.new(1,-48,0,20),8,Theme.Colors.Electric,Theme.Fonts.Strong).ZIndex=122
@@ -50,7 +57,19 @@ function Modal.open(parent:Instance,props:any)
 		end
 	end
 	local buttonY=hasFields and 278 or 200
-	local function close(cancelled:boolean?) overlay:Destroy();GuiService.SelectedObject=nil;if cancelled and props.OnCancel then props.OnCancel() end end
+	local closing=false
+	local function close(cancelled:boolean?)
+		if closing then return end
+		closing=true
+		shield.Active=false
+		UIMotionService.Tween(panelScale,"exit",{Scale=UIMotionService.IsReduced()and 1 or Theme.Animation.ModalScale},"Exit")
+		UIMotionService.Tween(overlay,"exit",{BackgroundTransparency=1},"Modal",function()
+			if overlay.Parent then overlay:Destroy()end
+			GuiService.SelectedObject=previousSelection and previousSelection.Parent and previousSelection or nil
+		end)
+		if cancelled and props.OnCancel then props.OnCancel()end
+	end
+	local closeEvent=Instance.new("BindableEvent");closeEvent.Name="Close";closeEvent.Parent=overlay;closeEvent.Event:Connect(close)
 	local cancel=Button.new({Text=props.CancelLabel or "BACK",Variant="Secondary",OnActivated=function()close(true)end});cancel.Position=UDim2.fromOffset(24,buttonY);cancel.ZIndex=122;cancel.Parent=panel
 	local confirm=Button.new({Text=props.ConfirmLabel or "CONFIRM",Variant="Primary",OnActivated=function()
 		if props.OnConfirm then

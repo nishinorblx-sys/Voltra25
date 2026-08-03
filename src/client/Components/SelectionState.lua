@@ -1,8 +1,6 @@
 --!strict
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
-
 local Theme = require(ReplicatedStorage.VTR.Shared.Theme)
 
 local SelectionState = {}
@@ -30,7 +28,7 @@ function SelectionState.decorate(target: GuiObject, showPlayerBadge: boolean?)
 	glowStroke.Thickness = 2
 	glowStroke.Transparency = 0.78
 	glowStroke.Parent = glow
-	TweenService:Create(glowStroke, TweenInfo.new(1.15, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Transparency = 0.9 }):Play()
+	glowStroke.Transparency = 0.84
 
 	if not showPlayerBadge then return end
 	local badge = Instance.new("TextLabel")

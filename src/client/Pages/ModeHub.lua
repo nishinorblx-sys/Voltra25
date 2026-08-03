@@ -7,6 +7,7 @@ local Button = require(script.Parent.Parent.Components.Button)
 local EmptyState = require(script.Parent.Parent.Components.EmptyState)
 local PageBase = require(script.Parent.PageBase)
 local AvatarPortraitGenerator = require(script.Parent.Parent.Services.PlayerPortraitService)
+local UIMotionService = require(script.Parent.Parent.Services.UIMotionService)
 
 local ModeHub = {}
 
@@ -45,7 +46,7 @@ function ModeHub.new(context: any, service: any): Frame
 	tabsLayout.Padding = UDim.new(0, 8)
 	tabsLayout.Parent = tabs
 
-	local render: () -> ()
+	local render: (boolean?) -> ()
 	local setTab: (string) -> ()
 
 	local function getMaxTabScroll(): number
@@ -55,7 +56,7 @@ function ModeHub.new(context: any, service: any): Frame
 	local function scrollTabs(delta: number)
 		local maxX = getMaxTabScroll()
 		if maxX <= 0 then return end
-		tabs.CanvasPosition = Vector2.new(math.clamp(tabs.CanvasPosition.X + delta, 0, maxX), 0)
+		UIMotionService.SmoothScroll(tabs, Vector2.new(math.clamp(tabs.CanvasPosition.X + delta, 0, maxX), 0))
 	end
 
 	local function revealActiveTab()
@@ -101,11 +102,11 @@ function ModeHub.new(context: any, service: any): Frame
 		for _, tab in spec.Tabs do if tab.Id == tabId then activeTab = tab; break end end
 		state.SelectedTab = activeTab.Id
 		context.StateService:SetTab(spec.Id, activeTab.Id)
-		render()
+		render(true)
 		revealActiveTab()
 	end
 
-	render = function()
+	render = function(animate: boolean?)
 		if body then body:Destroy() end
 		body = Instance.new("Frame")
 		body.Name = activeTab.Id .. "Body"
@@ -113,6 +114,7 @@ function ModeHub.new(context: any, service: any): Frame
 		body.Position = UDim2.fromOffset(0, 160)
 		body.Size = UDim2.new(1, 0, 0, 500)
 		body.Parent = scroll
+		if animate then UIMotionService.Enter(body, "Content") end
 		breadcrumb.Text = "VTR X  /  " .. string.upper(spec.Title) .. "  /  " .. activeTab.Label
 		for id, button in tabButtons do
 			Button.setPrimary(button, id == activeTab.Id)
@@ -255,7 +257,7 @@ function ModeHub.new(context: any, service: any): Frame
 	for index, tab in navigationTabs do
 		local button = Button.new({ Text = tab.Label, Variant = index == 1 and "Primary" or "Secondary", Size = UDim2.fromOffset(128, 40), OnActivated = function()
 			if activeTab.Id == tab.Id then return end
-			context.Flow:ModeTransition(tab.Label,function() setTab(tab.Id) end,true)
+			setTab(tab.Id)
 		end })
 		button.LayoutOrder = index
 		button.Parent = tabs
@@ -267,7 +269,7 @@ function ModeHub.new(context: any, service: any): Frame
 		current.NextSelectionRight = tabButtons[(navigationTabs[index + 1] or navigationTabs[1]).Id]
 	end
 	local back = Button.new({ Text = "‹ BACK", Variant = "Secondary", Size = UDim2.fromOffset(132, 40), OnActivated = function()
-		if activeTab ~= spec.Tabs[1] then context.Flow:ModeTransition(spec.Tabs[1].Label, function() setTab(spec.Tabs[1].Id) end, true) else context.Navigate("Home") end
+		if activeTab ~= spec.Tabs[1] then setTab(spec.Tabs[1].Id) else context.Navigate("Home") end
 	end })
 	back.Position = UDim2.new(1, -132, 0, 102)
 	back.Parent = scroll

@@ -30,7 +30,7 @@ function WidePlayerCard.new(props: any): TextButton
 	root.Text = ""
 	root.Size = props.Size or UDim2.fromOffset(390, 112)
 	root.ZIndex = props.ZIndex or ((props.Parent:IsA("GuiObject") and (props.Parent :: GuiObject).ZIndex or 1) + 1)
-	root.Selectable = false
+	root.Selectable = true
 	root.Parent = props.Parent
 	local visual = CardSurface.apply(root, card.Rarity or card.rarity, card.CardType or card.cardType, 9)
 	CardSurface.decorateAscension(root, card, "Wide")
@@ -100,6 +100,7 @@ function WidePlayerCard.new(props: any): TextButton
 		local selectedCorner = Instance.new("UICorner"); selectedCorner.CornerRadius = UDim.new(1, 0); selectedCorner.Parent = selected
 	end
 	if props.OnActivated then root.Activated:Connect(props.OnActivated) end
+	CardSurface.bindInteractive(root, props.Selected == true)
 	return root
 end
 

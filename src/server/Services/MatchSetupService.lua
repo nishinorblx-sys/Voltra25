@@ -637,20 +637,27 @@ local function clonePlayer(player:any):any
 	return result
 end
 
-local worldCupShardPool:{[string]:{any}}={}
-for _,player in PlayerDatabase.Players do
-	local key=normalizeCountryName(tostring(player.country or player.nationality or""))
-	if key~=""then
-		worldCupShardPool[key]=worldCupShardPool[key]or{}
-		table.insert(worldCupShardPool[key],player)
+local worldCupShardPool:{[string]:{any}}?=nil
+local function ensureWorldCupShardPool():{[string]:{any}}
+	if worldCupShardPool then return worldCupShardPool end
+	local pool:{[string]:{any}}={}
+	for _,player in PlayerDatabase.Players do
+		local key=normalizeCountryName(tostring(player.country or player.nationality or""))
+		if key~=""then
+			pool[key]=pool[key]or{}
+			table.insert(pool[key],player)
+		end
 	end
+	worldCupShardPool=pool
+	return pool
 end
 
 local function worldCupCandidates(country:string):{any}
 	local result={}
 	local seen:{[string]:boolean}={}
+	local countryPool=ensureWorldCupShardPool()
 	local function collect(name:string)
-		local pool=worldCupShardPool[normalizeCountryName(name)]
+		local pool=countryPool[normalizeCountryName(name)]
 		if not pool then return end
 		for _,player in pool do
 			local playerId=tostring(player.playerId or"")

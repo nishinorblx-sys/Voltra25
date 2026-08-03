@@ -1,10 +1,10 @@
 --!strict
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
 local CardVisualConfig = require(ReplicatedStorage.VTR.Shared.CardVisualConfig)
 local PackOpeningConfig = require(ReplicatedStorage.VTR.Shared.PackOpeningConfig)
 local Theme = require(ReplicatedStorage.VTR.Shared.Theme)
+local UIMotionService = require(script.Parent.Parent.Services.UIMotionService)
 
 local CardSurface = {}
 
@@ -35,9 +35,6 @@ function CardSurface.apply(root: GuiObject, rarity: string?, cardType: string?, 
 	outerGlow.Thickness = tonumber(frameStyle.GlowThickness) or 5
 	outerGlow.Transparency = 0.56
 	outerGlow.Parent = root
-	if visual.animationStyle ~= "None" and workspace:GetAttribute("VTRReducedMotion") ~= true then
-		TweenService:Create(outerGlow, TweenInfo.new(1.25, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Transparency = 0.36 }):Play()
-	end
 	if visual.borderStyle == "Double" or visual.borderStyle == "Electric" then
 		local inner = Instance.new("Frame")
 		inner.Name = "InnerBorder"
@@ -75,16 +72,11 @@ function CardSurface.apply(root: GuiObject, rarity: string?, cardType: string?, 
 		shine.BackgroundColor3 = Color3.new(1, 1, 1)
 		shine.BackgroundTransparency = math.clamp(0.96 - visual.shineIntensity * 0.17, 0.78, 0.96)
 		shine.BorderSizePixel = 0
-		shine.Position = UDim2.fromScale(-0.35, 0.5)
+		shine.Position = UDim2.fromScale(0.72, 0.5)
 		shine.Rotation = 18
 		shine.Size = UDim2.fromScale(0.16, 1.6)
 		shine.ZIndex = root.ZIndex + 2
 		shine.Parent = root
-		if visual.animationStyle ~= "None" then
-			local duration = visual.animationStyle == "Lightning" and 1.4 or 2.7
-			local tween = TweenService:Create(shine, TweenInfo.new(duration, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, false, 0.45), { Position = UDim2.fromScale(1.35, 0.5) })
-			tween:Play()
-		end
 	end
 	if visual.effectStyle and visual.effectStyle ~= "None" then
 		local glow = Instance.new("Frame")
@@ -116,7 +108,6 @@ function CardSurface.apply(root: GuiObject, rarity: string?, cardType: string?, 
 				bolt.Size = UDim2.fromScale(0.04, 0.62)
 				bolt.ZIndex = root.ZIndex + 2
 				bolt.Parent = root
-				TweenService:Create(bolt, TweenInfo.new(1.1 + index * 0.18, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { BackgroundTransparency = 0.9, Position = bolt.Position + UDim2.fromScale(0.04, -0.03) }):Play()
 			end
 		elseif visual.effectStyle == "Starburst" or visual.effectStyle == "PrismSparks" then
 			for index = 1, 4 do
@@ -145,9 +136,44 @@ function CardSurface.apply(root: GuiObject, rarity: string?, cardType: string?, 
 			beam.ZIndex = root.ZIndex + 1
 			beam.Parent = root
 		end
-		TweenService:Create(glowStroke, TweenInfo.new(1.25, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Transparency = 0.28 }):Play()
 	end
 	return visual
+end
+
+function CardSurface.bindInteractive(root: GuiButton, selected: boolean?)
+	root.Selectable = true
+	root:SetAttribute("VTRCardSelected", selected == true)
+	local scale = root:FindFirstChild("CardInteractionScale")
+	if not scale or not scale:IsA("UIScale") then
+		scale = Instance.new("UIScale")
+		scale.Name = "CardInteractionScale"
+		scale.Parent = root
+	end
+	local stroke = root:FindFirstChild("RarityBorder")
+	local baseThickness = stroke and stroke:IsA("UIStroke") and stroke.Thickness or 1
+	local baseTransparency = stroke and stroke:IsA("UIStroke") and stroke.Transparency or 0
+	local hovered = false
+	local focused = false
+	local pressed = false
+	local function render()
+		local active = hovered or focused or root:GetAttribute("VTRCardSelected") == true
+		local scaleValue = pressed and Theme.Animation.PressScale or active and 1.008 or 1
+		UIMotionService.Tween(scale, "scale", {Scale = scaleValue}, pressed and "Press" or "Hover")
+		if stroke and stroke:IsA("UIStroke") then
+			UIMotionService.Tween(stroke, "focus", {
+				Thickness = active and math.max(2, baseThickness) or baseThickness,
+				Transparency = active and 0 or baseTransparency,
+			}, "Hover")
+		end
+	end
+	root.MouseEnter:Connect(function() hovered = true;render() end)
+	root.MouseLeave:Connect(function() hovered = false;pressed = false;render() end)
+	root.SelectionGained:Connect(function() focused = true;render() end)
+	root.SelectionLost:Connect(function() focused = false;pressed = false;render() end)
+	root.MouseButton1Down:Connect(function() pressed = true;render() end)
+	root.MouseButton1Up:Connect(function() pressed = false;render() end)
+	root:GetAttributeChangedSignal("VTRCardSelected"):Connect(render)
+	render()
 end
 
 function CardSurface.decorateAscension(root: GuiObject, card: any, layout: string?)
@@ -207,9 +233,6 @@ function CardSurface.decorateAscension(root: GuiObject, card: any, layout: strin
 	local tagCorner = Instance.new("UICorner")
 	tagCorner.CornerRadius = UDim.new(0, 3)
 	tagCorner.Parent = tag
-	if visualTier and workspace:GetAttribute("VTRReducedMotion") ~= true then
-		TweenService:Create(border, TweenInfo.new(1.15, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Transparency = visualTier == "AscendedII" and 0.34 or 0.48 }):Play()
-	end
 end
 
 return CardSurface

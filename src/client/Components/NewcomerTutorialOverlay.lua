@@ -1,11 +1,11 @@
 --!strict
 
-local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Theme = require(ReplicatedStorage.VTR.Shared.Theme)
 local Button = require(script.Parent.Button)
+local UIMotionService = require(script.Parent.Parent.Services.UIMotionService)
 
 local Tutorial = {}
 
@@ -70,6 +70,8 @@ function Tutorial.show(root: Instance, props: any?)
 	local stepIndex = math.clamp(math.floor(tonumber(props.InitialStep) or 1), 1, #TASKS)
 	local currentTask = TASKS[stepIndex]
 	local typingToken = 0
+	local typingDriver: NumberValue? = nil
+	local typingConnection: RBXScriptConnection? = nil
 	local completed = false
 
 	local overlay = Instance.new("Frame")
@@ -99,6 +101,21 @@ function Tutorial.show(root: Instance, props: any?)
 	panelStroke.Transparency = 0.08
 	panelStroke.Thickness = 1.5
 	panelStroke.Parent = panel
+	local targetOutline = Instance.new("Frame")
+	targetOutline.Name = "TargetOutline"
+	targetOutline.BackgroundTransparency = 1
+	targetOutline.BorderSizePixel = 0
+	targetOutline.Visible = false
+	targetOutline.ZIndex = 901
+	targetOutline.Parent = overlay
+	local targetCorner = Instance.new("UICorner")
+	targetCorner.CornerRadius = UDim.new(0, 8)
+	targetCorner.Parent = targetOutline
+	local targetStroke = Instance.new("UIStroke")
+	targetStroke.Color = Theme.Colors.Electric
+	targetStroke.Thickness = 2
+	targetStroke.Transparency = .08
+	targetStroke.Parent = targetOutline
 
 	local kicker = label(panel, "Kicker", "WORLD CUP ONBOARDING", UDim2.fromOffset(16, 12), UDim2.new(1, -144, 0, 16), 8, Theme.Colors.Electric, Theme.Fonts.Strong)
 	local taskText = label(panel, "Task", "", UDim2.fromOffset(16, 34), UDim2.new(1, -32, 0, 72), 14, Theme.Colors.White, Theme.Fonts.Display)
@@ -137,16 +154,40 @@ function Tutorial.show(root: Instance, props: any?)
 		typingToken += 1
 		local token = typingToken
 		local value = tostring(stepIndex) .. ". " .. tostring(tutorialTask and tutorialTask.Text or "")
-		taskText.Text = ""
-		for index = 1, #value do
+		if typingConnection then typingConnection:Disconnect() end
+		if typingDriver then typingDriver:Destroy() end
+		taskText.Text = value
+		taskText.MaxVisibleGraphemes = workspace:GetAttribute("VTRReducedMotion") == true and -1 or 0
+		if taskText.MaxVisibleGraphemes == -1 then return end
+		typingDriver = Instance.new("NumberValue")
+		typingDriver.Value = 0
+		typingConnection = typingDriver.Changed:Connect(function(nextValue)
 			if token ~= typingToken or not taskText.Parent then return end
-			taskText.Text = string.sub(value, 1, index)
-			task.wait(0.012)
-		end
+			taskText.MaxVisibleGraphemes = math.floor(nextValue)
+		end)
+		local tween = TweenService:Create(typingDriver, TweenInfo.new(math.clamp(#value / 54, .18, .8), Enum.EasingStyle.Linear), {Value = #value})
+		tween.Completed:Once(function()
+			if token == typingToken and taskText.Parent then taskText.MaxVisibleGraphemes = -1 end
+		end)
+		tween:Play()
 	end
 
-	local function layoutPanel()
+	local layoutPanel: () -> ()
+	local currentTarget: GuiObject? = nil
+	local targetConnections: {RBXScriptConnection} = {}
+	local function bindTarget(target: GuiObject?)
+		if currentTarget == target then return end
+		for _, connection in targetConnections do connection:Disconnect() end
+		table.clear(targetConnections)
+		currentTarget = target
+		if not target then return end
+		table.insert(targetConnections, target:GetPropertyChangedSignal("AbsolutePosition"):Connect(function() layoutPanel() end))
+		table.insert(targetConnections, target:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() layoutPanel() end))
+		table.insert(targetConnections, target:GetPropertyChangedSignal("Visible"):Connect(function() layoutPanel() end))
+	end
+	layoutPanel = function()
 		local target = findTarget(root, currentTask.Page, props)
+		bindTarget(target)
 		local rootPos = overlay.AbsolutePosition
 		local rootSize = overlay.AbsoluteSize
 		local safeMargin = rootSize.X < 720 and 10 or 14
@@ -157,6 +198,7 @@ function Tutorial.show(root: Instance, props: any?)
 		hint.Position = UDim2.fromOffset(16, compactHeight - 36)
 		hint.Size = UDim2.new(1, -32, 0, 26)
 		if not target then
+			targetOutline.Visible = false
 			local menuStrip = math.min(210, rootSize.X * 0.46)
 			local px = clampNumber(menuStrip + safeMargin, safeMargin, rootSize.X - compactWidth - safeMargin)
 			local py = clampNumber(rootSize.Y * .28, compactHeight * .5 + safeMargin, rootSize.Y - compactHeight * .5 - safeMargin)
@@ -167,6 +209,9 @@ function Tutorial.show(root: Instance, props: any?)
 		local pad = 8
 		local pos = target.AbsolutePosition - rootPos
 		local size = target.AbsoluteSize
+		targetOutline.Visible = true
+		targetOutline.Position = UDim2.fromOffset(pos.X - 4, pos.Y - 4)
+		targetOutline.Size = UDim2.fromOffset(size.X + 8, size.Y + 8)
 		local x = math.max(0, pos.X - pad)
 		local y = math.max(0, pos.Y - pad)
 		local w = math.min(rootSize.X - x, size.X + pad * 2)
@@ -229,21 +274,27 @@ function Tutorial.show(root: Instance, props: any?)
 	saveStep()
 	task.spawn(typeTask, currentTask)
 	layoutPanel()
+	UIMotionService.Enter(panel, "Content")
 
-	local heartbeat = RunService.Heartbeat:Connect(function()
-		if completed or not overlay.Parent then return end
-		layoutPanel()
-		if props.GetCurrentPage and props.GetCurrentPage() == currentTask.Page then
-			task.delay(0.18, function()
-				if not completed and overlay.Parent and props.GetCurrentPage and props.GetCurrentPage() == currentTask.Page then
-					advance()
-				end
-			end)
+	local layoutConnections = {
+		overlay:GetPropertyChangedSignal("AbsolutePosition"):Connect(layoutPanel),
+		overlay:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutPanel),
+	}
+	task.spawn(function()
+		while not completed and overlay.Parent do
+			if props.GetCurrentPage and props.GetCurrentPage() == currentTask.Page then
+				task.wait(.18)
+				if not completed and overlay.Parent and props.GetCurrentPage and props.GetCurrentPage() == currentTask.Page then advance() end
+			end
+			task.wait(.12)
 		end
 	end)
 
 	overlay.Destroying:Connect(function()
-		heartbeat:Disconnect()
+		for _, connection in layoutConnections do connection:Disconnect() end
+		for _, connection in targetConnections do connection:Disconnect() end
+		if typingConnection then typingConnection:Disconnect() end
+		if typingDriver then typingDriver:Destroy() end
 		if not completed and props.OnClose then
 			props.OnClose(stepIndex, "Menu")
 		end

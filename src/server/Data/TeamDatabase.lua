@@ -17,6 +17,13 @@ local generatedNames = {
 	"Neon", "Nova", "Olympic", "Pulse", "Rangers", "Rovers", "Storm", "Titans", "United",
 }
 
+local built = false
+local building = false
+local teams: { any } = {}
+local byId: { [string]: any } = {}
+local teamsByCountry: { [string]: { any } } = {}
+local countries: { string } = {}
+
 local function slug(value: string): string
 	local result = string.lower(value):gsub("[^%w]+", "_"):gsub("^_+", ""):gsub("_+$", "")
 	return result ~= "" and result or "vtr"
@@ -84,26 +91,19 @@ local function mean(players: { any }, predicate: ((any) -> boolean)?): number
 	return count > 0 and math.floor(total / count + 0.5) or 0
 end
 
-local playersByClub: { [string]: { any } } = {}
-local playersByCountry: { [string]: { any } } = {}
-local countryLeagueCounts: { [string]: { [string]: number } } = {}
-for _, player in PlayerDatabase.Players do
-	playersByClub[player.club] = playersByClub[player.club] or {}
-	table.insert(playersByClub[player.club], player)
-	playersByCountry[player.country] = playersByCountry[player.country] or {}
-	table.insert(playersByCountry[player.country], player)
-	countryLeagueCounts[player.country] = countryLeagueCounts[player.country] or {}
-	countryLeagueCounts[player.country][player.league] = (countryLeagueCounts[player.country][player.league] or 0) + 1
+local function playerSummaryList(source: { any }): { any }
+	source = source or {}
+	local result = {}
+	for _, player in source do table.insert(result, compactPlayer(player)) end
+	return result
 end
 
-local teams, byId = {}, {}
-local teamsByCountry: { [string]: { any } } = {}
-
-local function register(teamName: string, country: string, league: string, source: { any }, generated: boolean)
+local function register(teamList: { any }, idMap: { [string]: any }, countryMap: { [string]: { any } }, teamName: string, country: string, league: string, source: { any }, generated: boolean)
 	local roster = arrangeRoster(source)
 	if #roster < 18 then return end
-	local starting = {}; for index = 1, math.min(11, #roster) do table.insert(starting, roster[index]) end
-	local index = #teams + 1
+	local starting = {}
+	for index = 1, math.min(11, #roster) do table.insert(starting, roster[index]) end
+	local index = #teamList + 1
 	local colors = palette[(index - 1) % #palette + 1]
 	local id = string.format("%s_%s_%03d", slug(country), slug(teamName), index)
 	local forwards = { ST = true, CF = true, LW = true, RW = true, LM = true, RM = true }
@@ -126,61 +126,93 @@ local function register(teamName: string, country: string, league: string, sourc
 	}
 	team.homeKit, team.awayKit, team.thirdKit = team.kits.Home, team.kits.Away, team.kits.Third
 	team.starPlayers = { roster[1], roster[2], roster[3] }
-	table.insert(teams, team); byId[id] = team
-	teamsByCountry[country] = teamsByCountry[country] or {}; table.insert(teamsByCountry[country], team)
+	table.insert(teamList, team)
+	idMap[id] = team
+	countryMap[country] = countryMap[country] or {}
+	table.insert(countryMap[country], team)
 end
 
--- CSV clubs remain the first-class teams. Their country and circuit are inferred from their roster metadata.
-local clubNames = {}; for club in playersByClub do table.insert(clubNames, club) end; table.sort(clubNames)
-for _, club in clubNames do
-	local clubPlayers = playersByClub[club]
-	if #clubPlayers >= 18 then
-		local countries, leagues = {}, {}
-		for _, player in clubPlayers do
-			countries[player.country] = (countries[player.country] or 0) + 1
-			leagues[player.league] = (leagues[player.league] or 0) + 1
-		end
-		register(club, dominant(countries, "Global"), dominant(leagues, "Voltra League"), clubPlayers, false)
+local function build()
+	if built then return end
+	if building then
+		error("TeamDatabase build re-entered before the initial load completed")
 	end
-end
+	building = true
+	local playersByClub: { [string]: { any } } = {}
+	local playersByCountry: { [string]: { any } } = {}
+	local countryLeagueCounts: { [string]: { [string]: number } } = {}
+	for _, player in PlayerDatabase.Players do
+		playersByClub[player.club] = playersByClub[player.club] or {}
+		table.insert(playersByClub[player.club], player)
+		playersByCountry[player.country] = playersByCountry[player.country] or {}
+		table.insert(playersByCountry[player.country], player)
+		countryLeagueCounts[player.country] = countryLeagueCounts[player.country] or {}
+		countryLeagueCounts[player.country][player.league] = (countryLeagueCounts[player.country][player.league] or 0) + 1
+	end
 
--- Every imported country receives a playable 18-team circuit, even when CSV club coverage is sparse.
-local countries = {}; for country in playersByCountry do table.insert(countries, country) end; table.sort(countries)
-for _, country in countries do
-	local countryPlayers = table.clone(playersByCountry[country])
-	table.sort(countryPlayers, function(a, b) return a.overall > b.overall end)
-	local circuit = dominant(countryLeagueCounts[country], country .. " Circuit")
-	local numberNeeded = MINIMUM_TEAMS_PER_COUNTRY - #(teamsByCountry[country] or {})
-	for generatedIndex = 1, numberNeeded do
-		local pool, seen = {}, {}
-		local start = ((generatedIndex - 1) * 11) % math.max(1, #countryPlayers)
-		for step = 0, math.min(#countryPlayers, MAX_ROSTER_SIZE) - 1 do
-			local player = countryPlayers[(start + step) % #countryPlayers + 1]
-			if player and not seen[player.playerId] then seen[player.playerId] = true; table.insert(pool, player) end
-		end
-		if #pool < 18 then
-			for _, player in PlayerDatabase.Players do
-				if not seen[player.playerId] then seen[player.playerId] = true; table.insert(pool, player) end
-				if #pool >= MAX_ROSTER_SIZE then break end
+	local nextTeams, nextById, nextTeamsByCountry = {}, {}, {}
+	local clubNames = {}
+	for club in playersByClub do table.insert(clubNames, club) end
+	table.sort(clubNames)
+	for _, club in clubNames do
+		local clubPlayers = playersByClub[club]
+		if #clubPlayers >= 18 then
+			local clubCountries, leagues = {}, {}
+			for _, player in clubPlayers do
+				clubCountries[player.country] = (clubCountries[player.country] or 0) + 1
+				leagues[player.league] = (leagues[player.league] or 0) + 1
 			end
+			register(nextTeams, nextById, nextTeamsByCountry, club, dominant(clubCountries, "Global"), dominant(leagues, "Voltra League"), clubPlayers, false)
 		end
-		register(country .. " " .. generatedNames[((generatedIndex - 1) % #generatedNames) + 1], country, circuit, pool, true)
 	end
+
+	local nextCountries = {}
+	for country in playersByCountry do table.insert(nextCountries, country) end
+	table.sort(nextCountries)
+	for _, country in nextCountries do
+		local countryPlayers = table.clone(playersByCountry[country])
+		table.sort(countryPlayers, function(a, b) return a.overall > b.overall end)
+		local circuit = dominant(countryLeagueCounts[country], country .. " Circuit")
+		local numberNeeded = MINIMUM_TEAMS_PER_COUNTRY - #(nextTeamsByCountry[country] or {})
+		for generatedIndex = 1, numberNeeded do
+			local pool, seen = {}, {}
+			local start = ((generatedIndex - 1) * 11) % math.max(1, #countryPlayers)
+			for step = 0, math.min(#countryPlayers, MAX_ROSTER_SIZE) - 1 do
+				local player = countryPlayers[(start + step) % #countryPlayers + 1]
+				if player and not seen[player.playerId] then seen[player.playerId] = true; table.insert(pool, player) end
+			end
+			if #pool < 18 then
+				for _, player in PlayerDatabase.Players do
+					if not seen[player.playerId] then seen[player.playerId] = true; table.insert(pool, player) end
+					if #pool >= MAX_ROSTER_SIZE then break end
+				end
+			end
+			register(nextTeams, nextById, nextTeamsByCountry, country .. " " .. generatedNames[((generatedIndex - 1) % #generatedNames) + 1], country, circuit, pool, true)
+		end
+	end
+
+	for _, country in nextCountries do
+		assert(#(nextTeamsByCountry[country] or {}) >= MINIMUM_TEAMS_PER_COUNTRY, "Team coverage failed for " .. country)
+		for _, team in nextTeamsByCountry[country] do assert(#team.roster >= 18, "Incomplete roster for " .. team.teamId) end
+	end
+	teams, byId, teamsByCountry, countries = nextTeams, nextById, nextTeamsByCountry, nextCountries
+	built = true
+	building = false
 end
 
-for _, country in countries do
-	assert(#(teamsByCountry[country] or {}) >= MINIMUM_TEAMS_PER_COUNTRY, "Team coverage failed for " .. country)
-	for _, team in teamsByCountry[country] do assert(#team.roster >= 18, "Incomplete roster for " .. team.teamId) end
+local lazyTeams = setmetatable({}, {
+	__index = function(_, key) build(); return teams[key] end,
+	__len = function(_) build(); return #teams end,
+	__iter = function(_) build(); return next, teams, nil end,
+})
+
+local Database: any = { MinimumPerCountry = MINIMUM_TEAMS_PER_COUNTRY }
+
+function Database.Get(id: string): any?
+	build()
+	return byId[id]
 end
 
-local function playerSummaryList(source: { any }): { any }
-	source = source or {}
-	local result = {}; for _, player in source do table.insert(result, compactPlayer(player)) end; return result
-end
-
-local Database = { Count = #teams, CountryCount = #countries, Teams = teams, ById = byId, MinimumPerCountry = MINIMUM_TEAMS_PER_COUNTRY }
-
-function Database.Get(id: string): any? return byId[id] end
 function Database.Summary(team: any): any
 	return {
 		teamId = team.teamId, teamName = team.teamName, country = team.country, league = team.league,
@@ -190,7 +222,9 @@ function Database.Summary(team: any): any
 		starPlayers = playerSummaryList(team.starPlayers),
 	}
 end
+
 function Database.GetSummaries(country: string?, league: string?): { any }
+	build()
 	local source = country and teamsByCountry[country] or teams
 	local result = {}
 	for _, team in source or {} do
@@ -202,7 +236,9 @@ function Database.GetSummaries(country: string?, league: string?): { any }
 	end)
 	return result
 end
+
 function Database.GetCountries(): { any }
+	build()
 	local result = {}
 	for _, country in countries do
 		local leagues, seen = {}, {}
@@ -214,8 +250,11 @@ function Database.GetCountries(): { any }
 	end
 	return result
 end
+
 function Database.GetRoster(id: string): any?
-	local team = byId[id]; if not team then return nil end
+	build()
+	local team = byId[id]
+	if not team then return nil end
 	local starting, bench, reserves = {}, {}, {}
 	for index, player in team.roster do
 		local destination = index <= 11 and starting or index <= 18 and bench or reserves
@@ -224,4 +263,12 @@ function Database.GetRoster(id: string): any?
 	return { Team = Database.Summary(team), StartingXI = starting, Bench = bench, Reserves = reserves, Formation = team.formation, BestPlayers = playerSummaryList(team.starPlayers) }
 end
 
-return table.freeze(Database)
+return setmetatable(Database, {
+	__index = function(_, key)
+		if key == "Teams" then return lazyTeams end
+		if key == "ById" then build(); return byId end
+		if key == "Count" then build(); return #teams end
+		if key == "CountryCount" then build(); return #countries end
+		return nil
+	end,
+})

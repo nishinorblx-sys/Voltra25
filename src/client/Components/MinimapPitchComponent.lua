@@ -4,7 +4,7 @@ local TweenService = game:GetService("TweenService")
 local Component = {}
 Component.__index = Component
 
-local SIZES = {Small = Vector2.new(176, 102), Medium = Vector2.new(240, 139)}
+local SIZES = {Small = Vector2.new(196, 92), Medium = Vector2.new(292, 130)}
 
 local function line(parent: Instance, position: UDim2, size: UDim2)
 	local value = Instance.new("Frame")
@@ -21,7 +21,7 @@ function Component.new(parent: Instance, mode: string?)
 	local root = Instance.new("Frame")
 	root.Name = "VTRMinimap"
 	root.AnchorPoint = Vector2.new(0.5, 1)
-	root.Position = UDim2.new(0.5, 0, 1, -24)
+	root.Position = UDim2.new(0.5, 0, 1, -42)
 	root.BackgroundColor3 = Color3.fromHex("071109")
 	root.BackgroundTransparency = 0.45
 	root.BorderSizePixel = 0
@@ -36,9 +36,39 @@ function Component.new(parent: Instance, mode: string?)
 	corner.Parent = root
 	local outline = Instance.new("UIStroke")
 	outline.Color = Color3.fromHex("D9D9D9")
-	outline.Transparency = 0.86
+	outline.Transparency = 0.58
 	outline.Thickness = 1
 	outline.Parent = root
+	local topRail = Instance.new("Frame")
+	topRail.Name = "TopAccent"
+	topRail.Position = UDim2.fromOffset(0, 0)
+	topRail.Size = UDim2.fromOffset(52, 3)
+	topRail.BackgroundColor3 = Color3.fromHex("B7FF1A")
+	topRail.BorderSizePixel = 0
+	topRail.ZIndex = 13
+	topRail.Parent = root
+	local leftRail = Instance.new("Frame")
+	leftRail.Name = "LeftAccent"
+	leftRail.Position = UDim2.fromOffset(0, 0)
+	leftRail.Size = UDim2.fromOffset(3, 28)
+	leftRail.BackgroundColor3 = Color3.fromHex("B7FF1A")
+	leftRail.BorderSizePixel = 0
+	leftRail.ZIndex = 13
+	leftRail.Parent = root
+	local rightRail = topRail:Clone()
+	rightRail.Name = "BottomAccent"
+	rightRail.AnchorPoint = Vector2.new(1, 1)
+	rightRail.Position = UDim2.fromScale(1, 1)
+	rightRail.Parent = root
+	local sideRail = Instance.new("Frame")
+	sideRail.Name = "RightAccent"
+	sideRail.AnchorPoint = Vector2.new(1, 1)
+	sideRail.Position = UDim2.fromScale(1, 1)
+	sideRail.Size = UDim2.fromOffset(3, 28)
+	sideRail.BackgroundColor3 = Color3.fromHex("B7FF1A")
+	sideRail.BorderSizePixel = 0
+	sideRail.ZIndex = 13
+	sideRail.Parent = root
 	local pitch = Instance.new("Frame")
 	pitch.Name = "Pitch"
 	pitch.Position = UDim2.fromOffset(7, 7)
@@ -121,7 +151,7 @@ function Component:PlayIntro(force: boolean?)
 		return
 	end
 	self.IntroPlayed = true
-	local targetPosition = UDim2.new(0.5, 0, 1, -24)
+	local targetPosition = UDim2.new(0.5, 0, 1, -42)
 	self.Root.Visible = true
 	self.Root.Position = UDim2.new(0.5, 0, 1, 38)
 	self.Root.BackgroundTransparency = 1

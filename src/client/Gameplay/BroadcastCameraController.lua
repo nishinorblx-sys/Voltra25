@@ -52,6 +52,28 @@ local function activeRoot(model: Model?): BasePart?
 	return model and model:FindFirstChild("HumanoidRootPart") :: BasePart?
 end
 
+local function matchWorldForBall(ball: BasePart?): Instance?
+	local world = ball and ball.Parent or nil
+	if world and world:IsA("Model") and world.Name == "VTRBallModel" then
+		world = world.Parent
+	end
+	return world
+end
+
+local function buildModelCache(world: Instance?): ({[string]: Model}, {Model})
+	local modelCache: {[string]: Model} = {}
+	local matchModels: {Model} = {}
+	if world then
+		for _, instance in world:GetDescendants() do
+			if instance:IsA("Model") and activeRoot(instance) then
+				modelCache[instance.Name] = instance
+				table.insert(matchModels, instance)
+			end
+		end
+	end
+	return modelCache, matchModels
+end
+
 local function modelRootByName(name: string, cache: {[string]: Model}): BasePart?
 	return activeRoot(cache[name])
 end
@@ -84,19 +106,40 @@ local function ballFocusPosition(ball: BasePart, active: Model?, cache: {[string
 end
 
 local function predictedBallPosition(ball: BasePart): Vector3?
+	if ball:GetAttribute("VTRRankedMatch") == true then return nil end
 	if ball:GetAttribute("VTRGoalkeeperHeld") == true then return nil end
-	local visual = workspace:FindFirstChild("VTRPredictedBall")
+	local expectedSource = ball.Parent and ball.Parent.Name or ""
+	local expectedBallId = tostring(ball:GetAttribute("VTRMatchBallId") or "")
+	local visual: Instance? = nil
+	for _, candidate in workspace:GetChildren() do
+		if candidate.Name ~= "VTRPredictedBall" then continue end
+		if tostring(candidate:GetAttribute("VTRPredictionSource") or "") ~= expectedSource then continue end
+		local candidateBallId = tostring(candidate:GetAttribute("VTRPredictionBallId") or "")
+		if expectedBallId ~= "" and candidateBallId ~= expectedBallId then continue end
+		visual = candidate
+		break
+	end
 	if not visual then return nil end
+	local predictionSource = tostring(visual:GetAttribute("VTRPredictionSource") or "")
+	local updatedAt = tonumber(visual:GetAttribute("VTRPredictionUpdatedAt"))
+	if predictionSource ~= expectedSource or not updatedAt or os.clock() - updatedAt > 0.3 then
+		return nil
+	end
+	local predicted: Vector3?
 	if visual:IsA("BasePart") then
-		return visual.Position
+		predicted = visual.Position
 	end
 	if visual:IsA("Model") then
 		local ballPart = visual:FindFirstChild(ball.Name, true)
 		if ballPart and ballPart:IsA("BasePart") then
-			return ballPart.Position
+			predicted = ballPart.Position
+		else
+			local primary = visual.PrimaryPart or visual:FindFirstChildWhichIsA("BasePart", true)
+			predicted = primary and primary.Position or visual:GetPivot().Position
 		end
-		local primary = visual.PrimaryPart or visual:FindFirstChildWhichIsA("BasePart", true)
-		return primary and primary.Position or visual:GetPivot().Position
+	end
+	if predicted and (predicted - ball.Position).Magnitude <= 180 then
+		return predicted
 	end
 	return nil
 end
@@ -221,15 +264,8 @@ function Controller.new(pitchCFrame: CFrame, width: number, length: number, ball
 	end
 	local modelCache: {[string]: Model} = {}
 	local matchModels: {Model} = {}
-	local world = ball.Parent
-	if world then
-		for _, instance in world:GetDescendants() do
-			if instance:IsA("Model") and activeRoot(instance) then
-				modelCache[instance.Name] = instance
-				table.insert(matchModels, instance)
-			end
-		end
-	end
+	local world = matchWorldForBall(ball)
+	local modelCache, matchModels = buildModelCache(world)
 	local self = setmetatable({
 		Camera = camera,
 		PitchCFrame = pitchCFrame,
@@ -301,6 +337,18 @@ function Controller.new(pitchCFrame: CFrame, width: number, length: number, ball
 	}, Controller)
 	self:_refreshObstructionExclusions()
 	return self
+end
+
+function Controller:SetBall(ball: BasePart)
+	if not ball or not ball.Parent then return end
+	self.Ball = ball
+	self.SafeBallPosition = ball.Position
+	self.LastClientBallPosition = ball.Position
+	self.ClientBallVelocity = ball.AssemblyLinearVelocity
+	self.SmoothedLookTarget = ball.Position
+	self.ReferenceBallDistance = self.Camera and (self.Camera.CFrame.Position - ball.Position).Magnitude or self.ReferenceBallDistance
+	self.ModelCache, self.MatchModels = buildModelCache(matchWorldForBall(ball))
+	self:_refreshObstructionExclusions()
 end
 
 function Controller:_refreshObstructionExclusions()
@@ -878,7 +926,16 @@ function Controller:_updatePlayThirdPerson(dt: number, root: BasePart)
 	local ownerName = tostring(self.Ball:GetAttribute("OwnerModel") or "")
 	local hasBall = self.Active and ownerName == self.Active.Name
 	local attackSign = tonumber(self.ForcedShootingGoalSign) or attackingGoalSign(self.Active, tonumber(workspace:GetAttribute("VTRMatchHalf")) or 1)
-	local ballPosition = self:_receptionFocus(cameraBallFocusPosition(self.Ball, self.Active, self.ModelCache))
+	local rawBallPosition = self:_receptionFocus(cameraBallFocusPosition(self.Ball, self.Active, self.ModelCache))
+	local ballLocal = self.PitchCFrame:PointToObjectSpace(rawBallPosition)
+	-- PLAY wall rebounds can travel through a high sky-drop arc. Keep the
+	-- camera's tracking proxy near the pitch so the real ball can rise without
+	-- pitching the entire third-person camera into the air.
+	local ballPosition = self.PitchCFrame:PointToWorldSpace(Vector3.new(
+		ballLocal.X,
+		math.clamp(ballLocal.Y, 2.2, 6.5),
+		ballLocal.Z
+	))
 	local goalTarget = self.PitchCFrame:PointToWorldSpace(Vector3.new(0, 5.5, attackSign * self.Length * .5))
 	local target = hasBall and goalTarget or (ballPosition + Vector3.new(0, 2.4, 0))
 	local flat = Vector3.new(target.X - root.Position.X, 0, target.Z - root.Position.Z)

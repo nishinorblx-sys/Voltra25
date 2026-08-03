@@ -23,7 +23,19 @@ local function findGoalLocalZ(pitchCFrame: CFrame, goalName: string): number?
 	return nil
 end
 
+local function matchWorld(teams: any, ball: BasePart): Instance?
+	for _, side in {"Home", "Away"} do
+		for _, model in teams[side] or {} do
+			if typeof(model) == "Instance" and model:IsA("Model") and model.Parent then
+				return model.Parent
+			end
+		end
+	end
+	return ball.Parent
+end
+
 function Controller.new(parent: Instance, pitchCFrame: CFrame, width: number, length: number, teams: any, ball: BasePart, mode: string?, orientation: string?, cameraSide: string?, controlledSide: string?)
+	local resolvedTeams = teams or {}
 	local view = MinimapPitchComponent.new(parent, mode or "Medium")
 	view:SetVisible(false)
 	view:SetOrientation(orientation or "Broadcast")
@@ -34,7 +46,7 @@ function Controller.new(parent: Instance, pitchCFrame: CFrame, width: number, le
 		PitchCFrame = pitchCFrame,
 		Width = width,
 		Length = length,
-		Teams = teams or {},
+		Teams = resolvedTeams,
 		Ball = ball,
 		Mode = mode or "Medium",
 		Orientation = orientation or "Broadcast",
@@ -42,7 +54,7 @@ function Controller.new(parent: Instance, pitchCFrame: CFrame, width: number, le
 		ControlledSide = controlledSide or "Home",
 		HomeGoalSign = homeGoalSign,
 		MatchActive = false,
-		World = ball and ball.Parent or nil,
+		World = matchWorld(resolvedTeams, ball),
 		View = view,
 	}, Controller)
 end
@@ -53,6 +65,16 @@ end
 
 function Controller:SetBallCarrier(model: Model?)
 	self.BallCarrier = model
+end
+
+function Controller:SetMatchObjects(teams: any, ball: BasePart?)
+	if type(teams) == "table" then
+		self.Teams = teams
+	end
+	if ball and ball:IsA("BasePart") then
+		self.Ball = ball
+	end
+	self.World = matchWorld(self.Teams, self.Ball)
 end
 
 function Controller:SetMatchActive(active: boolean)
@@ -91,7 +113,7 @@ local function addModel(result: {Model}, seen: {[Instance]: boolean}, model: any
 		return
 	end
 	local team = tostring(model:GetAttribute("VTRTeam") or model:GetAttribute("teamSide") or "")
-	if team ~= side then
+	if string.lower(team) ~= string.lower(side) then
 		return
 	end
 	local root = model:FindFirstChild("HumanoidRootPart")
@@ -116,6 +138,17 @@ function Controller:_modelsForSide(side: string): {Model}
 	if world then
 		for _, descendant in world:GetDescendants() do
 			addModel(result, seen, descendant, side)
+		end
+	end
+	if #result == 0 then
+		local sessionName = self.Ball and self.Ball.Parent and self.Ball.Parent.Name or ""
+		for _, descendant in workspace:GetDescendants() do
+			if descendant:IsA("Model")
+				and descendant.Parent
+				and (sessionName == "" or descendant.Parent.Name == sessionName or tostring(descendant:GetAttribute("VTRMatchSessionId") or "") == sessionName)
+			then
+				addModel(result, seen, descendant, side)
+			end
 		end
 	end
 	return result

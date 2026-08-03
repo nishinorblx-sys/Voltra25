@@ -370,7 +370,11 @@ function Page.new(context: any): Frame
 		end
 		for _, child in button:GetChildren() do
 			if child:IsA("TextLabel") then
-				child.TextColor3 = active and (child.Name == "PlayersLabel" and Theme.Colors.Black or Theme.Colors.White) or Theme.Colors.Silver
+				if child.Name == "ModeBadge" then
+					child.TextColor3 = Theme.Colors.Black
+				else
+					child.TextColor3 = active and (child.Name == "PlayersLabel" and Theme.Colors.Black or Theme.Colors.White) or Theme.Colors.Silver
+				end
 			end
 		end
 	end
@@ -421,11 +425,14 @@ function Page.new(context: any): Frame
 		players.TextXAlignment = Enum.TextXAlignment.Center
 		players.ZIndex = button.ZIndex + 1
 		if size == 3 or size == 5 then
-			local badge = label(button, size == 3 and "RECOMMENDED" or "COMPETITIVE", UDim2.new(.5, -38, 0, -7), UDim2.fromOffset(76, 13), 6, Theme.Colors.Black, Theme.Fonts.Strong)
+			local badge = label(button, size == 3 and "RECOMMENDED" or "COMPETITIVE", UDim2.new(.14, 0, 0, -8), UDim2.new(.72, 0, 0, 17), 9, Theme.Colors.Black, Theme.Fonts.Strong)
+			badge.Name = "ModeBadge"
 			badge.BackgroundColor3 = Theme.Colors.Electric
 			badge.BackgroundTransparency = 0
 			badge.TextXAlignment = Enum.TextXAlignment.Center
-			badge.ZIndex = button.ZIndex + 2
+			badge.TextWrapped = false
+			badge.TextTruncate = Enum.TextTruncate.None
+			badge.ZIndex = button.ZIndex + 3
 			corner(badge, 3)
 		end
 		button.Activated:Connect(function()

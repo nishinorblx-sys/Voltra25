@@ -6,11 +6,13 @@ local Players = game:GetService("Players")
 local TeleportService = game:GetService("TeleportService")
 local TweenService = game:GetService("TweenService")
 local GameplayConfig = require(ReplicatedStorage.VTR.Shared.GameplayConfig)
+local MatchEntityDiagnostics = require(ReplicatedStorage.VTR.Shared.MatchEntityDiagnostics)
 local Theme = require(ReplicatedStorage.VTR.Shared.Theme)
 local FocusController = require(script.Parent.Controllers.FocusController)
 local MatchGameplayController = require(script.Parent.Gameplay.GameplayController)
 local RankedQueuePresentation = require(script.Parent.Components.RankedQueuePresentation)
 local NotificationService = require(script.Parent.Services.NotificationService)
+local RuntimeInspectorController = require(script.Parent.Controllers.RuntimeInspectorController)
 
 local function forceMenuVisible()
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
@@ -26,6 +28,7 @@ local function showMatchLoadSyncCover()
 	local matchTeleport = type(data) == "table" and (data.MatchMode == "Ranked1v1" or data.MatchMode == "AICampaignSolo" or data.MatchMode == "WorldCupSolo" or data.MatchMode == "FiveVFive" or data.WorldCup == true)
 	if not matchTeleport then return nil end
 	local playTeleport = type(data) == "table" and data.MatchMode == "FiveVFive"
+	local rankedTeleport = type(data) == "table" and data.MatchMode == "Ranked1v1"
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 	local old = playerGui:FindFirstChild("VTRMatchLoadSyncCover")
 	if old then old:Destroy() end
@@ -64,14 +67,18 @@ local function showMatchLoadSyncCover()
 	sub.Position = UDim2.fromScale(.5, .52)
 	sub.Size = UDim2.fromScale(.78, .05)
 	sub.Font = Theme.Fonts.Strong
-	sub.Text = playTeleport and "PREPARING PARK INTRO" or "PREPARING CINEMATIC BROADCAST"
+	sub.Text = if playTeleport then "PREPARING PARK INTRO" elseif rankedTeleport then "PREPARING MATCH" else "PREPARING CINEMATIC BROADCAST"
 	sub.TextColor3 = Theme.Colors.Silver
 	sub.TextSize = 11
 	sub.Parent = bg
 	task.spawn(function()
 		local started = os.clock()
-		while gui.Parent and os.clock() - started < 55 do
+		local timeout = rankedTeleport and 10 or 55
+		while gui.Parent and os.clock() - started < timeout do
 			if playTeleport and os.clock() - started >= 1.2 then
+				break
+			end
+			if rankedTeleport and (playerGui:FindFirstChild("VTRMatchBootCover") or playerGui:FindFirstChild("VTRMatchHUD")) then
 				break
 			end
 			local prematch = playerGui:FindFirstChild("VTRPrematchBroadcast")
@@ -97,9 +104,13 @@ local function showMatchLoadSyncCover()
 end
 
 showMatchLoadSyncCover()
+_G.VTRAnalyzeMatchEntities = function(printReport: boolean?)
+	return MatchEntityDiagnostics.Analyze(printReport ~= false)
+end
 FocusController.new():Start(Players.LocalPlayer:WaitForChild("PlayerGui"))
 NotificationService.Start()
 MatchGameplayController.new():Start()
+RuntimeInspectorController.Start()
 
 local function showRankedMatchFoundTeleport(data:any)
 	local playerGui=Players.LocalPlayer:WaitForChild("PlayerGui")
@@ -208,6 +219,7 @@ end)
 
 local teleportData = TeleportService:GetLocalPlayerTeleportData()
 local reservedRankedBoot = type(teleportData) == "table" and (teleportData.MatchMode == "Ranked1v1" or teleportData.MatchMode == "AICampaignSolo" or teleportData.MatchMode == "WorldCupSolo" or teleportData.MatchMode == "FiveVFive" or teleportData.WorldCup == true)
+local isRankedReservedBoot = type(teleportData) == "table" and teleportData.MatchMode == "Ranked1v1"
 
 local function showReservedRankedBoot()
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
@@ -276,15 +288,15 @@ local function showReservedRankedBoot()
 		return Players.LocalPlayer:GetAttribute("VTRInMatch")==true or playerGui:FindFirstChild("VTRPrematchBroadcast")~=nil or playerGui:FindFirstChild("VTRMatchHUD")~=nil
 	end
 	if matchIsVisible()then
-		dismiss(1.2)
+		dismiss(isRankedReservedBoot and .1 or 1.2)
 	else
 		Players.LocalPlayer:GetAttributeChangedSignal("VTRInMatch"):Connect(function()
-			if matchIsVisible()then dismiss(1.2)end
+			if matchIsVisible()then dismiss(isRankedReservedBoot and .1 or 1.2)end
 		end)
 		task.spawn(function()
 			local started=os.clock()
 			while gui.Parent and os.clock()-started<18 do
-				if matchIsVisible()then dismiss(.8);return end
+				if matchIsVisible()then dismiss(isRankedReservedBoot and .1 or .8);return end
 				task.wait(.2)
 			end
 			dismiss(0)

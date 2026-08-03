@@ -15,6 +15,7 @@ local NetworkConfig = {
 	MatchFunction = "MatchSetupAction",
 	CareerFunction = "CareerAction",
 	DeveloperFunction = "DeveloperAction",
+	RuntimeInspectorFunction = "RuntimeInspector",
 	RequestCooldown = 0.15,
 	Services = table.freeze({
 		PlayerProfile = true,

@@ -71,6 +71,57 @@ local FORMATION_DOTS={
 	["3-5-2"]={{.5,.9},{.28,.7},{.5,.72},{.72,.7},{.12,.48},{.34,.5},{.5,.46},{.66,.5},{.88,.48},{.38,.18},{.62,.18}},
 	["5-3-2"]={{.5,.9},{.12,.68},{.32,.72},{.5,.74},{.68,.72},{.88,.68},{.3,.45},{.5,.48},{.7,.45},{.38,.18},{.62,.18}},
 }
+local PITCH_CARD_SIZE = UDim2.fromOffset(76, 96)
+local PITCH_CARD_MIN_X = 0.135
+local PITCH_CARD_MIN_Y = 0.165
+
+local function spacedLineupCoordinates(snapshot:any):{[any]:Vector2}
+	local points:{[any]:Vector2} = {}
+	local order = {}
+	for _, slot in snapshot.SlotOrder or {} do
+		local data = snapshot.Slots and snapshot.Slots[slot]
+		local coordinate = data and data.Coordinate
+		if typeof(coordinate) == "Vector2" then
+			points[slot] = Vector2.new(coordinate.X, coordinate.Y)
+			table.insert(order, slot)
+		end
+	end
+	for _ = 1, 12 do
+		local changed = false
+		for aIndex = 1, #order - 1 do
+			for bIndex = aIndex + 1, #order do
+				local aSlot = order[aIndex]
+				local bSlot = order[bIndex]
+				local a = points[aSlot]
+				local b = points[bSlot]
+				local dx = b.X - a.X
+				local dy = b.Y - a.Y
+				local overlapX = PITCH_CARD_MIN_X - math.abs(dx)
+				local overlapY = PITCH_CARD_MIN_Y - math.abs(dy)
+				if overlapX > 0 and overlapY > 0 then
+					changed = true
+					if overlapX < overlapY then
+						local direction = dx >= 0 and 1 or -1
+						local push = overlapX * 0.52
+						points[aSlot] = Vector2.new(a.X - direction * push, a.Y)
+						points[bSlot] = Vector2.new(b.X + direction * push, b.Y)
+					else
+						local direction = dy >= 0 and 1 or -1
+						local push = overlapY * 0.52
+						points[aSlot] = Vector2.new(a.X, a.Y - direction * push)
+						points[bSlot] = Vector2.new(b.X, b.Y + direction * push)
+					end
+				end
+			end
+		end
+		for _, slot in order do
+			local point = points[slot]
+			points[slot] = Vector2.new(math.clamp(point.X, 0.08, 0.92), math.clamp(point.Y, 0.10, 0.90))
+		end
+		if not changed then break end
+	end
+	return points
+end
 
 local function text(parent:Instance,value:string,position:UDim2,size:UDim2,textSize:number,color:Color3,font:Enum.Font):TextLabel
 	local label=Instance.new("TextLabel");label.BackgroundTransparency=1;label.Position=position;label.Size=size;label.Text=value;label.TextColor3=color;label.TextSize=textSize;label.Font=font;label.TextXAlignment=Enum.TextXAlignment.Left;label.Parent=parent;return label
@@ -578,11 +629,13 @@ function UltimateTeamPage.new(context:any):Frame
 			if target.Kind~="StartingXI" then table.insert(preservedTargets,target) end
 		end
 		targets=preservedTargets
+		local coordinates = spacedLineupCoordinates(snapshot)
 		for _,slot in snapshot.SlotOrder or{}do
 			local data=snapshot.Slots[slot]
 			local node=pitchNodes[slot]
 			if node and node.Parent and data then
-				node.Position=UDim2.fromScale(data.Coordinate.X,data.Coordinate.Y)
+				local coordinate = coordinates[slot] or data.Coordinate
+				node.Position=UDim2.fromScale(coordinate.X,coordinate.Y)
 				registerTarget(node,"StartingXI",slot)
 				if not data.Card then
 					local label=node:FindFirstChildWhichIsA("TextLabel")
@@ -702,7 +755,8 @@ function UltimateTeamPage.new(context:any):Frame
 
 	renderPitch=function()
 		targets={};pitchNodes={};for _,child in cardsLayer:GetChildren() do child:Destroy() end
-		for _,slot in snapshot.SlotOrder or {} do local data=snapshot.Slots[slot];local card=data and data.Card;local node=makeCard(cardsLayer,card,UDim2.fromOffset(84,104),"StartingXI",slot,false);node.Position=UDim2.fromScale(data.Coordinate.X,data.Coordinate.Y);pitchNodes[slot]=node end
+		local coordinates = spacedLineupCoordinates(snapshot)
+		for _,slot in snapshot.SlotOrder or {} do local data=snapshot.Slots[slot];local card=data and data.Card;local coordinate=coordinates[slot] or data.Coordinate;local node=makeCard(cardsLayer,card,PITCH_CARD_SIZE,"StartingXI",slot,false);node.Position=UDim2.fromScale(coordinate.X,coordinate.Y);pitchNodes[slot]=node end
 	end
 
 	renderPreview=function()

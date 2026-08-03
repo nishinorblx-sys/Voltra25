@@ -304,7 +304,6 @@ function Presentation.Play(gui: ScreenGui, payload: any, onComplete: () -> ())
 	local strip = Instance.new("Frame")
 	strip.BackgroundTransparency = 1
 	strip.Position = UDim2.fromOffset(0, 0)
-	strip.Size = UDim2.fromOffset(5200, 160)
 	strip.ZIndex = 523
 	strip.Parent = rail
 	local layout = Instance.new("UIListLayout")
@@ -313,13 +312,26 @@ function Presentation.Play(gui: ScreenGui, payload: any, onComplete: () -> ())
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = strip
 	local cardWidth = 138
-	local total = 38
 	local reward = rewardData(payload)
-	local stopIndex = math.clamp(math.floor(tonumber(reward.RouletteStopIndex) or 28), 1, total)
-	local reel = rouletteReel(payload, packs, total)
-	local authoritativePackId=tostring(reward.PackId or reward.AwardedPackId or chosen.PackId or"")
-	local authoritativePack=catalogPack(authoritativePackId)or chosen
-	if reel[stopIndex]and authoritativePackId~=""and tostring(reel[stopIndex].PackId or"")~=authoritativePackId then reel[stopIndex]=authoritativePack end
+	local suppliedReel = type(reward.RouletteReel) == "table" and reward.RouletteReel or {}
+	local suppliedCount = math.max(38, #suppliedReel)
+	local suppliedStopIndex = math.clamp(math.floor(tonumber(reward.RouletteStopIndex) or 28), 1, suppliedCount)
+	local reel = rouletteReel(payload, packs, suppliedCount)
+	local leadingPadding = 12
+	for _ = 1, leadingPadding do
+		table.insert(reel, 1, weightedPack(packs))
+	end
+	local stopIndex = suppliedStopIndex + leadingPadding
+	while #reel < 64 do
+		table.insert(reel, weightedPack(packs))
+	end
+	local total = #reel
+	strip.Size = UDim2.fromOffset(total * (cardWidth + 12), 160)
+	local authoritativePackId = tostring(reward.PackId or reward.AwardedPackId or chosen.PackId or "")
+	local authoritativePack = catalogPack(authoritativePackId) or chosen
+	if reel[stopIndex] and authoritativePackId ~= "" and tostring(reel[stopIndex].PackId or "") ~= authoritativePackId then
+		reel[stopIndex] = authoritativePack
+	end
 	local holders = {}
 	local holderPacks = {}
 	for i = 1, total do
@@ -350,7 +362,7 @@ function Presentation.Play(gui: ScreenGui, payload: any, onComplete: () -> ())
 	task.wait()
 	local railWidth = rail.AbsoluteSize.X
 	local winningHolder = holders[stopIndex]
-	strip.Position = UDim2.fromOffset(railWidth * .5 + 120, 8)
+	strip.Position = UDim2.fromOffset(railWidth * .5 - cardWidth * .5, 8)
 	task.wait()
 	RunService.RenderStepped:Wait()
 	local targetX = centeredStripOffset(strip, rail, winningHolder)

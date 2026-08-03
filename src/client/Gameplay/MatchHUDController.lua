@@ -8,6 +8,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Theme = require(ReplicatedStorage.VTR.Shared.Theme)
+local AnimationConfig = require(ReplicatedStorage.VTR.Shared.AnimationConfig)
 local BadgePreview = require(script.Parent.Parent.Components.BadgePreview)
 local AvatarPortraitGenerator = require(script.Parent.Parent.Services.PlayerPortraitService)
 local SettingsRuntimeService = require(script.Parent.Parent.Services.SettingsRuntimeService)
@@ -32,7 +33,7 @@ end
 
 local Controller = {}
 Controller.__index = Controller
-local PAUSE_BUTTON_TEXT = "| |"
+local PAUSE_BUTTON_TEXT = "MENU"
 
 local function corner(parent: Instance, radius: number)
 	local value = Instance.new("UICorner")
@@ -75,6 +76,169 @@ local function panel(parent: Instance, position: UDim2, size: UDim2): Frame
 	corner(value, 6)
 	stroke(value, Theme.Colors.Silver, 0.76)
 	return value
+end
+
+local function glassGradient(parent: Instance, name: string, rotation: number?)
+	local gradient = Instance.new("UIGradient")
+	gradient.Name = name
+	gradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromHex("101712")),
+		ColorSequenceKeypoint.new(.42, Color3.fromHex("050706")),
+		ColorSequenceKeypoint.new(1, Color3.fromHex("151A10")),
+	})
+	gradient.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, .04),
+		NumberSequenceKeypoint.new(.5, .18),
+		NumberSequenceKeypoint.new(1, .06),
+	})
+	gradient.Rotation = rotation or 18
+	gradient.Parent = parent
+	return gradient
+end
+
+local function limeStroke(parent: Instance, thickness: number?, transparency: number?)
+	local item = Instance.new("UIStroke")
+	item.Color = Theme.Colors.Electric
+	item.Thickness = thickness or 1
+	item.Transparency = transparency or .24
+	item.Parent = parent
+	return item
+end
+
+local function previewColor(value: any, fallback: Color3): Color3
+	if typeof(value) == "Color3" then return value end
+	local ok, result = pcall(Color3.fromHex, string.gsub(tostring(value or ""), "#", ""))
+	return ok and result or fallback
+end
+
+local function portraitKitPart(clone: Model, torso: BasePart, name: string, size: Vector3, offset: Vector3, color: Color3, rotation: number?): BasePart
+	local detail = Instance.new("Part")
+	detail.Name = name
+	detail.Size = size
+	detail.CFrame = torso.CFrame * CFrame.new(offset) * CFrame.Angles(0, 0, math.rad(rotation or 0))
+	detail.Color = color
+	detail.Material = Enum.Material.SmoothPlastic
+	detail.Anchored = false
+	detail.CanCollide = false
+	detail.CanTouch = false
+	detail.CanQuery = false
+	detail.CastShadow = false
+	detail.Massless = true
+	detail:SetAttribute("VTRPortraitKitDetail", true)
+	detail.Parent = clone
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = torso
+	weld.Part1 = detail
+	weld.Parent = detail
+	return detail
+end
+
+local function addPortraitKitDetails(clone: Model, kit: any?)
+	local torso = clone:FindFirstChild("Torso", true)
+	if not torso or not torso:IsA("BasePart") then return end
+	local leftLeg = clone:FindFirstChild("Left Leg", true)
+	local secondaryFallback = leftLeg and leftLeg:IsA("BasePart") and leftLeg.Color or torso.Color
+	local primary = torso.Color
+	local secondary = type(kit) == "table" and previewColor(kit.Secondary or kit.secondaryColor or kit.SecondaryColor, secondaryFallback) or secondaryFallback
+	local accent = type(kit) == "table" and previewColor(kit.Accent or kit.accentColor or kit.AccentColor or kit.NumberColor, Color3.fromHex("F5F7F2")) or Color3.fromHex("F5F7F2")
+	local style = type(kit) == "table" and tostring(kit.Style or kit.KitStyle or kit.kitStyle or "Solid") or "Solid"
+	local front = -torso.Size.Z * .5 - .025
+	local width = torso.Size.X
+	local height = torso.Size.Y
+	local depth = .035
+	local function detail(name: string, widthScale: number, heightScale: number, x: number, y: number, color: Color3, rotation: number?)
+		portraitKitPart(clone, torso, name, Vector3.new(width * widthScale, height * heightScale, depth), Vector3.new(width * x, height * y, front), color, rotation)
+	end
+
+	if style == "Vertical Stripes" then
+		for index, x in {-0.3, 0, 0.3} do detail("PortraitStripe" .. tostring(index), .16, .94, x, 0, secondary) end
+	elseif style == "Horizontal Stripes" or style == "Hoops" then
+		for index, y in {-0.3, 0, 0.3} do detail("PortraitHoop" .. tostring(index), .96, .12, 0, y, secondary) end
+	elseif style == "Diagonal Sash" then
+		detail("PortraitSash", .16, 1.22, 0, 0, secondary, -32)
+		detail("PortraitSashAccent", .035, 1.22, .07, 0, accent, -32)
+	elseif style == "Split" or style == "Volt Halves" then
+		detail("PortraitSplit", .47, .94, .245, 0, secondary)
+	elseif style == "Racing Stripe" then
+		detail("PortraitCenterStripe", .18, .94, 0, 0, secondary)
+		detail("PortraitCenterAccent", .035, .94, .12, 0, accent)
+	elseif style == "Chevron" then
+		detail("PortraitChevronLeft", .07, .68, -.12, .06, secondary, -40)
+		detail("PortraitChevronRight", .07, .68, .12, .06, secondary, 40)
+	elseif style ~= "Solid" then
+		detail("PortraitKitAccent", .08, .94, 0, 0, secondary, -24)
+	end
+	-- These physical trims remain visible in a ViewportFrame even when its
+	-- SurfaceGui kit artwork is not rendered by the engine.
+	detail("PortraitCollar", .34, .055, 0, .435, accent)
+	detail("PortraitHem", .92, .035, 0, -.445, accent)
+	local primaryRail = primary:Lerp(accent, .36)
+	detail("PortraitSideRailLeft", .025, .72, -.475, -.05, primaryRail)
+	detail("PortraitSideRailRight", .025, .72, .475, -.05, primaryRail)
+end
+
+local function renderModelPortrait(viewport: ViewportFrame?, model: Model?, kit: any?)
+	if not viewport then return end
+	viewport.CurrentCamera = nil
+	for _, child in viewport:GetChildren() do
+		child:Destroy()
+	end
+	viewport.Visible = false
+	if not model then return end
+
+	local wasArchivable = model.Archivable
+	local ok, result = pcall(function()
+		model.Archivable = true
+		return model:Clone()
+	end)
+	model.Archivable = wasArchivable
+	if not ok or typeof(result) ~= "Instance" or not result:IsA("Model") then return end
+	local clone = result :: Model
+	for _, descendant in clone:GetDescendants() do
+		if descendant:IsA("Script") or descendant:IsA("LocalScript") then
+			descendant:Destroy()
+		elseif descendant:IsA("BasePart") then
+			descendant.Anchored = true
+			descendant.CanCollide = false
+			descendant.CanTouch = false
+			descendant.CanQuery = false
+			descendant.CastShadow = false
+		elseif descendant:IsA("Motor6D") then
+			descendant.Transform = CFrame.identity
+		elseif descendant:IsA("ParticleEmitter") or descendant:IsA("Trail") or descendant:IsA("Beam") then
+			descendant.Enabled = false
+		end
+	end
+	clone:PivotTo(CFrame.new())
+	addPortraitKitDetails(clone, kit)
+	local world = Instance.new("WorldModel")
+	world.Name = "PlayerPortraitWorld"
+	world.Parent = viewport
+	clone.Parent = world
+	local humanoid = clone:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		local animator = humanoid:FindFirstChildOfClass("Animator") or Instance.new("Animator")
+		animator.Parent = humanoid
+		local animation = Instance.new("Animation")
+		animation.Name = "LineupIdlePose"
+		animation.AnimationId = model:GetAttribute("position") == "GK" and AnimationConfig.GoalkeeperIdle or AnimationConfig.Idle
+		animation.Parent = clone
+		local loaded, track = pcall(function() return animator:LoadAnimation(animation) end)
+		if loaded and track then
+			track:Play(0)
+			track:AdjustSpeed(0)
+			if track.Length > 0 then track.TimePosition = math.min(.18, track.Length * .15) end
+		end
+	end
+	local boundsCFrame, boundsSize = clone:GetBoundingBox()
+	local target = boundsCFrame.Position + Vector3.new(0, boundsSize.Y * .08, 0)
+	local camera = Instance.new("Camera")
+	camera.Name = "PlayerPortraitCamera"
+	camera.FieldOfView = 34
+	camera.CFrame = CFrame.lookAt(target + Vector3.new(0, boundsSize.Y * .015, -math.max(7, boundsSize.Y * 1.86)), target)
+	camera.Parent = viewport
+	viewport.CurrentCamera = camera
+	viewport.Visible = true
 end
 
 local function shortCode(name: string): string
@@ -388,11 +552,171 @@ function Controller.new(data: any)
 	local completedMatches=math.max(0,math.floor(tonumber(data.Setup and data.Setup.PlayabilityCompletedMatches)or 0))
 	local firstSession=data.WatchMode~=true and data.Setup and data.Setup.PlayabilityLegacyAccess~=true and(data.PresentationProfile=="Acquisition"or completedMatches<3)
 	local touchFirstSession=touchDevice and firstSession
-	local board = panel(gui, UserInputService.TouchEnabled and UDim2.fromOffset(16, math.max(86, topInset.Y + 62)) or UDim2.fromOffset(18, math.max(74, topInset.Y + 54)), UDim2.fromOffset(306, 84))
-	board.BackgroundTransparency = 0.12
+	local homeWingAccent = badgeColor(data.HomeColor, Color3.fromHex("FF3030"))
+	local awayWingAccent = badgeColor(data.AwayColor, Theme.Colors.Electric)
+	local board = panel(gui, UserInputService.TouchEnabled and UDim2.fromOffset(16, math.max(72, topInset.Y + 40)) or UDim2.fromOffset(22, math.max(72, topInset.Y + 48)), UDim2.fromOffset(412, 92))
+	board.BackgroundColor3 = Color3.fromHex("030706")
+	board.BackgroundTransparency = 1
 	board.Visible = false
+	board.ClipsDescendants = false
+	for _, child in board:GetChildren() do
+		if child:IsA("UIStroke") then
+			child.Transparency = 1
+		end
+	end
+	local boardGradient = Instance.new("UIGradient")
+	boardGradient.Name = "ScoreboardGlassGradient"
+	boardGradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromHex("1A0707")),
+		ColorSequenceKeypoint.new(.48, Color3.fromHex("050706")),
+		ColorSequenceKeypoint.new(1, Color3.fromHex("122308")),
+	})
+	boardGradient.Rotation = 18
+	boardGradient.Parent = board
+	local titlePlate = Instance.new("Frame")
+	titlePlate.Name = "ScoreboardTitlePlate"
+	titlePlate.AnchorPoint = Vector2.new(.5, 0)
+	titlePlate.BackgroundColor3 = Color3.fromHex("050706")
+	titlePlate.BackgroundTransparency = .04
+	titlePlate.BorderSizePixel = 0
+	titlePlate.Position = UDim2.new(.5, 0, 0, 0)
+	titlePlate.Size = UDim2.fromOffset(156, 20)
+	titlePlate.ZIndex = 14
+	titlePlate.Parent = board
+	corner(titlePlate, 5)
+	local titleStroke = limeStroke(titlePlate, 1, .5)
+	titleStroke.Color = Color3.fromHex("F5F7F2")
+	local titleText = label(titlePlate, "Ranked Match", UDim2.fromOffset(0, 2), UDim2.new(1, 0, 1, -4), 8)
+	titleText.TextXAlignment = Enum.TextXAlignment.Center
+	titleText.TextColor3 = Color3.fromHex("F8FFFA")
+	titleText.Font = Theme.Fonts.Strong
+	local titleLeftFin=Instance.new("Frame")
+	titleLeftFin.Name="ScoreboardTitleLeftFin"
+	titleLeftFin.BackgroundColor3=Color3.fromHex("050706")
+	titleLeftFin.BorderSizePixel=0
+	titleLeftFin.Position=UDim2.new(.5,-91,0,3)
+	titleLeftFin.Size=UDim2.fromOffset(28,15)
+	titleLeftFin.Rotation=8
+	titleLeftFin.ZIndex=13
+	titleLeftFin.Parent=board
+	corner(titleLeftFin,2)
+	local titleLeftStroke=stroke(titleLeftFin,Color3.fromHex("F5F7F2"),.58)
+	titleLeftStroke.Thickness=1
+	local titleRightFin=titleLeftFin:Clone()
+	titleRightFin.Name="ScoreboardTitleRightFin"
+	titleRightFin.Position=UDim2.new(.5,63,0,3)
+	titleRightFin.Rotation=-8
+	titleRightFin.Parent=board
+	local topRail = Instance.new("Frame")
+	topRail.Name = "ScoreboardTopRail"
+	topRail.BackgroundColor3 = homeWingAccent
+	topRail.BackgroundTransparency = .12
+	topRail.BorderSizePixel = 0
+	topRail.Position = UDim2.fromOffset(16, 10)
+	topRail.Size = UDim2.fromOffset(138, 3)
+	topRail.ZIndex = 15
+	topRail.Parent = board
+	corner(topRail, 2)
+	local bottomRail = topRail:Clone()
+	bottomRail.Name = "ScoreboardAwayTopRail"
+	bottomRail.BackgroundColor3 = awayWingAccent
+	bottomRail.BackgroundTransparency = .08
+	bottomRail.Position = UDim2.new(1, -154, 0, 10)
+	bottomRail.Size = UDim2.fromOffset(138, 3)
+	bottomRail.Parent = board
+	local leftTab = Instance.new("Frame")
+	leftTab.Name = "ScoreboardLeftTab"
+	leftTab.BackgroundColor3 = Color3.fromHex("FFFFFF")
+	leftTab.BackgroundTransparency = .02
+	leftTab.BorderSizePixel = 0
+	leftTab.Position = UDim2.fromOffset(0, 10)
+	leftTab.Size = UDim2.fromOffset(174, 60)
+	leftTab.ZIndex = 9
+	leftTab.Parent = board
+	corner(leftTab, 8)
+	local leftWingStroke = stroke(leftTab, Color3.fromHex("F5F7F2"), .52)
+	leftWingStroke.Thickness = 1.4
+	local leftWingGradient = Instance.new("UIGradient")
+	leftWingGradient.Name = "HomeWingGradient"
+	leftWingGradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, homeWingAccent:Lerp(Color3.fromHex("050706"), .35)),
+		ColorSequenceKeypoint.new(.28, homeWingAccent:Lerp(Color3.fromHex("050706"), .56)),
+		ColorSequenceKeypoint.new(.72, Color3.fromHex("050706")),
+		ColorSequenceKeypoint.new(1, Color3.fromHex("11140E")),
+	})
+	leftWingGradient.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, .08),
+		NumberSequenceKeypoint.new(.42, .16),
+		NumberSequenceKeypoint.new(1, .06),
+	})
+	leftWingGradient.Rotation = 12
+	leftWingGradient.Parent = leftTab
+	local rightTab = leftTab:Clone()
+	rightTab.Name = "ScoreboardRightTab"
+	rightTab.Position = UDim2.new(1, -174, 0, 10)
+	rightTab.Parent = board
+	local rightWingGradient = rightTab:FindFirstChild("HomeWingGradient")
+	if rightWingGradient and rightWingGradient:IsA("UIGradient") then
+		rightWingGradient.Name = "AwayWingGradient"
+		rightWingGradient.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromHex("11140E")),
+			ColorSequenceKeypoint.new(.28, Color3.fromHex("050706")),
+			ColorSequenceKeypoint.new(.72, awayWingAccent:Lerp(Color3.fromHex("050706"), .5)),
+			ColorSequenceKeypoint.new(1, awayWingAccent:Lerp(Color3.fromHex("050706"), .35)),
+		})
+		rightWingGradient.Rotation = -12
+	end
+	local leftOuterShell=Instance.new("Frame")
+	leftOuterShell.Name="ScoreboardHomeOuterShell"
+	leftOuterShell.BackgroundColor3=homeWingAccent:Lerp(Color3.fromHex("050706"),.52)
+	leftOuterShell.BorderSizePixel=0
+	leftOuterShell.Position=UDim2.fromOffset(-5,14)
+	leftOuterShell.Size=UDim2.fromOffset(28,51)
+	leftOuterShell.Rotation=-8
+	leftOuterShell.ZIndex=8
+	leftOuterShell.Parent=board
+	corner(leftOuterShell,3)
+	local leftShellStroke=stroke(leftOuterShell,homeWingAccent,.16)
+	leftShellStroke.Thickness=1.2
+	local rightOuterShell=leftOuterShell:Clone()
+	rightOuterShell.Name="ScoreboardAwayOuterShell"
+	rightOuterShell.BackgroundColor3=awayWingAccent:Lerp(Color3.fromHex("050706"),.52)
+	rightOuterShell.Position=UDim2.new(1,-23,0,14)
+	rightOuterShell.Rotation=8
+	rightOuterShell.Parent=board
+	local rightShellStroke=rightOuterShell:FindFirstChildOfClass("UIStroke")
+	if rightShellStroke then rightShellStroke.Color=awayWingAccent end
+	local leftEdgeBlade=Instance.new("Frame")
+	leftEdgeBlade.Name="ScoreboardHomeEdgeBlade"
+	leftEdgeBlade.BackgroundColor3=homeWingAccent
+	leftEdgeBlade.BorderSizePixel=0
+	leftEdgeBlade.Position=UDim2.fromOffset(3,16)
+	leftEdgeBlade.Size=UDim2.fromOffset(3,45)
+	leftEdgeBlade.Rotation=-8
+	leftEdgeBlade.ZIndex=16
+	leftEdgeBlade.Parent=board
+	local rightEdgeBlade=leftEdgeBlade:Clone()
+	rightEdgeBlade.Name="ScoreboardAwayEdgeBlade"
+	rightEdgeBlade.BackgroundColor3=awayWingAccent
+	rightEdgeBlade.Position=UDim2.new(1,-6,0,16)
+	rightEdgeBlade.Rotation=8
+	rightEdgeBlade.Parent=board
+	local leftLowerAccent = Instance.new("Frame")
+	leftLowerAccent.Name = "ScoreboardHomeLowerAccent"
+	leftLowerAccent.BackgroundColor3 = homeWingAccent
+	leftLowerAccent.BorderSizePixel = 0
+	leftLowerAccent.Position = UDim2.fromOffset(12, 67)
+	leftLowerAccent.Size = UDim2.fromOffset(140, 4)
+	leftLowerAccent.ZIndex = 15
+	leftLowerAccent.Parent = board
+	corner(leftLowerAccent, 3)
+	local rightLowerAccent = leftLowerAccent:Clone()
+	rightLowerAccent.Name = "ScoreboardAwayLowerAccent"
+	rightLowerAccent.BackgroundColor3 = awayWingAccent
+	rightLowerAccent.Position = UDim2.new(1, -152, 0, 67)
+	rightLowerAccent.Parent = board
 	local scoreScale = Instance.new("UIScale")
-	scoreScale.Scale = UserInputService.TouchEnabled and 1.08 or 1.04
+	scoreScale.Scale = 1
 	scoreScale.Parent = board
 	local strip: Frame? = nil
 	local stripTop: TextLabel? = nil
@@ -401,40 +725,138 @@ function Controller.new(data: any)
 	main.Name = "ScoreMain"
 	main.BackgroundTransparency = 1
 	main.BorderSizePixel = 0
-	main.Position = UDim2.fromOffset(10, 8)
-	main.Size = UDim2.new(1, -20, 0, 44)
+	main.Position = UDim2.fromOffset(0, 10)
+	main.Size = UDim2.new(1, 0, 0, 60)
 	main.ZIndex = 11
 	main.Parent = board
 	local clockPanel = Instance.new("Frame")
 	clockPanel.Name = "ClockPanel"
 	clockPanel.BackgroundTransparency = 1
 	clockPanel.BorderSizePixel = 0
-	clockPanel.Position = UDim2.fromOffset(10, 52)
-	clockPanel.Size = UDim2.new(1, -20, 0, 24)
+	clockPanel.Position = UDim2.new(.5, -57, 0, 60)
+	clockPanel.Size = UDim2.fromOffset(114, 28)
 	clockPanel.ZIndex = 11
 	clockPanel.Parent = board
+	local centerScorePlate = Instance.new("Frame")
+	centerScorePlate.Name = "CenterScorePlate"
+	centerScorePlate.AnchorPoint = Vector2.new(.5, 0)
+	centerScorePlate.BackgroundColor3 = Color3.fromHex("07110F")
+	centerScorePlate.BackgroundTransparency = .02
+	centerScorePlate.BorderSizePixel = 0
+	centerScorePlate.Position = UDim2.new(.5, 0, 0, 2)
+	centerScorePlate.Size = UDim2.fromOffset(142, 56)
+	centerScorePlate.ZIndex = 10
+	centerScorePlate.Parent = main
+	corner(centerScorePlate, 6)
+	local leftScoreWedge=Instance.new("Frame")
+	leftScoreWedge.Name="CenterScoreLeftWedge"
+	leftScoreWedge.BackgroundColor3=Color3.fromHex("07110F")
+	leftScoreWedge.BorderSizePixel=0
+	leftScoreWedge.Position=UDim2.new(.5,-83,0,5)
+	leftScoreWedge.Size=UDim2.fromOffset(30,48)
+	leftScoreWedge.Rotation=-9
+	leftScoreWedge.ZIndex=9
+	leftScoreWedge.Parent=main
+	corner(leftScoreWedge,2)
+	local leftWedgeStroke=stroke(leftScoreWedge,Color3.fromHex("F8FFFA"),.56)
+	leftWedgeStroke.Thickness=1
+	local rightScoreWedge=leftScoreWedge:Clone()
+	rightScoreWedge.Name="CenterScoreRightWedge"
+	rightScoreWedge.Position=UDim2.new(.5,53,0,5)
+	rightScoreWedge.Rotation=9
+	rightScoreWedge.Parent=main
+	local centerStroke = Instance.new("UIStroke")
+	centerStroke.Color = Color3.fromHex("F8FFFA")
+	centerStroke.Transparency = .38
+	centerStroke.Thickness = 1.2
+	centerStroke.Parent = centerScorePlate
+	local scorePlateGradient = Instance.new("UIGradient")
+	scorePlateGradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromHex("0B2220")),
+		ColorSequenceKeypoint.new(.55, Color3.fromHex("050706")),
+		ColorSequenceKeypoint.new(1, Color3.fromHex("121A10")),
+	})
+	scorePlateGradient.Rotation = 90
+	scorePlateGradient.Parent = centerScorePlate
+	local clockTrack = Instance.new("Frame")
+	clockTrack.Name = "ClockTrack"
+	clockTrack.AnchorPoint = Vector2.new(.5, 0)
+	clockTrack.BackgroundColor3 = Color3.fromHex("081210")
+	clockTrack.BackgroundTransparency = .04
+	clockTrack.BorderSizePixel = 0
+	clockTrack.Position = UDim2.new(.5, 0, 0, 0)
+	clockTrack.Size = UDim2.fromOffset(102, 26)
+	clockTrack.ZIndex = 10
+	clockTrack.Parent = clockPanel
+	corner(clockTrack, 5)
+	clockPanel.ClipsDescendants=false
+	local clockLeftWing=Instance.new("Frame")
+	clockLeftWing.Name="ClockLeftWing"
+	clockLeftWing.BackgroundColor3=Color3.fromHex("081210")
+	clockLeftWing.BorderSizePixel=0
+	clockLeftWing.Position=UDim2.fromOffset(-4,3)
+	clockLeftWing.Size=UDim2.fromOffset(25,21)
+	clockLeftWing.Rotation=-10
+	clockLeftWing.ZIndex=9
+	clockLeftWing.Parent=clockPanel
+	corner(clockLeftWing,2)
+	local clockLeftStroke=stroke(clockLeftWing,Theme.Colors.Electric,.42)
+	clockLeftStroke.Thickness=1
+	local clockRightWing=clockLeftWing:Clone()
+	clockRightWing.Name="ClockRightWing"
+	clockRightWing.Position=UDim2.new(1,-21,0,3)
+	clockRightWing.Rotation=10
+	clockRightWing.Parent=clockPanel
+	local clockTrackStroke = Instance.new("UIStroke")
+	clockTrackStroke.Color = Theme.Colors.Electric
+	clockTrackStroke.Transparency = .18
+	clockTrackStroke.Thickness = 1.3
+	clockTrackStroke.Parent = clockTrack
 	local clockAccent: Frame? = nil
-	local homeCode = label(main, shortCode(data.Home), UDim2.fromOffset(0, 5), UDim2.fromOffset(58, 28), 20)
-	homeCode.TextColor3 = Theme.Colors.White
-	local awayCode = label(main, shortCode(data.Away), UDim2.new(1, -58, 0, 5), UDim2.fromOffset(58, 28), 20)
-	awayCode.TextXAlignment = Enum.TextXAlignment.Right
-	awayCode.TextColor3 = Theme.Colors.White
-	local homeBadge = label(main, string.sub(tostring(data.HomeLogo or shortCode(data.Home)), 1, 2), UDim2.fromOffset(61, 4), UDim2.fromOffset(30, 30), 12)
+	local homeCode = label(main, shortCode(data.Home), UDim2.fromOffset(82, 15), UDim2.fromOffset(66, 30), 18)
+	homeCode.TextColor3 = Color3.fromHex("F8FFFA")
+	homeCode.Font = Theme.Fonts.Strong
+	local awayCode = label(main, shortCode(data.Away), UDim2.new(1, -71, 0, 15), UDim2.fromOffset(66, 30), 18)
+	awayCode.TextXAlignment = Enum.TextXAlignment.Left
+	awayCode.TextColor3 = Color3.fromHex("F8FFFA")
+	awayCode.Font = Theme.Fonts.Strong
+	local homeBadge = label(main, string.sub(tostring(data.HomeLogo or shortCode(data.Home)), 1, 2), UDim2.fromOffset(37, 8), UDim2.fromOffset(30, 42), 11)
 	homeBadge.TextXAlignment = Enum.TextXAlignment.Center;homeBadge.BackgroundColor3=badgeColor(data.HomeColor,Theme.Colors.Electric);homeBadge.BackgroundTransparency=0;homeBadge.TextColor3=Theme.Colors.Black;renderTeamBadge(homeBadge,data,"Home",1)
-	local awayBadge = label(main, string.sub(tostring(data.AwayLogo or shortCode(data.Away)), 1, 2), UDim2.new(1, -91, 0, 4), UDim2.fromOffset(30, 30), 12)
+	local awayBadge = label(main, string.sub(tostring(data.AwayLogo or shortCode(data.Away)), 1, 2), UDim2.new(1, -116, 0, 8), UDim2.fromOffset(30, 42), 11)
 	awayBadge.TextXAlignment = Enum.TextXAlignment.Center;awayBadge.BackgroundColor3=badgeColor(data.AwayColor,Theme.Colors.Silver);awayBadge.BackgroundTransparency=0;awayBadge.TextColor3=Theme.Colors.Black;renderTeamBadge(awayBadge,data,"Away",1)
-	local homeScoreLabel = label(main, "0", UDim2.new(.5, -44, 0, 0), UDim2.fromOffset(34, 38), 27)
+	local homeScoreLabel = label(main, "0", UDim2.new(.5, -58, 0, 0), UDim2.fromOffset(45, 56), 34)
 	homeScoreLabel.TextXAlignment = Enum.TextXAlignment.Center
-	local separator = label(main, "-", UDim2.new(.5, -8, 0, 0), UDim2.fromOffset(16, 38), 24)
+	homeScoreLabel.TextColor3 = Color3.fromHex("F8FFFA")
+	homeScoreLabel.ZIndex = 13
+	local separator = label(main, "-", UDim2.new(.5, -10, 0, 0), UDim2.fromOffset(20, 56), 30)
 	separator.TextXAlignment = Enum.TextXAlignment.Center
-	separator.TextColor3 = Theme.Colors.Silver
-	local awayScoreLabel = label(main, "0", UDim2.new(.5, 10, 0, 0), UDim2.fromOffset(34, 38), 27)
+	separator.TextColor3 = Color3.fromHex("F8FFFA")
+	separator.ZIndex = 13
+	local awayScoreLabel = label(main, "0", UDim2.new(.5, 13, 0, 0), UDim2.fromOffset(45, 56), 34)
 	awayScoreLabel.TextXAlignment = Enum.TextXAlignment.Center
+	awayScoreLabel.TextColor3 = Color3.fromHex("F8FFFA")
+	awayScoreLabel.ZIndex = 13
 	local score = label(main, "", UDim2.fromOffset(0, 0), UDim2.fromOffset(1, 1), 1)
 	score.Visible = false
-	local clock = label(clockPanel, "00:00", UDim2.fromOffset(0, 0), UDim2.new(1, 0, 1, 0), 16)
+	local clock = label(clockPanel, "00:00", UDim2.fromOffset(0, 1), UDim2.new(1, 0, 1, -2), 18)
 	clock.TextXAlignment = Enum.TextXAlignment.Center
 	clock.TextColor3 = Theme.Colors.Electric
+	clock.ZIndex = 13
+	local homeScoreNotch=Instance.new("Frame")
+	homeScoreNotch.Name="HomeScoreNotch"
+	homeScoreNotch.BackgroundColor3=homeWingAccent
+	homeScoreNotch.BorderSizePixel=0
+	homeScoreNotch.Position=UDim2.new(.5,-88,0,53)
+	homeScoreNotch.Size=UDim2.fromOffset(30,3)
+	homeScoreNotch.Rotation=8
+	homeScoreNotch.ZIndex=16
+	homeScoreNotch.Parent=main
+	local awayScoreNotch=homeScoreNotch:Clone()
+	awayScoreNotch.Name="AwayScoreNotch"
+	awayScoreNotch.BackgroundColor3=awayWingAccent
+	awayScoreNotch.Position=UDim2.new(.5,58,0,53)
+	awayScoreNotch.Rotation=-8
+	awayScoreNotch.Parent=main
 	local possession = label(board, "", UDim2.fromOffset(84, 78), UDim2.new(1, -96, 0, 20), 12)
 	possession.TextColor3 = Theme.Colors.Silver
 	possession.Visible = false
@@ -500,22 +922,42 @@ function Controller.new(data: any)
 		awayScoreLabel.TextSize = touchDevice and 25 or 27
 		awayScoreLabel.ZIndex = board.ZIndex + 6
 	end
-	local shotModePanel=panel(gui,UDim2.fromOffset(18,math.max(166,topInset.Y+146)),UDim2.fromOffset(172,104))
+	local shotModePanel=panel(gui,UDim2.new(1,-28,1,-28),UDim2.fromOffset(172,60))
 	shotModePanel.Name="ShotModePanel"
-	shotModePanel.BackgroundTransparency=.16
+	shotModePanel.AnchorPoint=Vector2.new(1,1)
+	shotModePanel.BackgroundColor3=Color3.fromHex("050706")
+	shotModePanel.BackgroundTransparency=.06
 	shotModePanel.Visible=data.WatchMode~=true and not touchFirstSession
+	glassGradient(shotModePanel,"ShotTypeGlassGradient",12)
+	local shotModeStroke = limeStroke(shotModePanel,1.2,.28)
+	shotModeStroke.Color = Color3.fromHex("F8FFFA")
 	local shotModeTitle=label(shotModePanel,"SHOT TYPE",UDim2.fromOffset(12,8),UDim2.new(1,-24,0,16),8)
-	shotModeTitle.TextColor3=Theme.Colors.Muted
+	shotModeTitle.TextColor3=Color3.fromHex("F8FFFA")
 	shotModeTitle.Font=Theme.Fonts.Strong
+	for rowIndex = 0, 5 do
+		for columnIndex = 0, 7 do
+			if rowIndex + columnIndex > 6 then
+				local dot = Instance.new("Frame")
+				dot.Name = "ShotModeDot"
+				dot.BackgroundColor3 = Theme.Colors.Electric
+				dot.BackgroundTransparency = .08 + math.clamp((columnIndex - rowIndex) * .04, 0, .32)
+				dot.BorderSizePixel = 0
+				dot.Position = UDim2.new(1, -58 + columnIndex * 6, 1, -42 + rowIndex * 5)
+				dot.Size = UDim2.fromOffset(2, 2)
+				dot.ZIndex = shotModePanel.ZIndex + 2
+				dot.Parent = shotModePanel
+			end
+		end
+	end
 	local shotModeRows:any={}
 	for index,spec in ipairs({{"Normal","Z - NORMAL"},{"Finesse","X - FINESSE"},{"LowDriven","C - LOW DRIVEN"}})do
 		local row=Instance.new("TextLabel")
 		row.Name="ShotMode_"..spec[1]
 		row.BackgroundColor3=Theme.Colors.Black
-		row.BackgroundTransparency=.35
+		row.BackgroundTransparency=.28
 		row.BorderSizePixel=0
-		row.Position=UDim2.fromOffset(10,26+(index-1)*23)
-		row.Size=UDim2.new(1,-20,0,19)
+		row.Position=UDim2.fromOffset(10,28)
+		row.Size=UDim2.new(1,-20,0,22)
 		row.Text=spec[2]
 		row.TextColor3=Theme.Colors.Silver
 		row.TextSize=9
@@ -524,6 +966,9 @@ function Controller.new(data: any)
 		row.ZIndex=shotModePanel.ZIndex+1
 		row.Parent=shotModePanel
 		corner(row,4)
+		local rowStroke=limeStroke(row,1,.72)
+		rowStroke.Color=Color3.fromHex("F8FFFA")
+		row.Visible=index==1
 		shotModeRows[spec[1]]=row
 	end
 	if touchDevice and not touchFirstSession then
@@ -533,10 +978,6 @@ function Controller.new(data: any)
 		shotModeTitle.Text="NORMAL SHOT"
 		shotModeTitle.TextColor3=Theme.Colors.Electric
 		for _,row in shotModeRows do row.Visible=false end
-	elseif firstSession then
-		shotModePanel.Size=UDim2.fromOffset(172,52)
-		shotModeRows.Finesse.Visible=false
-		shotModeRows.LowDriven.Visible=false
 	end
 	local scorerPanel = Instance.new("Frame")
 	scorerPanel.Name = "KickoffScorerPanel"
@@ -574,35 +1015,74 @@ function Controller.new(data: any)
 	banner.Visible = false
 	corner(banner, 6)
 
-	local activePanel = panel(gui, UDim2.new(0, 22, 1, -92), UDim2.fromOffset(270, 64))
+	local activePanel = panel(gui, UDim2.new(0, 28, 1, -158), UDim2.fromOffset(290, 112))
 	activePanel.Visible = false
+	activePanel.BackgroundColor3=Color3.fromHex("050706")
+	activePanel.BackgroundTransparency=.05
+	glassGradient(activePanel,"ActivePlayerGlassGradient",0)
+	local activePanelStroke=limeStroke(activePanel,1.2,.5)
+	activePanelStroke.Color=Color3.fromHex("F8FFFA")
 	local controlledSide = data.ControlledSide == "Away" and "Away" or "Home"
 	local opponentSide = controlledSide == "Home" and "Away" or "Home"
 	local activeLogo = controlledSide == "Away" and data.AwayLogo or data.HomeLogo
 	local activeTeamName = controlledSide == "Away" and data.Away or data.Home
-	local activeBadge = label(activePanel,string.sub(tostring(activeLogo or shortCode(activeTeamName)),1,2),UDim2.fromOffset(8,11),UDim2.fromOffset(42,42),13)
-	activeBadge.TextXAlignment=Enum.TextXAlignment.Center;activeBadge.BackgroundColor3=badgeColor(controlledSide=="Away"and data.AwayColor or data.HomeColor,Theme.Colors.Electric);activeBadge.BackgroundTransparency=0.08;activeBadge.TextColor3=Theme.Colors.Black;corner(activeBadge,21);renderTeamBadge(activeBadge,data,controlledSide,2)
-	local activeName = label(activePanel, "ACTIVE PLAYER", UDim2.fromOffset(60, 34), UDim2.new(1, -154, 0, 20), 12)
+	local activeKitData = controlledSide == "Away" and data.AwayKitData or data.HomeKitData
+	local playerCardRail=Instance.new("Frame")
+	playerCardRail.Name="PlayerCardRail"
+	playerCardRail.BackgroundColor3=Theme.Colors.Electric
+	playerCardRail.BorderSizePixel=0
+	playerCardRail.Position=UDim2.fromOffset(0,0)
+	playerCardRail.Size=UDim2.fromOffset(42,3)
+	playerCardRail.ZIndex=activePanel.ZIndex+2
+	playerCardRail.Parent=activePanel
+	corner(playerCardRail,4)
+	for dotIndex=0,8 do
+		local dot=Instance.new("Frame")
+		dot.Name="PlayerCardDot"
+		dot.BackgroundColor3=Theme.Colors.Electric
+		dot.BackgroundTransparency=.2+dotIndex*.07
+		dot.BorderSizePixel=0
+		dot.Position=UDim2.fromOffset(5+(dotIndex%3)*7,82+math.floor(dotIndex/3)*6)
+		dot.Size=UDim2.fromOffset(2,2)
+		dot.ZIndex=activePanel.ZIndex+4
+		dot.Parent=activePanel
+	end
+	local activeBadge = label(activePanel,string.sub(tostring(activeLogo or shortCode(activeTeamName)),1,2),UDim2.fromOffset(13,15),UDim2.fromOffset(78,82),13)
+	activeBadge.TextXAlignment=Enum.TextXAlignment.Center;activeBadge.BackgroundColor3=badgeColor(controlledSide=="Away"and data.AwayColor or data.HomeColor,Theme.Colors.Electric);activeBadge.BackgroundTransparency=0.08;activeBadge.TextColor3=Theme.Colors.Black;corner(activeBadge,8);renderTeamBadge(activeBadge,data,controlledSide,2)
+	limeStroke(activeBadge,2,.05)
+	local activePortrait=Instance.new("ViewportFrame")
+	activePortrait.Name="ActivePlayerPortrait"
+	activePortrait.BackgroundTransparency=1
+	activePortrait.Position=UDim2.fromOffset(8,7)
+	activePortrait.Size=UDim2.fromOffset(88,96)
+	activePortrait.Ambient=Color3.fromHex("FFFFFF")
+	activePortrait.LightColor=Color3.fromHex("FFFFFF")
+	activePortrait.LightDirection=Vector3.new(-.45,-.65,-1)
+	activePortrait.ZIndex=activePanel.ZIndex+5
+	activePortrait.Visible=false
+	activePortrait.Parent=activePanel
+	local activeName = label(activePanel, "ACTIVE PLAYER", UDim2.fromOffset(112, 33), UDim2.new(1, -124, 0, 24), 13)
 	activeName.TextScaled = true
 	activeName.TextTruncate = Enum.TextTruncate.AtEnd
 	local activeNameConstraint = Instance.new("UITextSizeConstraint")
 	activeNameConstraint.MinTextSize = 7
-	activeNameConstraint.MaxTextSize = 12
+	activeNameConstraint.MaxTextSize = 13
 	activeNameConstraint.Parent = activeName
-	local activeState = label(activePanel, "ST  9", UDim2.fromOffset(60, 7), UDim2.new(1, -70, 0, 17), 9)
+	local activeState = label(activePanel, "ST  9", UDim2.fromOffset(112, 12), UDim2.new(1, -124, 0, 18), 10)
 	activeState.TextColor3 = Theme.Colors.Electric
-	local rating = label(activePanel, "", UDim2.new(1, -92, 0, 35), UDim2.fromOffset(80, 16), 8)
-	rating.TextXAlignment = Enum.TextXAlignment.Right
+	local rating = label(activePanel, "", UDim2.fromOffset(112, 65), UDim2.new(1, -124, 0, 16), 9)
+	rating.TextXAlignment = Enum.TextXAlignment.Left
 	rating.TextColor3 = Theme.Colors.Silver
 	local stamina = Instance.new("Frame")
 	stamina.Name = "SprintEnergyBar"
-	stamina.Position = UDim2.fromOffset(60, 27)
-	stamina.Size = UDim2.new(1, -72, 0, 6)
+	stamina.Position = UDim2.fromOffset(112, 91)
+	stamina.Size = UDim2.new(1, -124, 0, 8)
 	stamina.BackgroundColor3 = Theme.Colors.Gunmetal
+	stamina.BackgroundTransparency = .05
 	stamina.BorderSizePixel = 0
 	stamina.Parent = activePanel
 	corner(stamina, 3)
-	local sprintLabel = label(activePanel, "SPRINT", UDim2.fromOffset(60, 18), UDim2.fromOffset(52, 9), 6)
+	local sprintLabel = label(activePanel, "SPRINT", UDim2.fromOffset(112, 81), UDim2.fromOffset(52, 9), 6)
 	sprintLabel.TextColor3 = Theme.Colors.Muted
 	local staminaFill = Instance.new("Frame")
 	staminaFill.Name = "SprintEnergyFill"
@@ -613,8 +1093,13 @@ function Controller.new(data: any)
 	staminaFill.Parent = stamina
 	corner(staminaFill, 3)
 
-	local targetPanel = panel(gui, UDim2.new(1, -272, 1, -92), UDim2.fromOffset(250, 64))
+	local targetPanel = panel(gui, UDim2.new(1, -272, 1, -170), UDim2.fromOffset(250, 64))
 	targetPanel.Visible = false
+	targetPanel.BackgroundColor3=Color3.fromHex("050706")
+	targetPanel.BackgroundTransparency=.05
+	glassGradient(targetPanel,"TargetPlayerGlassGradient",0)
+	local targetPanelStroke=limeStroke(targetPanel,1.2,.46)
+	targetPanelStroke.Color=Color3.fromHex("F8FFFA")
 	local opponentLogo = opponentSide == "Away" and data.AwayLogo or data.HomeLogo
 	local opponentTeamName = opponentSide == "Away" and data.Away or data.Home
 	local opponentBadge = label(targetPanel,string.sub(tostring(opponentLogo or shortCode(opponentTeamName)),1,2),UDim2.new(1,-50,0,11),UDim2.fromOffset(42,42),13)
@@ -634,9 +1119,13 @@ function Controller.new(data: any)
 	pressureFill.BorderSizePixel = 0
 	pressureFill.Parent = pressure
 
-	local charge = panel(gui, UDim2.new(0, 22, 1, -24), UDim2.fromOffset(270, 18))
+	local charge = panel(gui, UDim2.new(0, 22, 1, -22), UDim2.fromOffset(290, 18))
 	charge.ZIndex = 18
 	charge.Visible = false
+	charge.BackgroundColor3=Color3.fromHex("050706")
+	charge.BackgroundTransparency=.05
+	local chargeStroke=limeStroke(charge,1,.42)
+	chargeStroke.Color=Color3.fromHex("F8FFFA")
 	local chargeLabel = label(charge, "SHOT POWER", UDim2.fromOffset(7, 2), UDim2.new(1, -14, 0, 11), 7)
 	chargeLabel.TextXAlignment = Enum.TextXAlignment.Center
 	local sweetZone = Instance.new("Frame")
@@ -702,27 +1191,55 @@ function Controller.new(data: any)
 	local pauseButton = Instance.new("TextButton")
 	pauseButton.Name = "PauseQueueButton"
 	pauseButton.AnchorPoint = Vector2.new(1, 0)
-	pauseButton.Position = UDim2.new(1, -24, 0, 112)
-	pauseButton.Size = UDim2.fromOffset(54, 44)
-	pauseButton.BackgroundColor3 = Color3.fromHex("07110F")
+	pauseButton.Position = UDim2.new(1, -40, 0, math.max(76, topInset.Y + 52))
+	pauseButton.Size = UDim2.fromOffset(112, 40)
+	pauseButton.BackgroundColor3 = Color3.fromHex("050706")
+	pauseButton.BackgroundTransparency = .02
 	pauseButton.BorderSizePixel = 0
 	pauseButton.AutoButtonColor = false
-	pauseButton.Text = PAUSE_BUTTON_TEXT
+	pauseButton.Text = "MENU"
 	pauseButton.TextColor3 = Theme.Colors.White
-	pauseButton.TextSize = 18
+	pauseButton.TextSize = 11
 	pauseButton.Font = Theme.Fonts.Display
+	pauseButton.TextXAlignment = Enum.TextXAlignment.Right
+	pauseButton.TextStrokeColor3 = Color3.fromHex("050706")
+	pauseButton.TextStrokeTransparency = .5
 	pauseButton.ZIndex = 42
 	pauseButton.Selectable = true
 	pauseButton.Visible = data.WatchMode ~= true
 	pauseButton.Parent = gui
-	corner(pauseButton, 9)
-	local pauseStroke=stroke(pauseButton,Theme.Colors.Electric,.1)
-	pauseStroke.Thickness=2
+	corner(pauseButton, 15)
+	local pauseStroke=stroke(pauseButton,Color3.fromHex("F8FFFA"),.22)
+	pauseStroke.Thickness=1.2
+	local menuPadding=Instance.new("UIPadding")
+	menuPadding.PaddingRight=UDim.new(0,13)
+	menuPadding.Parent=pauseButton
+	local menuIcon=Instance.new("ImageLabel")
+	menuIcon.Name="MenuBarIcon"
+	menuIcon.BackgroundTransparency=1
+	menuIcon.Image="rbxassetid://140269914517426"
+	menuIcon.Position=UDim2.fromOffset(13,9)
+	menuIcon.Size=UDim2.fromOffset(22,22)
+	menuIcon.ImageColor3=Color3.fromHex("F8FFFA")
+	menuIcon.ImageTransparency=.82
+	menuIcon.ZIndex=43
+	menuIcon.Parent=pauseButton
+	for index=0,2 do
+		local menuBar=Instance.new("Frame")
+		menuBar.Name="MenuBar"..tostring(index+1)
+		menuBar.BackgroundColor3=Color3.fromHex("F8FFFA")
+		menuBar.BorderSizePixel=0
+		menuBar.Position=UDim2.fromOffset(14,11+index*7)
+		menuBar.Size=UDim2.fromOffset(20,3)
+		menuBar.ZIndex=44
+		menuBar.Parent=pauseButton
+		corner(menuBar,2)
+	end
 	local pauseAccent=Instance.new("Frame")
 	pauseAccent.Name="PauseAccent"
 	pauseAccent.AnchorPoint=Vector2.new(.5,1)
-	pauseAccent.Position=UDim2.new(.5,0,1,-7)
-	pauseAccent.Size=UDim2.new(1,-18,0,4)
+	pauseAccent.Position=UDim2.new(.5,0,1,-4)
+	pauseAccent.Size=UDim2.new(1,-26,0,2)
 	pauseAccent.BackgroundColor3=Theme.Colors.Electric
 	pauseAccent.BorderSizePixel=0
 	pauseAccent.ZIndex=43
@@ -738,6 +1255,7 @@ function Controller.new(data: any)
 		ClockPanel = clockPanel,
 		ClockAccent = clockAccent,
 		ActivePanel = activePanel,
+		PlayerCardRail = playerCardRail,
 		ScorerPanel = scorerPanel,
 		ScorerPortrait = scorerPortrait,
 		ScorerMinute = scorerMinute,
@@ -779,10 +1297,12 @@ function Controller.new(data: any)
 		TouchDevice=touchDevice,
 		WatchMode=data.WatchMode==true,
 		TouchFirstSession=touchFirstSession==true,
-		TouchCompactShotMode=touchDevice and not touchFirstSession,
+		TouchCompactShotMode=touchDevice,
 		ActiveName = activeName,
 		ActiveState = activeState,
 		ActiveBadge=activeBadge,
+		ActivePortrait=activePortrait,
+		ActiveKitData=activeKitData,
 		Rating=rating,
 		ActiveModel = nil,
 		TargetPanel = targetPanel,
@@ -826,25 +1346,39 @@ function Controller:ApplyDeviceProfile(settings:any?)
 	local actionsLeft=actionHand=="Left"
 	self.Charge.Position=actionsLeft and UDim2.new(0,18,1,-310)or UDim2.new(1,-288,1,-310)
 	self.QueuedAction.Position=actionsLeft and UDim2.new(0,18,1,-338)or UDim2.new(1,-148,1,-338)
-	if self.TouchFirstSession then
-		self.ActivePanel.Size=UDim2.fromOffset(172,34)
-		self.ActivePanelPosition=actionsLeft and UDim2.new(1,-190,1,-245)or UDim2.new(0,18,1,-245)
-		self.ActiveBadge.Visible=false
-		self.ActiveName.Visible=false
-		self.ActiveState.Visible=false
-		self.Rating.Visible=false
-		self.SprintLabel.Text="SPRINT ENERGY"
-		self.SprintLabel.Position=UDim2.fromOffset(10,4)
-		self.SprintLabel.Size=UDim2.new(1,-20,0,10)
-		self.SprintBar.Position=UDim2.fromOffset(10,19)
-		self.SprintBar.Size=UDim2.new(1,-20,0,5)
-		self.ShotModePanel.Visible=false
-		self.TargetPanel.Visible=false
-		self.SuppressTargetPanel=true
-	else
-		self.ActivePanelPosition=UDim2.new(0,22,1,-92)
-		self.ShotModePanel.Visible=not self.WatchMode
+	self.ActivePanel.Size=UDim2.fromOffset(236,90)
+	self.ActivePanelPosition=actionsLeft and UDim2.new(1,-254,1,-300)or UDim2.new(0,18,1,-300)
+	self.ActiveBadge.Position=UDim2.fromOffset(10,10)
+	self.ActiveBadge.Size=UDim2.fromOffset(62,70)
+	self.ActiveBadge.Visible=true
+	self.ActivePortrait.Position=UDim2.fromOffset(6,5)
+	self.ActivePortrait.Size=UDim2.fromOffset(70,80)
+	if self.PlayerCardRail then
+		self.PlayerCardRail.Visible=true
+		self.PlayerCardRail.Size=UDim2.fromOffset(34,3)
 	end
+	for _,child in self.ActivePanel:GetChildren()do
+		if child.Name=="PlayerCardDot"then child.Visible=false end
+	end
+	self.ActiveState.Position=UDim2.fromOffset(88,9)
+	self.ActiveState.Size=UDim2.new(1,-100,0,15)
+	self.ActiveState.Visible=true
+	self.ActiveName.Position=UDim2.fromOffset(88,26)
+	self.ActiveName.Size=UDim2.new(1,-100,0,20)
+	self.ActiveName.Visible=true
+	local nameSizeConstraint=self.ActiveName:FindFirstChildOfClass("UITextSizeConstraint")
+	if nameSizeConstraint then nameSizeConstraint.MaxTextSize=10 end
+	self.Rating.Position=UDim2.fromOffset(88,50)
+	self.Rating.Size=UDim2.new(1,-100,0,13)
+	self.Rating.Visible=true
+	self.SprintLabel.Text="SPRINT"
+	self.SprintLabel.Position=UDim2.fromOffset(88,65)
+	self.SprintLabel.Size=UDim2.fromOffset(48,8)
+	self.SprintBar.Position=UDim2.fromOffset(88,76)
+	self.SprintBar.Size=UDim2.new(1,-100,0,6)
+	self.ShotModePanel.Visible=not self.WatchMode
+	self.TargetPanel.Visible=false
+	self.SuppressTargetPanel=true
 end
 
 function Controller:SetPauseButtonCallback(callback:()->())
@@ -1052,7 +1586,7 @@ function Controller:PlayPlayerPanelsIntro(force: boolean?)
 	local active = self.ActivePanel
 	if active then
 		active.Visible = true
-		local destination=self.ActivePanelPosition or UDim2.new(0,22,1,-92)
+		local destination=self.ActivePanelPosition or UDim2.new(0,28,1,-158)
 		active.Position = destination.X.Scale>.5 and UDim2.new(1,24,destination.Y.Scale,destination.Y.Offset)or UDim2.new(0,-305,destination.Y.Scale,destination.Y.Offset)
 		active.BackgroundTransparency = 1
 		local scale = active:FindFirstChild("IntroScale") :: UIScale?
@@ -1105,9 +1639,15 @@ function Controller:SetShotMode(mode:string?)
 	end
 	for key,row in self.ShotModeRows or{}do
 		local active=key==mode
-		row.BackgroundTransparency=active and 0 or .35
-		row.BackgroundColor3=active and Theme.Colors.Electric or Theme.Colors.Black
-		row.TextColor3=active and Theme.Colors.Black or Theme.Colors.Silver
+		row.Visible=active
+		row.BackgroundTransparency=active and .02 or .28
+		row.BackgroundColor3=active and Color3.fromHex("111C09") or Theme.Colors.Black
+		row.TextColor3=active and Theme.Colors.Electric or Theme.Colors.Silver
+		local itemStroke=row:FindFirstChildOfClass("UIStroke")
+		if itemStroke then
+			itemStroke.Color=active and Theme.Colors.Electric or Color3.fromHex("F8FFFA")
+			itemStroke.Transparency=active and .08 or .72
+		end
 	end
 end
 
@@ -1146,7 +1686,7 @@ function Controller:SetGoldenGoalClock(active:boolean)
 		if self.GoldenGoalClockScale then self.GoldenGoalClockScale.Scale=1 end
 		if panel then panel.Rotation=0 end
 		if accent then accent.BackgroundColor3=Theme.Colors.Electric end
-		self.Clock.TextColor3=self.PlayMode and Theme.Colors.White or Theme.Colors.Electric
+		self.Clock.TextColor3=Color3.fromHex("F8FFFA")
 	end
 end
 
@@ -1200,8 +1740,9 @@ end
 
 function Controller:SetActivePlayer(name: string, position: string, model: Model?)
 	self.ActiveModel = model
+	renderModelPortrait(self.ActivePortrait,model,self.ActiveKitData)
 	self.ActiveName.Text = string.upper(name)
-	self.ActiveName.TextSize = 12
+	self.ActiveName.TextSize = self.TouchDevice and 10 or 13
 	local number = model and tonumber(model:GetAttribute("ShirtNumber")) or 0
 	self.ActiveState.Text = string.upper(position ~= "" and position or "--") .. "  " .. tostring(number)
 	self:UpdateActiveRating()
@@ -1227,7 +1768,7 @@ function Controller:SetStamina(value: number,endurance:number?)
 	else
 		self.SprintFullAt=nil
 	end
-	local visible=self.TouchFirstSession==true or self.SprintTutorial==true or self.SprintFullAt==nil or os.clock()-self.SprintFullAt<2
+	local visible=true
 	if self.SprintBar then self.SprintBar.Visible=visible end
 	if self.SprintLabel then self.SprintLabel.Visible=visible end
 end
@@ -1237,9 +1778,9 @@ function Controller:SetOpponent(model: Model?)
 	local wasVisible = self.TargetPanel.Visible
 	self.TargetPanel.Visible = model ~= nil
 	if model ~= nil and not wasVisible then
-		self.TargetPanel.Position = UDim2.new(1, 24, 1, -92)
+		self.TargetPanel.Position = UDim2.new(1, 24, 1, -170)
 		self.TargetPanel.BackgroundTransparency = 1
-		tween(self.TargetPanel, 0.26, {Position = UDim2.new(1, -272, 1, -92), BackgroundTransparency = 0.12}, Enum.EasingStyle.Back)
+		tween(self.TargetPanel, 0.26, {Position = UDim2.new(1, -272, 1, -170), BackgroundTransparency = 0.12}, Enum.EasingStyle.Back)
 	end
 	self.TargetKicker.TextColor3 = Color3.fromHex("FF6975")
 	self.PressureFill.BackgroundColor3 = Color3.fromHex("FF4D5A")
@@ -1461,7 +2002,7 @@ function Controller:ShowPauseQueue(playerName:string,queued:boolean)
 	local text=queued and(string.upper(playerName).." QUEUED A PAUSE")or(string.upper(playerName).." CANCELLED PAUSE QUEUE")
 	if self.PauseButton then
 		self.PauseButton.Text = PAUSE_BUTTON_TEXT
-		self.PauseButton.BackgroundColor3 = queued and Color3.fromHex("1E2228") or Color3.fromHex("07110F")
+		self.PauseButton.BackgroundColor3 = Color3.fromHex("050706")
 		self.PauseButton.TextColor3 = Theme.Colors.White
 	end
 	local line=label(box,text,UDim2.fromOffset(12,7),UDim2.new(1,-24,1,-14),11)

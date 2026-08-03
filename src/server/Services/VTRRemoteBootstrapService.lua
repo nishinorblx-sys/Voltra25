@@ -10,6 +10,7 @@ local remoteList = {
 	ClaimDailyLoginReward = "RemoteFunction",
 	DataUpdated = "RemoteEvent",
 	DeveloperAction = "RemoteFunction",
+	RuntimeInspector = "RemoteFunction",
 	CareerAction = "RemoteFunction",
 	GameplayAction = "RemoteEvent",
 	InventoryAction = "RemoteFunction",

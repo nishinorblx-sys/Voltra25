@@ -1,19 +1,14 @@
 --!strict
 
 local GuiService = game:GetService("GuiService")
-local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local Theme = require(ReplicatedStorage.VTR.Shared.Theme)
+local UIMotionService = require(script.Parent.Parent.Services.UIMotionService)
 
 local NavigationController = {}
 NavigationController.__index = NavigationController
-
-local function cleanupPage(page: Instance?)
-	if not page then return end
-	local bindable = page:FindFirstChild("Cleanup")
-	if bindable and bindable:IsA("BindableEvent") then bindable:Fire() end
-end
 
 local DISPLAY_NAMES = {
 	UltimateTeam = "SQUAD",
@@ -22,6 +17,26 @@ local DISPLAY_NAMES = {
 	Campaign = "ASCENSION",
 }
 
+local function event(page: Instance, name: string): BindableEvent
+	local current = page:FindFirstChild(name)
+	if current and current:IsA("BindableEvent") then return current end
+	local created = Instance.new("BindableEvent")
+	created.Name = name
+	created.Parent = page
+	return created
+end
+
+local function setInteractive(page: GuiObject, enabled: boolean)
+	page.Active = enabled
+	pcall(function() page.Interactable = enabled end)
+end
+
+local function scrollFor(page: GuiObject): ScrollingFrame?
+	local direct = page:FindFirstChild("Scroll")
+	if direct and direct:IsA("ScrollingFrame") then return direct end
+	return page:FindFirstChildWhichIsA("ScrollingFrame", true)
+end
+
 function NavigationController.new(breadcrumb: TextLabel)
 	local self = setmetatable({}, NavigationController)
 	self.Breadcrumb = breadcrumb
@@ -29,18 +44,23 @@ function NavigationController.new(breadcrumb: TextLabel)
 	self.Items = {}
 	self.Current = nil
 	self.TransitionId = 0
+	self.ScrollPositions = {}
+	self.RestingPositions = {}
+	self.FirstShown = {}
 	return self
 end
 
 function NavigationController:RegisterPage(id: string, page: GuiObject)
 	local old = self.Pages[id]
 	if old and old ~= page then
-		cleanupPage(old)
+		event(old, "Cleanup"):Fire()
 		old:Destroy()
 	end
+	for _, name in {"FirstShown", "Shown", "Hidden", "Refreshed", "Cleanup"} do event(page, name) end
 	page.Visible = false
-	page.Active = false
+	setInteractive(page, false)
 	self.Pages[id] = page
+	self.RestingPositions[id] = page.Position
 end
 
 function NavigationController:RegisterItem(id: string, item: any)
@@ -50,39 +70,25 @@ end
 function NavigationController:HidePage(id: string)
 	local page = self.Pages[id]
 	if not page then return end
-	cleanupPage(page)
-	page.Visible=false
-	page.Active=false
+	local scroll = scrollFor(page)
+	if scroll then self.ScrollPositions[id] = scroll.CanvasPosition end
+	UIMotionService.CancelAll(page)
+	local wasVisible = page.Visible
+	page.Visible = false
+	setInteractive(page, false)
+	if wasVisible then event(page, "Hidden"):Fire() end
+	if page:GetAttribute("VTRPageCleanup") == true then event(page, "Cleanup"):Fire() end
 end
 
 function NavigationController:EnforceCurrent()
 	for pageId, page in self.Pages do
 		local active = pageId == self.Current
-		if not active then
-			self:HidePage(pageId)
-		else
-			page.Visible = true
-			page.Active = true
-		end
-	end
-	local currentPage = self.Current and self.Pages[self.Current] or nil
-	local parent = currentPage and currentPage.Parent or nil
-	if parent then
-		local registeredNames:any={}
-		for pageId in self.Pages do registeredNames[pageId]=true end
-		for _, child in parent:GetChildren() do
-			if child:IsA("GuiObject") and registeredNames[child.Name] and child ~= self.Pages[child.Name] then
-				cleanupPage(child)
-				child:Destroy()
-			elseif child:IsA("GuiObject") and child ~= currentPage and child.Name ~= "BackgroundEnergy" then
-				child.Visible = false
-				child.Active = false
-			end
-		end
+		page.Visible = active
+		setInteractive(page, active)
 	end
 end
 
-function NavigationController:FinalizeSelectionOrder(order: { string })
+function NavigationController:FinalizeSelectionOrder(order: {string})
 	for index, id in order do
 		local current = self.Items[id]
 		local previous = self.Items[order[index - 1] or order[#order]]
@@ -92,59 +98,97 @@ function NavigationController:FinalizeSelectionOrder(order: { string })
 			current.Instance.NextSelectionDown = following.Instance
 		end
 	end
-
 	GuiService.AutoSelectGuiEnabled = true
 end
 
-function NavigationController:Navigate(id: string)
-	if id == self.Current or not self.Pages[id] then return end
-	self.TransitionId += 1
-	local transitionId = self.TransitionId
-	local outgoing = self.Current and self.Pages[self.Current] or nil
-	local incoming = self.Pages[id]
-	if outgoing then
-		local cleanup = outgoing:GetAttribute("VTRPageCleanup")
-		if cleanup == true then
-			local bindable = outgoing:FindFirstChild("Cleanup")
-			if bindable and bindable:IsA("BindableEvent") then bindable:Fire() end
-		end
-	end
-	self.Current = id
+function NavigationController:_direction(fromId: string?, toId: string): number
+	local from = fromId and self.Items[fromId]
+	local destination = self.Items[toId]
+	local fromOrder = from and tonumber(from.Instance.LayoutOrder) or 0
+	local toOrder = destination and tonumber(destination.Instance.LayoutOrder) or fromOrder
+	return toOrder >= fromOrder and 1 or -1
+end
+
+function NavigationController:_breadcrumb(id: string, direction: number)
 	local displayName = DISPLAY_NAMES[id] or string.upper(id:gsub("(%l)(%u)", "%1 %2"))
 	self.Breadcrumb.Text = "VTR X  /  " .. displayName
+	if UIMotionService.IsReduced() then return end
+	local resting = self.Breadcrumb.Position
+	self.Breadcrumb.Position = resting + UDim2.fromOffset(direction * 8, 0)
+	UIMotionService.Tween(self.Breadcrumb, "breadcrumb", {Position = resting}, "Micro")
+end
 
+function NavigationController:Navigate(id: string)
+	local incoming = self.Pages[id]
+	if not incoming or id == self.Current then return end
+	self.TransitionId += 1
+	local transitionId = self.TransitionId
+	local outgoingId = self.Current
+	local outgoing = outgoingId and self.Pages[outgoingId] or nil
+	local direction = self:_direction(outgoingId, id)
+	self.Current = id
 	for itemId, item in self.Items do item:SetActive(itemId == id) end
-	-- A page is never allowed to survive beneath the destination. Outgoing-page
-	-- tweens used to leave Inventory visible when a second navigation happened
-	-- before the first transition callback completed.
-	for pageId, page in self.Pages do
-		if pageId ~= id then
-			self:HidePage(pageId)
-		end
-	end
-
-	incoming.Visible = true
-	incoming.Active = true
+	self:_breadcrumb(id, direction)
 	GuiService.SelectedObject = nil
-	incoming.Position = UDim2.fromOffset(26, 0)
-	TweenService:Create(incoming, TweenInfo.new(Theme.Animation.Page, Theme.Animation.EasingStyle, Theme.Animation.EasingDirection), {
-		Position = UDim2.fromOffset(0, 0),
-	}):Play()
-	task.defer(function() if transitionId == self.TransitionId then self:EnforceCurrent() end end)
-	for _,delayTime in {0.08,0.18,0.35,0.65,1.05} do
-		task.delay(delayTime,function() if transitionId == self.TransitionId then self:EnforceCurrent() end end)
+
+	for pageId, page in self.Pages do
+		if page ~= incoming and page ~= outgoing then self:HidePage(pageId) end
 	end
 
-	-- Only the incoming page animates; this keeps transitions premium without
-	-- keeping a second interactive page alive underneath it.
+	if outgoing then
+		local scroll = scrollFor(outgoing)
+		if scroll then self.ScrollPositions[outgoingId] = scroll.CanvasPosition end
+		setInteractive(outgoing, false)
+		local resting = self.RestingPositions[outgoingId] or outgoing.Position
+		local target = UIMotionService.IsReduced() and resting or resting - UDim2.fromOffset(direction * 10, 0)
+		UIMotionService.Tween(outgoing, "navigation", {Position = target}, "Page", function()
+			if transitionId ~= self.TransitionId or outgoing == self.Pages[self.Current] then return end
+			outgoing.Position = resting
+			self:HidePage(outgoingId)
+		end)
+	end
+
+	local resting = self.RestingPositions[id] or incoming.Position
+	UIMotionService.CancelAll(incoming)
+	incoming.Visible = true
+	setInteractive(incoming, false)
+	if not UIMotionService.IsReduced() then incoming.Position = resting + UDim2.fromOffset(direction * Theme.Animation.PageOffset, 0) end
+	local saved = self.ScrollPositions[id]
+	local incomingScroll = scrollFor(incoming)
+	if incomingScroll and saved then incomingScroll.CanvasPosition = saved end
+	UIMotionService.Tween(incoming, "navigation", {Position = resting}, "Page", function(completed)
+		if not completed or transitionId ~= self.TransitionId or self.Current ~= id then return end
+		setInteractive(incoming, true)
+		if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
+			for _, descendant in incoming:GetDescendants() do
+				if descendant:IsA("GuiButton") and descendant.Visible and descendant.Selectable and descendant.Active then
+					GuiService.SelectedObject = descendant
+					break
+				end
+			end
+		end
+		if not self.FirstShown[id] then
+			self.FirstShown[id] = true
+			local heading = incoming:FindFirstChild("Heading", true)
+			if heading and heading:IsA("GuiObject") and heading:GetAttribute("VTRHeadingEntrance") == true then
+				UIMotionService.Enter(heading, "Content", direction)
+			end
+			event(incoming, "FirstShown"):Fire()
+		end
+		event(incoming, "Shown"):Fire()
+		for pageId, page in self.Pages do
+			if page ~= incoming and page.Visible then self:HidePage(pageId) end
+		end
+	end)
+end
+
+function NavigationController:RefreshPage(id: string)
+	local page = self.Pages[id]
+	if page then event(page, "Refreshed"):Fire() end
 end
 
 function NavigationController:SyncPageVisibility()
-	for pageId, page in self.Pages do
-		local active = pageId == self.Current
-		page.Visible = active
-		page.Active = active
-	end
+	self:EnforceCurrent()
 end
 
 return NavigationController

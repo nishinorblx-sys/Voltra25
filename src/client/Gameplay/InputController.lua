@@ -81,6 +81,8 @@ function Controller.new(remote: RemoteEvent, aim: (string?, number?) -> any)
 		Defending = false,
 		HasBall = false,
 		ReceivingPass = false,
+		KeeperCallPassAvailable = false,
+		PlayMode = false,
 		ReceiveArrivalSeconds = nil,
 		SprintRequested = false,
 		SprintAllowed = false,
@@ -224,6 +226,10 @@ function Controller:SetCancellationCallback(callback: any)
 	self.CancellationCallback = callback
 end
 
+function Controller:SetActionCommittedCallback(callback: any)
+	self.ActionCommittedCallback = callback
+end
+
 function Controller:SetActiveModel(model: Model?)
 	if self.ActionModel == model then
 		return
@@ -364,6 +370,10 @@ function Controller:_chargeEnd(kind: string, mobileToken: number?)
 	if self:ActionsLocked() or self.Suppressed then
 		return
 	end
+	if kind == "Pass" and self.PlayMode and self.KeeperCallPassAvailable and not self.HasBall then
+		self.Remote:FireServer({Type = "CallPass", ClientTime = workspace:GetServerTimeNow()})
+		return
+	end
 	local options = current.Options or {}
 	local normalized = self:_chargeScalar(current)
 	local aim = self:_aim(options.AimKind or kind, normalized)
@@ -372,7 +382,7 @@ function Controller:_chargeEnd(kind: string, mobileToken: number?)
 			self:_commitAction({Type = "PenaltyGuess", AimPosition = aim.Position, PenaltySlot = aim.PenaltySlot,PenaltyAttempt=aim.PenaltyAttempt})
 			return
 		end
-		if options.ClearanceIfFar and aim.GoalTarget ~= true then
+		if options.ClearanceIfFar and aim.GoalTarget ~= true and not self.PlayMode then
 			self:_commitAction({Type = "Clearance", Direction = aim.Direction, Charge = normalized, ActionFamily = "Clearance"})
 			return
 		end
@@ -407,6 +417,9 @@ function Controller:_commitAction(payload: any)
 		payload.SequenceId = self.KickSequence
 		payload.ClientTime = now
 		if self.HasBall then
+			if self.ActionCommittedCallback then
+				self.ActionCommittedCallback(payload)
+			end
 			self.Remote:FireServer(payload)
 		elseif self.ReceivingPass and (actionType == "Pass" or actionType == "Shot") and self:_stampReception(payload) then
 			local duration = if self.ReceiveArrivalSeconds and self.ReceiveArrivalSeconds <= ActionTuning.QueueImminentArrivalSeconds then ActionTuning.QueueImminentSeconds else ActionTuning.QueueNormalSeconds
@@ -419,7 +432,12 @@ function Controller:_commitAction(payload: any)
 end
 
 function Controller:_sendDefensiveAction(actionType:string)
-	self.Remote:FireServer({Type=actionType,ClientTime=workspace:GetServerTimeNow()})
+	local payload:any={Type=actionType,ClientTime=workspace:GetServerTimeNow()}
+	if self.PlayMode then
+		payload.ObservedOwnerPosition=self.ObservedOwnerPosition
+		payload.ObservedBallPosition=self.ObservedBallPosition
+	end
+	self.Remote:FireServer(payload)
 end
 
 function Controller:SetActionContext(hasBall: boolean, receivingPass: boolean, context: any?)
@@ -431,7 +449,14 @@ function Controller:SetActionContext(hasBall: boolean, receivingPass: boolean, c
 	end
 	self.HasBall = hasBall == true
 	self.ReceivingPass = receivingPass == true
+	self.KeeperCallPassAvailable = type(context) == "table" and context.KeeperCallPassAvailable == true
+	self.PlayMode = type(context) == "table" and context.PlayMode == true
+	self.ObservedOwnerPosition = type(context) == "table" and context.ObservedOwnerPosition or nil
+	self.ObservedBallPosition = type(context) == "table" and context.ObservedBallPosition or nil
 	if self.MobileControls and self.MobileControls.SetReceivingPass then self.MobileControls:SetReceivingPass(self.ReceivingPass) end
+	if self.MobileControls and self.MobileControls.SetKeeperCallPassAvailable then
+		self.MobileControls:SetKeeperCallPassAvailable(self.KeeperCallPassAvailable)
+	end
 	self.ReceiveArrivalSeconds = type(context) == "table" and math.max(0, tonumber(context.ArrivalSeconds) or math.huge) or nil
 	self.ReceptionContractId = type(context) == "table" and tonumber(context.ReceptionContractId) or nil
 	self.ReceptionRevision = type(context) == "table" and tonumber(context.ReceptionRevision) or nil

@@ -1,13 +1,13 @@
 --!strict
 
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
 local TeleportService = game:GetService("TeleportService")
 local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Theme = require(ReplicatedStorage.VTR.Shared.Theme)
 local Button = require(script.Parent.Button)
+local UIMotionService = require(script.Parent.Parent.Services.UIMotionService)
 
 local Presentation = {}
 local OVERLAY_NAME = "VTRPlayQueuePresentation"
@@ -139,8 +139,8 @@ function Presentation.Cancel(root: Instance)
 	local parent = overlayParent(root)
 	local overlay = parent:FindFirstChild(OVERLAY_NAME)
 	if overlay and overlay:IsA("Frame") then
-		TweenService:Create(overlay, TweenInfo.new(.18), {BackgroundTransparency = 1}):Play()
-		task.delay(.2, function()
+		UIMotionService.CancelAll(overlay)
+		UIMotionService.Tween(overlay, "exit", {BackgroundTransparency = 1}, "Micro", function()
 			if overlay.Parent then overlay:Destroy() end
 			if parent.Parent and not parent:FindFirstChild(OVERLAY_NAME) then parent:Destroy() end
 		end)
@@ -184,15 +184,28 @@ function Presentation.StartSearching(root: Instance, modeLabel: string, onCancel
 	cancel.ZIndex = 256
 	cancel.Parent = overlay
 
-	TweenService:Create(scanner, TweenInfo.new(.75, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {Size = UDim2.fromOffset(560, 3), BackgroundTransparency = .2}):Play()
-	TweenService:Create(core, TweenInfo.new(1.1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {Rotation = 225}):Play()
-	TweenService:Create(title, TweenInfo.new(.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {TextColor3 = Theme.Colors.Electric}):Play()
+	UIMotionService.StartAmbient(overlay, "playScanner", function()
+		local tween = TweenService:Create(scanner, TweenInfo.new(.75, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {Size = UDim2.fromOffset(560, 3), BackgroundTransparency = .2})
+		tween:Play()
+		return function() tween:Cancel() end
+	end)
+	UIMotionService.StartAmbient(overlay, "playCore", function()
+		local tween = TweenService:Create(core, TweenInfo.new(1.1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {Rotation = 225})
+		tween:Play()
+		return function() tween:Cancel() end
+	end)
+	UIMotionService.StartAmbient(overlay, "playTitle", function()
+		local tween = TweenService:Create(title, TweenInfo.new(.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {TextColor3 = Theme.Colors.Electric})
+		tween:Play()
+		return function() tween:Cancel() end
+	end)
 	local started = os.clock()
-	local connection: RBXScriptConnection?
-	connection = RunService.RenderStepped:Connect(function()
-		if not overlay.Parent then if connection then connection:Disconnect() end; return end
-		local seconds = math.floor(os.clock() - started)
-		detail.Text = "SCANNING OPEN STREET COURTS  " .. string.rep(".", seconds % 4 + 1)
+	task.spawn(function()
+		while overlay.Parent do
+			local seconds = math.floor(os.clock() - started)
+			detail.Text = "SCANNING OPEN STREET COURTS  " .. string.rep(".", seconds % 4 + 1)
+			task.wait(.25)
+		end
 	end)
 	return overlay
 end

@@ -955,14 +955,21 @@ local predictedX = tonumber(keeper:GetAttribute("VTRLongShotTargetX"))
 	local speedPressure = math.clamp((shotSpeed - 95) / 95, 0, 1)
 	local closePressure = math.clamp((58 - shotDistance) / 58, 0, 1)
 	local reaction = math.clamp((0.29 - ratingAlpha * 0.17) / reactionQuickness + speedPressure * 0.025 + closePressure * 0.035, 0.08, 0.34)
+	local playGoalPass = service.PlayMode == true and tostring(service.BallService and service.BallService.MotionKind or "") == "Pass"
 	local lateralDelta = delta:Dot(rectangle.Right)
 	local lateralVelocity = keeperRoot.AssemblyLinearVelocity:Dot(rectangle.Right)
 	local wrongFooted = math.abs(lateralDelta) > 2.5 and lateralVelocity * lateralDelta < -4
 	if wrongFooted then
 		reaction += 0.18
 	end
+	if service.PlayMode == true then
+		reaction = 0
+	end
 	local available = math.max(0, timeToGoal - reaction - DIVE_LEAD_TIME)
 	local diveSpeed = reflexDiveSpeed(math.max(diving, reflexes)) * diveScale
+	if playGoalPass then
+		diveSpeed *= 1.15
+	end
 	local ballRadius = service.Ball.Size.X * 0.5
 	local keeperReach = math.clamp((7.4 + (handling - 60) * 0.026) * handlingScale * reachScale * math.clamp(saveBias, 0.65, 1.35), 4.5, 17.5)
 	local distanceToCover = Vector2.new(lateral, rise).Magnitude
@@ -1198,7 +1205,16 @@ function Service:_prediction(attackingSide: string,gravityOverride:number?,recta
 	if time <= 0 or time > 3.5 then return nil, nil, nil end
 	local shotPlan=self.BallService.ShotPlan
 	local planGravity=shotPlan and tonumber(shotPlan.EffectiveGravity)or nil
-	local gravity=typeof(gravityOverride)=="number"and gravityOverride or planGravity or workspace.Gravity
+	local passPlan=self.BallService.PassPlan
+	local playPassGravity=self.PlayMode==true
+		and tostring(self.BallService.MotionKind or"")=="Pass"
+		and (passPlan and passPlan.Lofted==true and tonumber(passPlan.EffectiveGravity)or 0)
+		or nil
+	local playWallGravity=self.PlayMode==true
+		and (tonumber(self.Ball:GetAttribute("VTRPlayWallSkyDropUntil"))or 0)>os.clock()
+		and workspace.Gravity*.42
+		or nil
+	local gravity=typeof(gravityOverride)=="number"and gravityOverride or planGravity or playPassGravity or playWallGravity or workspace.Gravity
 	local target=position+velocity*time-self.PitchCFrame.UpVector*(.5*gravity*time*time)
 	local goalPlaneTarget=target-forward*lineOffset
 	local frameStatus = goalFrameStatus(rectangle, goalPlaneTarget, self.Ball.Size.X * .5)
@@ -1297,7 +1313,10 @@ function Service:_begin(attackingSide: string, shotId: number)
 		MissDelay = missDelay,
 		MissReachRatio = willSave and 1 or math.clamp(.9-missSeverity*.34,.42,.82),
 		MissOffsetSign = self.Random:NextNumber()<.5 and-1 or 1,
-		EffectiveGravity=(self.BallService.ShotPlan and tonumber(self.BallService.ShotPlan.EffectiveGravity))or workspace.Gravity,
+		EffectiveGravity=(self.BallService.ShotPlan and tonumber(self.BallService.ShotPlan.EffectiveGravity))
+			or (self.PlayMode==true and tostring(self.BallService.MotionKind or"")=="Pass"
+				and (self.BallService.PassPlan and self.BallService.PassPlan.Lofted==true and tonumber(self.BallService.PassPlan.EffectiveGravity)or 0))
+			or workspace.Gravity,
 		ReachEvaluation=evaluation,
 		Ball=self.Ball,
 		LastBallPosition=self.Ball.Position,
@@ -1462,9 +1481,12 @@ function Service:_faceBall(keeper:Model,rectangle:any)
 		local align=Instance.new("AlignOrientation");align.Name="VTRKeeperFacing";align.Mode=Enum.OrientationAlignmentMode.OneAttachment;align.Attachment0=attachment;align.MaxTorque=350000;align.MaxAngularVelocity=12;align.Responsiveness=14;align.RigidityEnabled=false;align.Parent=keeperRoot
 		state={Attachment=attachment,Align=align};self.LineFacing[keeper]=state
 	end
-	local toBall=self.Ball.Position-keeperRoot.Position
-	toBall-=rectangle.Up*toBall:Dot(rectangle.Up)
-	local baseForward=toBall.Magnitude>.1 and toBall.Unit or fieldDirection(rectangle,self.PitchCFrame)
+	local baseForward=fieldDirection(rectangle,self.PitchCFrame)
+	if self.PlayMode==true then
+		local toBall=self.Ball.Position-keeperRoot.Position
+		toBall-=rectangle.Up*toBall:Dot(rectangle.Up)
+		if toBall.Magnitude>.1 then baseForward=toBall.Unit end
+	end
 	state.Align.CFrame=CFrame.lookAt(Vector3.zero,baseForward,rectangle.Up).Rotation
 	state.Align.Enabled=true
 end
@@ -2237,7 +2259,15 @@ function Service:Step(dt:number?)
 	
 	self:_vtrStepRollingLowDiveSwitch()
 	dt=math.clamp(dt or 1/60,1/240,.1)
-	local shotId = self.BallService.MotionKind == "Shot" and self.BallService.MotionStarted or 0
+	local motionKind=tostring(self.BallService.MotionKind or"")
+	local recentPlayWallBounce=self.PlayMode==true
+		and workspace:GetServerTimeNow()-(tonumber(self.Ball:GetAttribute("VTRPlayWallBounceAt"))or 0)<=2
+	local recognizedThreat=motionKind=="Shot"or(self.PlayMode==true and(
+		motionKind=="Pass"
+		or motionKind=="Deflection"
+		or motionKind=="Loose"and recentPlayWallBounce
+	))
+	local shotId = recognizedThreat and self.BallService.MotionStarted or 0
 	if shotId ~= 0 and shotId ~= self.ObservedShot then
 		self.ObservedShot = shotId
 	end
@@ -2264,7 +2294,15 @@ function Service:Step(dt:number?)
 	if save.DiveState=="Falling" or save.DiveState=="Landed" or save.DiveState=="Recovering" or save.DiveState=="ReturnHome" then
 		return
 	end
-	if self.BallService.MotionKind ~= "Shot" or self.BallService.MotionStarted ~= save.ShotId then
+	local liveMotionKind=tostring(self.BallService.MotionKind or"")
+	local liveRecentPlayWallBounce=self.PlayMode==true
+		and workspace:GetServerTimeNow()-(tonumber(self.Ball:GetAttribute("VTRPlayWallBounceAt"))or 0)<=2
+	local liveRecognizedThreat=liveMotionKind=="Shot"or(self.PlayMode==true and(
+		liveMotionKind=="Pass"
+		or liveMotionKind=="Deflection"
+		or liveMotionKind=="Loose"and liveRecentPlayWallBounce
+	))
+	if not liveRecognizedThreat or self.BallService.MotionStarted ~= save.ShotId then
 		local keepFailedVisual = save.WillSave == false and save.Rectangle ~= nil and save.Target ~= nil and (not save.Launched or os.clock() - (save.DiveStartedAt or os.clock()) < MIN_VISUAL_DIVE_TIME + 0.38)
 		if keepFailedVisual then
 			save.ShotExpired = true

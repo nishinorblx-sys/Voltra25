@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Catalog = require(ReplicatedStorage.VTR.Shared.Catalog)
+local MatchEntityDiagnostics = require(ReplicatedStorage.VTR.Shared.MatchEntityDiagnostics)
 local DeveloperAccessService = require(script.Parent.DeveloperAccessService)
 local VTRPendingPackAnimation = require(script.Parent:WaitForChild("PendingPackAnimationService"))
 
@@ -84,6 +85,10 @@ function Service:Handle(player: Player, action: any, payload: any): (boolean, st
 			return false, "Play layout analyzer unavailable.", nil
 		end
 		return self.MatchRuntime:AnalyzePlayLobbyLayout(payload.Print ~= false)
+	end
+	if action == "AnalyzeMatchEntities" then
+		local result = MatchEntityDiagnostics.Analyze(payload.Print ~= false)
+		return true, "Match entity diagnostics complete.", result
 	end
 	if action ~= "GrantPack" then
 		return false, "Invalid developer action.", nil

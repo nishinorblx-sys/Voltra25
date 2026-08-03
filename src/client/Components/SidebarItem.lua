@@ -1,15 +1,14 @@
 --!strict
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
 local Theme = require(ReplicatedStorage.VTR.Shared.Theme)
+local UIMotionService = require(script.Parent.Parent.Services.UIMotionService)
 
 local SidebarItem = {}
 SidebarItem.__index = SidebarItem
 
 local WORLD_CUP_GOLD = Color3.fromRGB(255, 207, 64)
 local WORLD_CUP_DEEP = Color3.fromRGB(49, 31, 4)
-local WORLD_CUP_GLOW = Color3.fromRGB(255, 236, 142)
 
 export type SidebarItem = typeof(setmetatable({
 	Instance = nil :: TextButton?,
@@ -19,30 +18,46 @@ export type SidebarItem = typeof(setmetatable({
 }, SidebarItem))
 
 function SidebarItem.new(item: any, onActivated: (string) -> ()): SidebarItem
-	local featuredWorldCup = item.Id == "WorldCup"
+	local featured = item.Id == "WorldCup"
 	local button = Instance.new("TextButton")
 	button.Name = item.Id .. "Nav"
 	button.AutoButtonColor = false
-	button.BackgroundColor3 = featuredWorldCup and Color3.fromRGB(10, 9, 6) or Theme.Colors.Graphite
-	button.BackgroundTransparency = featuredWorldCup and 0.72 or 1
+	button.BackgroundColor3 = featured and WORLD_CUP_DEEP or Theme.Colors.Graphite
+	button.BackgroundTransparency = featured and 0.72 or 1
 	button.BorderSizePixel = 0
 	button.LayoutOrder = item.Order
 	button.Size = UDim2.new(1, 0, 0, 43)
 	button.Text = item.Icon .. "    " .. item.Label
-	button.TextColor3 = featuredWorldCup and WORLD_CUP_GOLD or Theme.Colors.Muted
+	button.TextColor3 = featured and WORLD_CUP_GOLD or Theme.Colors.Muted
 	button.TextSize = 10
 	button.Font = Theme.Fonts.Strong
 	button.TextXAlignment = Enum.TextXAlignment.Left
-	button.Selectable = false
-
+	button.Selectable = true
 	local padding = Instance.new("UIPadding")
+	padding.Name = "SidebarPadding"
 	padding.PaddingLeft = UDim.new(0, 16)
 	padding.Parent = button
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, Theme.Radius.Medium)
 	corner.Parent = button
-	local scale = Instance.new("UIScale")
-	scale.Parent = button
+	local stroke = Instance.new("UIStroke")
+	stroke.Name = "SidebarStroke"
+	stroke.Color = featured and WORLD_CUP_GOLD or Theme.Colors.Border
+	stroke.Transparency = featured and 0.68 or 1
+	stroke.Thickness = 1
+	stroke.Parent = button
+	local rail = Instance.new("Frame")
+	rail.Name = "ActiveRail"
+	rail.AnchorPoint = Vector2.new(0, 0.5)
+	rail.BackgroundColor3 = featured and WORLD_CUP_GOLD or Theme.Colors.Electric
+	rail.BackgroundTransparency = 1
+	rail.BorderSizePixel = 0
+	rail.Position = UDim2.fromScale(0, 0.5)
+	rail.Size = UDim2.fromOffset(3, 21)
+	rail.Parent = button
+	local railCorner = Instance.new("UICorner")
+	railCorner.CornerRadius = UDim.new(1, 0)
+	railCorner.Parent = rail
 	local warning = Instance.new("TextLabel")
 	warning.Name = "IncompleteLineupWarning"
 	warning.AnchorPoint = Vector2.new(1, 0.5)
@@ -57,91 +72,35 @@ function SidebarItem.new(item: any, onActivated: (string) -> ()): SidebarItem
 	warning.ZIndex = button.ZIndex + 3
 	warning.Parent = button
 
-	local featuredStroke: UIStroke? = nil
-	local featuredGlow: Frame? = nil
-	if featuredWorldCup then
-		featuredGlow = Instance.new("Frame")
-		featuredGlow.Name = "WorldCupGoldGlow"
-		featuredGlow.BackgroundColor3 = WORLD_CUP_GLOW
-		featuredGlow.BackgroundTransparency = 0.94
-		featuredGlow.BorderSizePixel = 0
-		featuredGlow.Position = UDim2.fromOffset(-3, -3)
-		featuredGlow.Size = UDim2.new(1, 6, 1, 6)
-		featuredGlow.ZIndex = button.ZIndex - 1
-		featuredGlow.Parent = button
-		local glowCorner = Instance.new("UICorner")
-		glowCorner.CornerRadius = UDim.new(0, Theme.Radius.Large)
-		glowCorner.Parent = featuredGlow
-
-		featuredStroke = Instance.new("UIStroke")
-		featuredStroke.Name = "WorldCupGoldStroke"
-		featuredStroke.Color = WORLD_CUP_GOLD
-		featuredStroke.Thickness = 1
-		featuredStroke.Transparency = 0.68
-		featuredStroke.Parent = button
-
-		local shine = Instance.new("Frame")
-		shine.Name = "WorldCupGoldShine"
-		shine.AnchorPoint = Vector2.new(0.5, 0.5)
-		shine.BackgroundColor3 = Color3.new(1, 1, 1)
-		shine.BackgroundTransparency = 0.9
-		shine.BorderSizePixel = 0
-		shine.Position = UDim2.fromScale(-0.08, 0.5)
-		shine.Rotation = 18
-		shine.Size = UDim2.fromScale(0.06, 1.45)
-		shine.ZIndex = button.ZIndex + 1
-		shine.Parent = button
-
-		task.spawn(function()
-			while button.Parent do
-				if featuredStroke then
-					TweenService:Create(featuredStroke, TweenInfo.new(0.85, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), { Transparency = 0.38 }):Play()
-				end
-				if featuredGlow then
-					TweenService:Create(featuredGlow, TweenInfo.new(0.85, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), { BackgroundTransparency = 0.88 }):Play()
-				end
-				TweenService:Create(shine, TweenInfo.new(1.15, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), { Position = UDim2.fromScale(1.08, 0.5), BackgroundTransparency = 0.86 }):Play()
-				task.wait(0.9)
-				if not button.Parent then break end
-				if featuredStroke then
-					TweenService:Create(featuredStroke, TweenInfo.new(0.85, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), { Transparency = 0.72 }):Play()
-				end
-				if featuredGlow then
-					TweenService:Create(featuredGlow, TweenInfo.new(0.85, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), { BackgroundTransparency = 0.96 }):Play()
-				end
-				shine.Position = UDim2.fromScale(-0.08, 0.5)
-				shine.BackgroundTransparency = 0.92
-				task.wait(0.9)
-			end
-		end)
+	local self = setmetatable({Instance = button, Warning = warning, Active = false}, SidebarItem)
+	local hovered = false
+	local focused = false
+	local pressed = false
+	local function render()
+		local highlight = hovered or focused
+		local active = self.Active
+		local background = active and (featured and WORLD_CUP_GOLD or Theme.Colors.Electric) or featured and WORLD_CUP_DEEP or Theme.Colors.Graphite
+		local transparency = active and 0 or highlight and (featured and 0.28 or 0.3) or featured and 0.72 or 1
+		local textColor = active and Theme.Colors.Black or highlight and Theme.Colors.White or featured and WORLD_CUP_GOLD or Theme.Colors.Muted
+		local left = active and 20 or highlight and 18 or 16
+		if pressed then left -= 1 end
+		UIMotionService.Tween(button, "color", {BackgroundColor3 = background, BackgroundTransparency = transparency, TextColor3 = textColor}, "Hover")
+		UIMotionService.Tween(padding, "position", {PaddingLeft = UDim.new(0, left)}, pressed and "Press" or "Hover")
+		UIMotionService.Tween(rail, "emphasis", {BackgroundTransparency = active and 0 or 1, Size = UDim2.fromOffset(3, active and 27 or 21)}, "Standard")
+		UIMotionService.Tween(stroke, "color", {Transparency = active and 0.52 or highlight and 0.62 or featured and 0.68 or 1}, "Hover")
 	end
-
-	local self = setmetatable({ Instance = button, Warning = warning, Active = false }, SidebarItem)
-	local function visualHover(hovered: boolean)
-		if self.Active then return end
-		if featuredWorldCup then
-			TweenService:Create(button, TweenInfo.new(Theme.Animation.Hover), {
-				BackgroundTransparency = hovered and 0.18 or 0.72,
-				BackgroundColor3 = hovered and Color3.fromRGB(73, 47, 6) or WORLD_CUP_DEEP,
-				TextColor3 = hovered and Color3.new(1, 1, 1) or WORLD_CUP_GOLD,
-			}):Play()
-			TweenService:Create(scale, TweenInfo.new(Theme.Animation.Hover), { Scale = hovered and 1.025 or 1 }):Play()
-			return
-		end
-		TweenService:Create(button, TweenInfo.new(Theme.Animation.Hover), {
-			BackgroundTransparency = hovered and 0.3 or 1,
-			BackgroundColor3 = Theme.Colors.Gunmetal,
-			TextColor3 = hovered and Theme.Colors.White or Theme.Colors.Muted,
-		}):Play()
-		TweenService:Create(scale, TweenInfo.new(Theme.Animation.Hover), { Scale = hovered and 1.015 or 1 }):Play()
-	end
-	button.MouseEnter:Connect(function() visualHover(true) end)
-	button.MouseLeave:Connect(function() visualHover(false) end)
-	button.SelectionGained:Connect(function() visualHover(true) end)
-	button.SelectionLost:Connect(function() visualHover(false) end)
+	button.MouseEnter:Connect(function() hovered = true;render() end)
+	button.MouseLeave:Connect(function() hovered = false;pressed = false;render() end)
+	button.SelectionGained:Connect(function() focused = true;render() end)
+	button.SelectionLost:Connect(function() focused = false;pressed = false;render() end)
+	button.MouseButton1Down:Connect(function() pressed = true;render() end)
+	button.MouseButton1Up:Connect(function() pressed = false;render() end)
 	button.Activated:Connect(function()
-		TweenService:Create(scale, TweenInfo.new(Theme.Animation.Press), { Scale = 0.96 }):Play()
-		task.delay(Theme.Animation.Press, function() if button.Parent then scale.Scale = 1 end end)
+		pressed = true
+		render()
+		task.delay(Theme.Animation.Press, function()
+			if button.Parent then pressed = false;render() end
+		end)
 		onActivated(item.Id)
 	end)
 	return self
@@ -152,14 +111,22 @@ function SidebarItem:SetWarning(active: boolean)
 end
 
 function SidebarItem:SetActive(active: boolean)
-	self.Active = active
-	local button = self.Instance :: TextButton
-	local featuredWorldCup = button.Name == "WorldCupNav"
-	TweenService:Create(button, TweenInfo.new(Theme.Animation.Standard), {
-		BackgroundTransparency = active and 0 or (featuredWorldCup and 0.72 or 1),
-		BackgroundColor3 = active and (featuredWorldCup and WORLD_CUP_GOLD or Theme.Colors.Electric) or (featuredWorldCup and Color3.fromRGB(10, 9, 6) or Theme.Colors.Graphite),
-		TextColor3 = active and Theme.Colors.Black or (featuredWorldCup and WORLD_CUP_GOLD or Theme.Colors.Muted),
-	}):Play()
+	self.Active = active == true
+	local button = self.Instance
+	if button then
+		local rail = button:FindFirstChild("ActiveRail")
+		local padding = button:FindFirstChild("SidebarPadding")
+		local stroke = button:FindFirstChild("SidebarStroke")
+		local featured = button.Name == "WorldCupNav"
+		UIMotionService.Tween(button, "color", {
+			BackgroundTransparency = self.Active and 0 or featured and 0.72 or 1,
+			BackgroundColor3 = self.Active and (featured and WORLD_CUP_GOLD or Theme.Colors.Electric) or featured and WORLD_CUP_DEEP or Theme.Colors.Graphite,
+			TextColor3 = self.Active and Theme.Colors.Black or featured and WORLD_CUP_GOLD or Theme.Colors.Muted,
+		}, "Standard")
+		if rail and rail:IsA("Frame") then UIMotionService.Tween(rail, "emphasis", {BackgroundTransparency = self.Active and 0 or 1, Size = UDim2.fromOffset(3, self.Active and 27 or 21)}, "Standard") end
+		if padding and padding:IsA("UIPadding") then UIMotionService.Tween(padding, "position", {PaddingLeft = UDim.new(0, self.Active and 20 or 16)}, "Standard") end
+		if stroke and stroke:IsA("UIStroke") then UIMotionService.Tween(stroke, "color", {Transparency = self.Active and 0.52 or featured and 0.68 or 1}, "Standard") end
+	end
 end
 
 return SidebarItem

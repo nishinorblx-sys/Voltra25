@@ -27,6 +27,11 @@ local VTRGoalPassThrough = require(script.Parent.GoalShotPassThroughService)
 local Service = {}
 Service.__index = Service
 local TARGETED_SHOT_GRAVITY=29.5
+local TACKLE_STUN_SECONDS = 1
+local PLAY_WALL_REBOUND_MULTIPLIER=.5
+local PLAY_WALL_REBOUND_MAX_SPEED=190
+local PLAY_WALL_SKY_DROP_SECONDS=1.15
+local PLAY_WALL_SKY_DROP_GRAVITY_SCALE=.42
 local OFFSIDE_EXEMPT_RESTARTS={Corner=true,ThrowIn=true,GoalKick=true}
 local ballisticVelocity: (Vector3, Vector3, number, number?) -> Vector3?
 
@@ -59,10 +64,12 @@ local function keepDribbleTargetAtFeet(ball: BasePart, raycast: RaycastParams, o
 	local facing = flat(ownerRoot.CFrame.LookVector)
 	local ownerVelocity = Vector3.new(ownerRoot.AssemblyLinearVelocity.X, 0, ownerRoot.AssemblyLinearVelocity.Z)
 	local safeDirection = direction.Magnitude > 0.01 and direction.Unit or ownerVelocity.Magnitude > 0.5 and ownerVelocity.Unit or facing
+	local sprinting = ownerRoot.Parent and ownerRoot.Parent:GetAttribute("VTRSprinting") == true
 	if safeDirection:Dot(facing) < -0.1 then
 		safeDirection = facing
 	end
-	local minSeparation = math.max(radius * 2.35, 3.2)
+	local velocityLead = math.clamp(ownerVelocity.Magnitude * 0.045, 0, sprinting and 2.2 or 0.85)
+	local minSeparation = math.max(radius * (sprinting and 3.15 or 2.55), sprinting and 4.25 or 3.25) + velocityLead
 	local behindOwner = offset.Magnitude > 0.05 and offset.Unit:Dot(facing) < -0.05
 	if offset.Magnitude < minSeparation or behindOwner then
 		targetFlat = rootFlat + safeDirection * minSeparation
@@ -88,6 +95,45 @@ local function clearFlightAttributes(ball: BasePart)
 	ball:SetAttribute("VTRShotTarget", nil)
 end
 
+local function clearReceiveAttributes(model: Model)
+	for _, attribute in {
+		"VTRReceiveTarget",
+		"VTRReceiveIntercept",
+		"VTRReceiveUntil",
+		"VTRReceiveBallETA",
+		"VTRReceiveReceiverETA",
+		"VTRReceiveOpponentETA",
+		"VTRReceiveRouteConfidence",
+		"VTRReceiveTrajectoryConfidence",
+		"VTRReceiveRouteSprintRequested",
+		"VTRReceiveDistance",
+		"VTRReceiveLocomotionMode",
+		"VTRReceivePassFamily",
+		"VTRReceiveDesiredArrivalVelocity",
+		"VTRReceiveBrakingDistance",
+		"VTRReceiveContactKind",
+		"VTRReceivePreferredFoot",
+		"VTRFirstTouchIntent",
+		"VTRPreparingReceive",
+		"VTRReceiveCommitted",
+		"VTRReceiveLockedAt",
+		"VTRReceiveHardLock",
+		"VTRReceiveHardLockUntil",
+		"VTRForcedPassReceiver",
+		"VTRForcedReceiveUntil",
+		"VTRAITargetedPass",
+		"VTRPotentialReceiveTarget",
+		"VTRPrepareReceiveUntil",
+		"VTRPrepareToReceive",
+		"VTRManualReceiveOverride",
+		"VTRLetRunReception",
+		"VTRReceptionContractId",
+		"VTRReceptionRevision",
+	} do
+		model:SetAttribute(attribute, nil)
+	end
+end
+
 local function isGoalDetectorPart(instance: Instance?): boolean
 	local current = instance
 	while current do
@@ -107,6 +153,17 @@ local function isGoalNetOrBackstop(instance: Instance?): boolean
 			return true
 		end
 		current = current.Parent
+	end
+	return false
+end
+
+local function isPlayBounceWall(instance: Instance?): boolean
+	local current=instance
+	while current and current~=workspace do
+		if current:GetAttribute("VTRPlayBounceWall")==true or string.lower(current.Name)=="bouncewalls"then
+			return true
+		end
+		current=current.Parent
 	end
 	return false
 end
@@ -308,6 +365,9 @@ end
 function Service:_contactCandidate(model: Model): any?
 	if self:_passerReclaimLocked(model) then return nil end
 	if self:_shooterReclaimLocked(model) then return nil end
+	local now = os.clock()
+	if (tonumber(model:GetAttribute("VTRStunnedUntil")) or 0) > now then return nil end
+	if (tonumber(model:GetAttribute("VTRCannotRecoverBallUntil")) or 0) > now then return nil end
 	local modelRoot = self:_root(model)
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	if not modelRoot or not humanoid then return nil end
@@ -340,7 +400,7 @@ function Service:_contactCandidate(model: Model): any?
 		ExpectedReceiver = expected,
 		TargetedAIReceiver = targetedAI,
 		UserControlled = model:GetAttribute("controlledByUser") == true or model:GetAttribute("VTRUserId") ~= nil,
-		CanControl = (tonumber(model:GetAttribute("VTRStunnedUntil")) or 0) <= os.clock() and (tonumber(model:GetAttribute("VTRCannotRecoverBallUntil")) or 0) <= os.clock(),
+		CanControl = true,
 		ContactReach = receiveReach or tostring(model:GetAttribute("position") or "") == "GK" and 2.35 or 1.75,
 		ControlHeight = controlHeight,
 		Valid = humanoid.Health > 0 and model:GetAttribute("VTRSentOff") ~= true,
@@ -373,6 +433,10 @@ function Service:_rollingBallClaimCandidate(preferred: Model?): Model?
 			continue
 		end
 		if self:_shooterReclaimLocked(model) then
+			continue
+		end
+		local now = os.clock()
+		if (tonumber(model:GetAttribute("VTRStunnedUntil")) or 0) > now or (tonumber(model:GetAttribute("VTRCannotRecoverBallUntil")) or 0) > now then
 			continue
 		end
 		local assignment = tostring(model:GetAttribute("currentAssignment") or model:GetAttribute("SupportRole") or "")
@@ -421,6 +485,9 @@ end
 
 function Service:_allowed(model: Model, action: string): boolean
 	local now = os.clock()
+	if (tonumber(model:GetAttribute("VTRStunnedUntil")) or 0) > now then
+		return false
+	end
 	self.Last[model] = self.Last[model] or {}
 	local cooldown = Config.Validation.ActionCooldowns[action] or 0.2
 	if action == "Pass" and model:GetAttribute("aiControlled") == true and (tonumber(model:GetAttribute("AIInstantPressurePassUntil")) or 0) > now then
@@ -464,6 +531,34 @@ end
 function Service:SetReferee(referee:any)self.Referee=referee end
 function Service:SetOffsideService(service:any)self.Offside=service end
 function Service:SetFoulPolicy(policy:any)self.FoulPolicy=policy end
+
+function Service:_applyTackledStun(victim: Model?, tackler: Model?, now: number?)
+	if not victim or not victim.Parent then return end
+	local currentTime = now or os.clock()
+	local untilTime = currentTime + TACKLE_STUN_SECONDS
+	victim:SetAttribute("VTRStunnedUntil", math.max(tonumber(victim:GetAttribute("VTRStunnedUntil")) or 0, untilTime))
+	victim:SetAttribute("VTRCannotRecoverBallUntil", math.max(tonumber(victim:GetAttribute("VTRCannotRecoverBallUntil")) or 0, untilTime))
+	victim:SetAttribute("VTRTackledBy", tackler and tackler.Name or nil)
+	victim:SetAttribute("VTRTackledAt", currentTime)
+	victim:SetAttribute("VTRMoveDirection", Vector3.zero)
+	victim:SetAttribute("VTRMoveMagnitude", 0)
+	victim:SetAttribute("VTRActualLocomotionMagnitude", 0)
+	victim:SetAttribute("VTRSprinting", false)
+	clearReceiveAttributes(victim)
+	if self.PassReception and self.PassReception.CancelForReceiver then
+		self.PassReception:CancelForReceiver(victim, "Tackled")
+	end
+	local humanoid = victim:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid:Move(Vector3.zero, false)
+		humanoid.WalkSpeed = 0
+	end
+	local victimRoot = self:_root(victim)
+	if victimRoot then
+		local velocity = victimRoot.AssemblyLinearVelocity
+		victimRoot.AssemblyLinearVelocity = Vector3.new(velocity.X * 0.25, math.min(velocity.Y, 0), velocity.Z * 0.25)
+	end
+end
 
 function Service:_clearOffsideSnapshot()
 	if self.OffsideCandidates then
@@ -551,7 +646,12 @@ function Service:_qualityParryVelocity(keeper: Model, savePoint: Vector3, shotPl
 end
 
 function Service:GoalkeeperSave(keeper: Model, savePoint: Vector3, forceHold: boolean?): boolean
-	if self.MotionKind ~= "Shot" and self.MotionKind ~= "Deflection" then return false end
+	local playGoalThreat=self.Ball:GetAttribute("VTRPlayBall")==true and(
+		self.MotionKind=="Pass"
+		or self.MotionKind=="Loose"
+		or self.MotionKind=="Deflection"
+	)
+	if self.MotionKind ~= "Shot" and self.MotionKind ~= "Deflection" and not playGoalThreat then return false end
 	self:_cancelKinematicFlight()
 	local shotPlan = self.ShotPlan
 	local highQualityShot = shotPlan and (
@@ -1112,8 +1212,111 @@ function Service:_finishKinematicFlight(position: Vector3, velocity: Vector3, re
 	end
 end
 
+function Service:ResolvePlayWallBounce(hitPosition:Vector3,hitNormal:Vector3,incomingVelocity:Vector3):boolean
+	if self.Ball:GetAttribute("VTRPlayBall")~=true then return false end
+	local normal=hitNormal.Magnitude>.01 and hitNormal.Unit or incomingVelocity.Magnitude>.01 and-incomingVelocity.Unit or Vector3.xAxis
+	local normalSpeed=incomingVelocity:Dot(normal)
+	if normalSpeed>0 then normal=-normal;normalSpeed=incomingVelocity:Dot(normal)end
+	if normalSpeed>=-.1 then return false end
+	local radius=math.max(self.Ball.Size.X*.5,Config.Ball.Radius or 1)
+	local collisionPosition=hitPosition+normal*(radius+.035)
+	local reflected=incomingVelocity-normal*(2*normalSpeed)
+	local collisionVelocity=reflected*PLAY_WALL_REBOUND_MULTIPLIER
+	local horizontalSpeed=Vector3.new(collisionVelocity.X,0,collisionVelocity.Z).Magnitude
+	local skyLift=math.clamp(horizontalSpeed*.065,3,10)
+	collisionVelocity=Vector3.new(collisionVelocity.X,math.max(collisionVelocity.Y,skyLift),collisionVelocity.Z)
+	if collisionVelocity.Magnitude>PLAY_WALL_REBOUND_MAX_SPEED then
+		collisionVelocity=collisionVelocity.Unit*PLAY_WALL_REBOUND_MAX_SPEED
+	end
+	local active=self.ActiveTrajectory
+	self.PassPlan=nil
+	self.PassTargetPoint=nil
+	self.ExpectedReceiver=nil
+	self.ShotPlan=nil
+	self.Curve:Stop()
+	if active then
+		self:_finishKinematicFlight(collisionPosition,collisionVelocity,"Collision")
+	else
+		self.Possession:Release(nil,.08)
+		self.Ball.Anchored=false
+		self.Ball.CanCollide=true
+		self.Ball.CanTouch=true
+		self.Ball.CanQuery=true
+		pcall(function()self.Ball:SetNetworkOwner(nil)end)
+		self.Ball.CFrame=CFrame.new(collisionPosition)
+		self.Ball.AssemblyLinearVelocity=collisionVelocity
+		local horizontal=Vector3.new(collisionVelocity.X,0,collisionVelocity.Z)
+		if horizontal.Magnitude>.1 then
+			self.Ball.AssemblyAngularVelocity=Vector3.yAxis:Cross(horizontal.Unit)*(horizontal.Magnitude/radius)
+		end
+		self.MotionKind="Loose"
+		self.MotionStarted=os.clock()
+		self.Ball:SetAttribute("VTRMotionKind","Loose")
+	end
+	self.LastContactBallPosition=collisionPosition
+	self.Ball:SetAttribute("VTRPlayWallBounceAt",workspace:GetServerTimeNow())
+	self.Ball:SetAttribute("VTRPlayWallBouncePosition",collisionPosition)
+	self.Ball:SetAttribute("VTRPlayWallBounceVelocity",collisionVelocity)
+	self.Ball:SetAttribute("VTRPlayWallSkyDropUntil",os.clock()+PLAY_WALL_SKY_DROP_SECONDS)
+	self.Remote:FireAllClients({
+		Type="BallWallBounce",
+		Ball=self.Ball,
+		Position=collisionPosition,
+		Velocity=collisionVelocity,
+		GravityScale=PLAY_WALL_SKY_DROP_GRAVITY_SCALE,
+		SkyDropSeconds=PLAY_WALL_SKY_DROP_SECONDS,
+	})
+	return true
+end
+
+function Service:AmplifyPlayWallBounce(hitPosition:Vector3,hitNormal:Vector3,outgoingVelocity:Vector3):boolean
+	if self.Ball:GetAttribute("VTRPlayBall")~=true or outgoingVelocity.Magnitude<.1 then return false end
+	local normal=hitNormal.Magnitude>.01 and hitNormal.Unit or outgoingVelocity.Unit
+	local normalSpeed=outgoingVelocity:Dot(normal)
+	if normalSpeed<=.1 then return false end
+	local radius=math.max(self.Ball.Size.X*.5,Config.Ball.Radius or 1)
+	local velocity=outgoingVelocity*PLAY_WALL_REBOUND_MULTIPLIER
+	local horizontalSpeed=Vector3.new(velocity.X,0,velocity.Z).Magnitude
+	local skyLift=math.clamp(horizontalSpeed*.065,3,10)
+	velocity=Vector3.new(velocity.X,math.max(velocity.Y,skyLift),velocity.Z)
+	if velocity.Magnitude>PLAY_WALL_REBOUND_MAX_SPEED then
+		velocity=velocity.Unit*PLAY_WALL_REBOUND_MAX_SPEED
+	end
+	local position=hitPosition+normal*(radius+.035)
+	self.PassPlan=nil
+	self.PassTargetPoint=nil
+	self.ExpectedReceiver=nil
+	self.ShotPlan=nil
+	self.Curve:Stop()
+	self.Possession:Release(nil,.08)
+	self.Ball.Anchored=false
+	self.Ball.CanCollide=true
+	self.Ball.CanTouch=true
+	self.Ball.CanQuery=true
+	pcall(function()self.Ball:SetNetworkOwner(nil)end)
+	self.Ball.CFrame=CFrame.new(position)
+	self.Ball.AssemblyLinearVelocity=velocity
+	self.MotionKind="Loose"
+	self.MotionStarted=os.clock()
+	self.Ball:SetAttribute("VTRMotionKind","Loose")
+	self.Ball:SetAttribute("VTRPlayWallBounceAt",workspace:GetServerTimeNow())
+	self.Ball:SetAttribute("VTRPlayWallBouncePosition",position)
+	self.Ball:SetAttribute("VTRPlayWallBounceVelocity",velocity)
+	self.Ball:SetAttribute("VTRPlayWallSkyDropUntil",os.clock()+PLAY_WALL_SKY_DROP_SECONDS)
+	self.Remote:FireAllClients({
+		Type="BallWallBounce",
+		Ball=self.Ball,
+		Position=position,
+		Velocity=velocity,
+		GravityScale=PLAY_WALL_SKY_DROP_GRAVITY_SCALE,
+		SkyDropSeconds=PLAY_WALL_SKY_DROP_SECONDS,
+	})
+	return true
+end
+
 function Service:_startKinematicFlight(model: Model, kind: string, velocity: Vector3, amount: number, receiver: Model?, passType: string?, targetPoint: Vector3?): boolean
 	if Config.Ball.KinematicFlightEnabled ~= true or (kind ~= "Pass" and kind ~= "Shot") then return false end
+	if self.Ball:GetAttribute("VTRRankedMatch") == true then return false end
 	local trajectory = self:_buildKinematicTrajectory(model, kind, velocity, amount, passType, targetPoint)
 	if not trajectory then return false end
 	self:_cancelKinematicFlight()
@@ -1166,7 +1369,14 @@ function Service:_stepKinematicFlight(dt: number): boolean
 	end
 	if hit and (hit.Normal.Y > 0.55 or isGoalDetectorPart(hit.Instance) or active.Kind == "Shot" and isGoalNetOrBackstop(hit.Instance)) then hit = nil end
 	if hit then
-		self:_finishKinematicFlight(hit.Position, velocity, "Collision")
+		local collisionPosition=hit.Position
+		local collisionVelocity=velocity
+		local playWallBounce=self.Ball:GetAttribute("VTRPlayBall")==true and isPlayBounceWall(hit.Instance)
+		if playWallBounce then
+			self:ResolvePlayWallBounce(hit.Position,hit.Normal,velocity)
+		else
+			self:_finishKinematicFlight(collisionPosition,collisionVelocity,"Collision")
+		end
 		return true
 	end
 	local now = os.clock()
@@ -1347,18 +1557,34 @@ function Service:Kick(model: Model, kind: string, direction: Vector3, charge: nu
 		if shotSpeedScale~=1 then velocity*=shotSpeedScale end
 		if liftScale~=1 then velocity+=Vector3.yAxis*((liftScale-1)*22*math.clamp(amount,.2,1))end
 		if curveScale~=1 then local shotFlat=flat(shotDirection);local lateralAxis=shotFlat.Magnitude>.05 and Vector3.new(-shotFlat.Z,0,shotFlat.X).Unit or Vector3.xAxis;velocity+=lateralAxis*((curveScale-1)*28*math.clamp(amount,.2,1))end
-		if finesseShot then velocity=Vector3.new(velocity.X*.82,velocity.Y*.74,velocity.Z*.82)end
+		if finesseShot then
+			local curveStat=shotStat(model,"Curve","SHO",60)
+			local curveAlpha=math.clamp((curveStat-1)/98,0,1)
+			local horizontal=Vector3.new(velocity.X,0,velocity.Z)
+			if horizontal.Magnitude>.05 then
+				local finesseSpeed=math.clamp(horizontal.Magnitude*(.9+curveAlpha*.08),0,Physics.MAX_BALL_SPEED)
+				velocity=horizontal.Unit*finesseSpeed+Vector3.yAxis*math.clamp(velocity.Y*(.72+curveAlpha*.14),2.5,18)
+			else
+				velocity=Vector3.new(velocity.X*.9,velocity.Y*.78,velocity.Z*.9)
+			end
+		end
 		if lowDrivenShot then
 			local horizontal=Vector3.new(velocity.X,0,velocity.Z)
 			if horizontal.Magnitude>.05 then
-				local drivenSpeed=math.min(Physics.MAX_BALL_SPEED,horizontal.Magnitude*1.12+8)
-				velocity=horizontal.Unit*drivenSpeed+Vector3.yAxis*math.clamp(velocity.Y*.06,0,2.2)
+				local drivenSpeed=math.min(Physics.MAX_BALL_SPEED,horizontal.Magnitude*1.14+10)
+				velocity=horizontal.Unit*drivenSpeed+Vector3.yAxis*.08
 			end
 		end
 		freeKickTrajectory=model:GetAttribute("VTRFreeKickTrajectoryActive")==true
 		if not executedTarget then velocity*=Physics.SHOT_MULTIPLIER end
 		local effectiveShotGravity=tonumber(model:GetAttribute("VTRFreeKickEffectiveGravity")) or TARGETED_SHOT_GRAVITY
-		self.ShotPlan=executedTarget and{Target=executedTarget,IntendedTarget=targetPoint,Started=os.clock(),EffectiveGravity=effectiveShotGravity,Charge=amount,RawCharge=rawShotPower,PenaltySlot=penaltySlot~=""and penaltySlot or nil,PenaltyMissHigh=model:GetAttribute("VTRPenaltyMissHigh")==true}or nil
+		local initialHorizontalSpeed=Vector3.new(velocity.X,0,velocity.Z).Magnitude
+		local shotPlanTarget=executedTarget
+		if lowDrivenShot and not shotPlanTarget and initialHorizontalSpeed>.1 then
+			local horizontal=Vector3.new(velocity.X,0,velocity.Z)
+			shotPlanTarget=self.Ball.Position+horizontal.Unit*math.clamp(initialHorizontalSpeed*1.35,90,260)
+		end
+		self.ShotPlan=shotPlanTarget and{Target=shotPlanTarget,IntendedTarget=targetPoint,Started=os.clock(),EffectiveGravity=lowDrivenShot and workspace.Gravity or effectiveShotGravity,Charge=amount,RawCharge=rawShotPower,PenaltySlot=penaltySlot~=""and penaltySlot or nil,PenaltyMissHigh=model:GetAttribute("VTRPenaltyMissHigh")==true,LowDriven=lowDrivenShot or nil,LowDrivenHeight=self.Ball.Position.Y,LowDrivenInitialSpeed=lowDrivenShot and initialHorizontalSpeed or nil}or nil
 		if freeKickTrajectory and self.ShotPlan and self.PendingFreeKickTrajectory then
 			self.ShotPlan.FreeKickTrajectory = self.PendingFreeKickTrajectory
 			self.ShotPlan.EffectiveGravity = self.PendingFreeKickTrajectory.Gravity or effectiveShotGravity
@@ -1385,7 +1611,7 @@ function Service:Kick(model: Model, kind: string, direction: Vector3, charge: nu
 			end
 		end
 		model:SetAttribute("VTRFinesseShot",finesseShot or nil)
-		if not freeKickTrajectory then
+		if not freeKickTrajectory and not lowDrivenShot then
 			velocity+=self.Curve:StartShot(model,shotDirection,flightTime,executedTarget)
 		else
 			self.Curve:Stop()
@@ -1606,7 +1832,10 @@ function Service:_recordTackleOutcome(model: Model, token: number, outcome: stri
 	self.Stats:RecordTackle(model, won)
 	model:SetAttribute("VTRLastTackleOutcome", outcome)
 	model:SetAttribute("VTRTackleRecoveryUntil", os.clock() + (won and (slide and 1.05 or .42) or (slide and 1.2 or .58)))
-	if slide then model:SetAttribute("VTRSlideTackleLockUntil", os.clock() + 1.05) end
+	if slide then
+		local cooldown = self.Ball:GetAttribute("VTRPlayBall") == true and 5 or 1.05
+		model:SetAttribute("VTRSlideTackleLockUntil", os.clock() + cooldown)
+	end
 	self.Remote:FireAllClients({Type = "TackleOutcome", Outcome = outcome, Actor = model, Victim = owner, Slide = slide, GeometryBand = details and details.GeometryBand, Quality = details and details.Quality})
 	self:_emitTelemetry(model,"playability_tackle_outcome",{tackleOutcome=outcome,tackleGeometryBand=tostring(details and details.GeometryBand or(slide and"Slide"or"Standing")),slide=slide})
 	return true
@@ -1624,14 +1853,18 @@ function Service:_resolveTackle(model: Model, owner: Model, slide: boolean, star
 	local historical=pending.Historical
 	local historicalModel=historical and historical.Models and historical.Models[model]
 	local historicalOwner=historical and historical.Models and historical.Models[owner]
+	local playTackle = self.Ball:GetAttribute("VTRPlayBall") == true
+	local observedOwnerPosition=pending.ObservedOwnerPosition
+	local observedBallPosition=pending.ObservedBallPosition
 	local result = TackleResolver.Resolve({
 		Slide = slide,
+		RangeMultiplier = playTackle and (slide and 3 or 4) or 1,
 		StartPosition = startModel,
 		EndPosition = modelRoot.Position,
 		BallStartPosition = historical and historical.Ball or self.Ball.Position,
-		BallPosition = self.Ball.Position,
+		BallPosition = observedBallPosition or self.Ball.Position,
 		OwnerStartPosition = historicalOwner and historicalOwner.Position or ownerRoot.Position,
-		OwnerPosition = ownerRoot.Position,
+		OwnerPosition = observedOwnerPosition or ownerRoot.Position,
 		Facing = historicalModel and historicalModel.Facing or modelRoot.CFrame.LookVector,
 		OwnerFacing = historicalOwner and historicalOwner.Facing or ownerRoot.CFrame.LookVector,
 		Tackle = tonumber(model:GetAttribute(slide and "SlidingTackle" or "StandingTackle")) or tonumber(model:GetAttribute("DEF")) or 55,
@@ -1647,8 +1880,7 @@ function Service:_resolveTackle(model: Model, owner: Model, slide: boolean, star
 	if outcome == "TackleFoul" then
 		if self.Referee and self:_canAutoFoul(model, owner) then
 			if self:_recordTackleOutcome(model, token, outcome, slide, owner, result) then
-				owner:SetAttribute("VTRStunnedUntil", math.max(tonumber(owner:GetAttribute("VTRStunnedUntil")) or 0, now + (slide and .68 or .32)))
-				owner:SetAttribute("VTRCannotRecoverBallUntil", math.max(tonumber(owner:GetAttribute("VTRCannotRecoverBallUntil")) or 0, now + (slide and .68 or .32)))
+				self:_applyTackledStun(owner, model, now)
 				self.Referee:CallFoul(model, owner, slide and "Slide Tackle" or "Standing Tackle", ownerRoot.Position, slide and result.Approach == "Behind", nil)
 			end
 		else
@@ -1659,14 +1891,14 @@ function Service:_resolveTackle(model: Model, owner: Model, slide: boolean, star
 	if outcome == "TackleWonPossession" then
 		if owner:GetAttribute("VTRGoalkeeperHolding") == true then self:ClearGoalkeeperHoldState(owner) end
 		local tackleRange=slide and Config.Ball.SlideTackleRange or Config.Ball.StandingTackleRange
+		if playTackle then tackleRange *= slide and 3 or 4 end
 		local pickupDistance:any=tackleRange+1
 		if historical then pickupDistance=nil end
 		if not self.Possession:ForcePickup(model,pickupDistance) then self:_recordTackleOutcome(model, token, "TackleBlocked", slide, owner, result);return end
 		if not self:_recordTackleOutcome(model, token, outcome, slide, owner, result) then return end
 		self.Stats:Event(owner, "PossessionLost")
-		self.Possession:Block(owner, slide and .9 or .55)
-		owner:SetAttribute("VTRStunnedUntil", now + (slide and .62 or .3))
-		owner:SetAttribute("VTRCannotRecoverBallUntil", now + (slide and .62 or .3))
+		self.Possession:Block(owner, TACKLE_STUN_SECONDS)
+		self:_applyTackledStun(owner, model, now)
 		model:SetAttribute("VTRNoAutoPassUntil", now + .8)
 		self:_touch(model)
 		self.MotionKind = "Tackle"
@@ -1679,7 +1911,8 @@ function Service:_resolveTackle(model: Model, owner: Model, slide: boolean, star
 		self.Possession:Release(direction * (slide and 24 or 17), .25)
 		if not self:_recordTackleOutcome(model, token, outcome, slide, owner, result) then return end
 		self.Stats:Event(owner, "PossessionLost")
-		self.Possession:Block(owner, slide and .72 or .38)
+		self.Possession:Block(owner, TACKLE_STUN_SECONDS)
+		self:_applyTackledStun(owner, model, now)
 		self:_touch(model)
 		self.MotionKind = "Tackle"
 		self.MotionStarted = now
@@ -1689,7 +1922,7 @@ function Service:_resolveTackle(model: Model, owner: Model, slide: boolean, star
 	self:_recordTackleOutcome(model, token, outcome, slide, owner, result)
 end
 
-function Service:Tackle(model: Model, slide: boolean?, clientTime:any?): boolean
+function Service:Tackle(model: Model, slide: boolean?, clientTime:any?, observation:any?): boolean
 	if self.PendingTackles[model] then return false end
 	local owner = self.Possession:GetOwner()
 	local modelRoot = self:_root(model)
@@ -1698,12 +1931,42 @@ function Service:Tackle(model: Model, slide: boolean?, clientTime:any?): boolean
 	if tostring(owner:GetAttribute("position") or "") == "GK" and (tonumber(owner:GetAttribute("VTRGoalkeeperTackleImmuneUntil")) or 0) > os.clock() then return false end
 	if not self:_allowed(model,"Tackle")then return false end
 	local isSlide = slide == true
+	if isSlide and (tonumber(model:GetAttribute("VTRSlideTackleLockUntil")) or 0) > os.clock() then return false end
 	if self.Animations then self.Animations:PlayAction(model, isSlide and "SlideTackle" or "Tackle") end
 	self.TackleSequence = (tonumber(self.TackleSequence) or 0) + 1
 	local token = self.TackleSequence
 	local historical=self:_historyAt(clientTime)
 	local historicalModel=historical and historical.Models and historical.Models[model]
-	self.PendingTackles[model] = {Token = token, Owner = owner,Historical=historical}
+	local historicalOwner=historical and historical.Models and historical.Models[owner]
+	local serverOwnerPosition=historicalOwner and historicalOwner.Position or ownerRoot.Position
+	local serverBallPosition=historical and historical.Ball or self.Ball.Position
+	local observedOwnerPosition=type(observation)=="table"and observation.OwnerPosition or nil
+	local observedBallPosition=type(observation)=="table"and observation.BallPosition or nil
+	if self.Ball:GetAttribute("VTRPlayBall")~=true
+		or typeof(observedOwnerPosition)~="Vector3"
+		or observedOwnerPosition.X~=observedOwnerPosition.X
+		or observedOwnerPosition.Y~=observedOwnerPosition.Y
+		or observedOwnerPosition.Z~=observedOwnerPosition.Z
+		or (observedOwnerPosition-serverOwnerPosition).Magnitude>18
+	then
+		observedOwnerPosition=nil
+	end
+	if self.Ball:GetAttribute("VTRPlayBall")~=true
+		or typeof(observedBallPosition)~="Vector3"
+		or observedBallPosition.X~=observedBallPosition.X
+		or observedBallPosition.Y~=observedBallPosition.Y
+		or observedBallPosition.Z~=observedBallPosition.Z
+		or (observedBallPosition-serverBallPosition).Magnitude>18
+	then
+		observedBallPosition=nil
+	end
+	self.PendingTackles[model] = {
+		Token = token,
+		Owner = owner,
+		Historical = historical,
+		ObservedOwnerPosition = observedOwnerPosition,
+		ObservedBallPosition = observedBallPosition,
+	}
 	local delaySeconds = isSlide and (Config.Ball.SlideTackleContactSeconds or .22) or (Config.Ball.StandingTackleContactSeconds or .16)
 	local startModel = historicalModel and historicalModel.Position or modelRoot.Position
 	task.delay(delaySeconds, function() self:_resolveTackle(model, owner, isSlide, startModel, token) end)
@@ -1715,7 +1978,25 @@ function Service:_applyLoosePhysics(dt: number)
 	local shotPlan=self.ShotPlan
 	local passPlan=self.PassPlan
 	if shotPlan and os.clock()-shotPlan.Started<2.5 then
-		velocity+=Vector3.yAxis*math.max(0,workspace.Gravity-shotPlan.EffectiveGravity)*dt
+		if shotPlan.LowDriven==true then
+			local horizontal=Vector3.new(velocity.X,0,velocity.Z)
+			local initial=tonumber(shotPlan.LowDrivenInitialSpeed)or horizontal.Magnitude
+			if horizontal.Magnitude>0.1 then
+				local floorSpeed=initial*math.clamp(1-(os.clock()-shotPlan.Started)*.16,.72,1)
+				if horizontal.Magnitude<floorSpeed then horizontal=horizontal.Unit*floorSpeed end
+			end
+			velocity=Vector3.new(horizontal.X,0, horizontal.Z)
+			local ground=workspace:Raycast(self.Ball.Position+Vector3.new(0,2.5,0),Vector3.new(0,-8,0),self.Raycast)
+			if ground and ground.Normal.Y>.55 then
+				local radius=math.max(self.Ball.Size.Y*.5,Config.Ball.Radius or 1)
+				local targetY=(ground.Position+ground.Normal*(radius+.018)).Y
+				if math.abs(self.Ball.Position.Y-targetY)>.06 then
+					self.Ball.CFrame=CFrame.new(Vector3.new(self.Ball.Position.X,targetY,self.Ball.Position.Z))
+				end
+			end
+		else
+			velocity+=Vector3.yAxis*math.max(0,workspace.Gravity-shotPlan.EffectiveGravity)*dt
+		end
 		if shotPlan.FreeKickTrajectory then
 			velocity += shotPlan.FreeKickTrajectory.Lateral * shotPlan.FreeKickTrajectory.Strength * dt
 		end
@@ -2010,6 +2291,14 @@ function Service:Step(dt: number)
 	end
 	self.Curve:Step(dt)
 	self:_applyLoosePhysics(dt)
+	local skyDropUntil=tonumber(self.Ball:GetAttribute("VTRPlayWallSkyDropUntil"))or 0
+	if self.Ball:GetAttribute("VTRPlayBall")==true and skyDropUntil>os.clock() then
+		local velocity=self.Ball.AssemblyLinearVelocity
+		local gravityAssist=workspace.Gravity*(1-PLAY_WALL_SKY_DROP_GRAVITY_SCALE)*dt
+		self.Ball.AssemblyLinearVelocity=velocity+Vector3.yAxis*gravityAssist
+	elseif skyDropUntil>0 then
+		self.Ball:SetAttribute("VTRPlayWallSkyDropUntil",nil)
+	end
 	if (tonumber(self.Ball:GetAttribute("VTRPostGoalPhysicsUntil")) or 0) > os.clock() then
 		return
 	end

@@ -22,29 +22,13 @@ local function isEnabledVisual(instance: Instance): boolean
 	return instance:IsA("Trail") or instance:IsA("Beam") or instance:IsA("ParticleEmitter") or instance:IsA("Smoke") or instance:IsA("Fire") or instance:IsA("Sparkles") or instance:IsA("SurfaceGui") or instance:IsA("BillboardGui")
 end
 
-local function isApprovedVisualDescendant(instance: Instance): boolean
-	return instance:IsA("DataModelMesh") or instance:IsA("Decal") or instance:IsA("Texture") or instance:IsA("SurfaceAppearance") or instance:IsA("Attachment")
-		or instance:IsA("Folder")
-		or instance:IsA("Configuration")
-end
-
-local function cloneVisualPart(source: BasePart): BasePart?
-	local ok, clone = pcall(function()
-		return source:Clone()
-	end)
-	if not ok or not clone or not clone:IsA("BasePart") then return nil end
-	for _, descendant in clone:GetDescendants() do
-		if descendant.Parent and (descendant:IsA("BasePart") or not isApprovedVisualDescendant(descendant)) then
-			descendant:Destroy()
-		end
-	end
-	clone.Anchored = true
-	clone.CanCollide = false
-	clone.CanQuery = false
-	clone.CanTouch = false
-	clone.CastShadow = source.CastShadow
-	clone.LocalTransparencyModifier = source.LocalTransparencyModifier
-	return clone
+local function isolateVisualPart(part: BasePart)
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.Massless = true
+	part:SetAttribute("VTRClientBallVisualOnly", true)
 end
 
 function Controller:_captureOriginal(instance: Instance)
@@ -146,7 +130,7 @@ function Controller.new(ball: BasePart, model: Model)
 	}, Controller)
 	self:_captureOriginalTree(sourceRoot)
 	self:_createVisual()
-	local shadow=Instance.new("Part");shadow.Name="VTRBallShadow";shadow.Shape=Enum.PartType.Cylinder;shadow.Size=Vector3.new(.035,2.1,2.1);shadow.Anchored=true;shadow.CanCollide=false;shadow.CanTouch=false;shadow.CanQuery=false;shadow.CastShadow=false;shadow.Material=Enum.Material.SmoothPlastic;shadow.Color=Color3.new(0,0,0);shadow.Transparency=.62;shadow.Parent=workspace;MatchVisualCleanupService.RegisterTemporary(shadow);self.Shadow=shadow
+	local shadow=Instance.new("Part");shadow.Name="VTRBallShadow";shadow.Shape=Enum.PartType.Cylinder;shadow.Size=Vector3.new(.035,2.1,2.1);isolateVisualPart(shadow);shadow.CastShadow=false;shadow.Material=Enum.Material.SmoothPlastic;shadow.Color=Color3.new(0,0,0);shadow.Transparency=.62;shadow.Parent=workspace;MatchVisualCleanupService.RegisterTemporary(shadow);self.Shadow=shadow
 	self:_refreshRaycastExclusions()
 	self.DescendantAddedConnection = sourceRoot.DescendantAdded:Connect(function(descendant)
 		if self.Destroyed then return end
@@ -167,48 +151,52 @@ function Controller:_createVisual()
 	if self.VisualModel then
 		self.VisualModel:Destroy()
 		self.VisualModel = nil
-	elseif self.Visual then
+	elseif self.Visual and self.Visual ~= self.Ball then
 		self.Visual:Destroy()
 		self.Visual = nil
 	end
-	local sourceModel = ballModel(self.Ball)
-	if sourceModel then
-		local proxy = Instance.new("Model")
-		proxy.Name = "VTRPredictedBall"
-		local visualRoot: BasePart? = nil
-		for _, descendant in sourceModel:GetDescendants() do
-			if not descendant:IsA("BasePart") then continue end
-			local visualPart = cloneVisualPart(descendant)
-			if not visualPart then continue end
-			visualPart.CFrame = descendant.CFrame
-			visualPart.Parent = proxy
-			if descendant == self.Ball then visualRoot = visualPart end
-		end
-		if not visualRoot then
-			proxy:Destroy()
-			return
-		end
-		proxy.PrimaryPart = visualRoot
-		proxy.Parent = workspace
-		MatchVisualCleanupService.RegisterTemporary(proxy)
-		self.VisualModel = proxy
-		self.Visual = visualRoot
-	else
-		local visual = cloneVisualPart(self.Ball)
-		if not visual then return end
-		visual.Name = "VTRPredictedBall"
-		visual.Parent = workspace
-		MatchVisualCleanupService.RegisterTemporary(visual)
-		self.Visual = visual
-	end
-	self:_hideOriginal()
+	self.ServerAuthoritativeVisual = true
+	self.Visual = self.Ball
+	self.VisualModel = nil
 	self:_refreshRaycastExclusions()
 	local trailRoot=self.Visual
 	if trailRoot then
-		local top=Instance.new("Attachment");top.Name="VTRShotTrailTop";top.Position=Vector3.new(0,self.Radius*.48,0);top.Parent=trailRoot
-		local bottom=Instance.new("Attachment");bottom.Name="VTRShotTrailBottom";bottom.Position=Vector3.new(0,-self.Radius*.48,0);bottom.Parent=trailRoot
-		local trail=Instance.new("Trail");trail.Name="VTRShotTrail";trail.Attachment0=top;trail.Attachment1=bottom;trail.Color=ColorSequence.new(Color3.fromHex("F4F5F1"),Color3.fromHex("B7FF1A"));trail.Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,.12),NumberSequenceKeypoint.new(1,1)});trail.Lifetime=.18;trail.LightEmission=.75;trail.FaceCamera=true;trail.Enabled=false;trail.Parent=trailRoot;self.ShotTrail=trail
+		local existing = trailRoot:FindFirstChild("VTRShotTrail")
+		if existing and existing:IsA("Trail") then
+			self.ShotTrail = existing
+		else
+			local top=Instance.new("Attachment");top.Name="VTRShotTrailTop";top.Position=Vector3.new(0,self.Radius*.48,0);top.Parent=trailRoot
+			local bottom=Instance.new("Attachment");bottom.Name="VTRShotTrailBottom";bottom.Position=Vector3.new(0,-self.Radius*.48,0);bottom.Parent=trailRoot
+			local trail=Instance.new("Trail");trail.Name="VTRShotTrail";trail.Attachment0=top;trail.Attachment1=bottom;trail.Color=ColorSequence.new(Color3.fromHex("F4F5F1"),Color3.fromHex("B7FF1A"));trail.Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,.12),NumberSequenceKeypoint.new(1,1)});trail.Lifetime=.18;trail.LightEmission=.75;trail.FaceCamera=true;trail.Enabled=false;trail.Parent=trailRoot;self.ShotTrail=trail
+		end
 	end
+end
+
+function Controller:_stampPrediction()
+	local predictionRoot: Instance? = self.VisualModel or self.Visual
+	if not predictionRoot then return end
+	predictionRoot:SetAttribute("VTRPredictionSource", self.Ball.Parent and self.Ball.Parent.Name or "")
+	predictionRoot:SetAttribute("VTRPredictionBallId", tostring(self.Ball:GetAttribute("VTRMatchBallId") or ""))
+	predictionRoot:SetAttribute("VTRPredictionUpdatedAt", os.clock())
+end
+
+function Controller:PredictKick(direction: Vector3?, charge: number?, actionType: string?)
+	if typeof(direction) ~= "Vector3" then return end
+	local flat = Vector3.new(direction.X, 0, direction.Z)
+	if flat.Magnitude < 0.05 then return end
+	local normalizedCharge = math.clamp(tonumber(charge) or 0.45, 0, 1)
+	local shot = actionType == "Shot" or actionType == "Clearance"
+	local speed = if shot then 62 + normalizedCharge * 54 else 38 + normalizedCharge * 38
+	self.ActiveTrajectory = nil
+	self.PredictedPosition = self.PredictedPosition or self.Ball.Position
+	self.PredictedVelocity = flat.Unit * speed + Vector3.new(0, shot and 4.5 or 1.25, 0)
+	self.LocalPredictionUntil = os.clock() + 0.22
+	if shot then
+		self:PlayShotTrail()
+	else
+		self:PlayFlightTrail()
+	end
+	self:_stampPrediction()
 end
 
 function Controller:PlayShotTrail()
@@ -237,6 +225,13 @@ function Controller:SnapTo(position: Vector3?, velocity: Vector3?, lockDuration:
 	self.PredictedPosition = target
 	self.PredictedVelocity = currentVelocity
 	self.LastVisualPosition = target
+	if self.ServerAuthoritativeVisual == true then
+		self.LockedPosition = nil
+		self.LockedVelocity = nil
+		self.LockedUntil = nil
+		if self.Shadow then self.Shadow.Transparency = 1 end
+		return
+	end
 	if lockDuration and lockDuration > 0 then
 		self.LockedPosition = target
 		self.LockedVelocity = currentVelocity
@@ -245,6 +240,13 @@ function Controller:SnapTo(position: Vector3?, velocity: Vector3?, lockDuration:
 	local desired = CFrame.new(target) * self.Orientation.Rotation
 	if self.VisualModel then self.VisualModel:PivotTo(desired) elseif self.Visual then self.Visual.CFrame = desired end
 	if self.Shadow then self.Shadow.Transparency = 1 end
+end
+
+function Controller:StartWallBounce(position: Vector3, velocity: Vector3, gravityScale: number?, duration: number?)
+	self.ActiveTrajectory = nil
+	self.WallBounceGravityScale = math.clamp(tonumber(gravityScale) or 1, 0.1, 1)
+	self.WallBounceUntil = os.clock() + math.clamp(tonumber(duration) or 0.8, 0.1, 2)
+	self:SnapTo(position, velocity)
 end
 
 function Controller:ClearLock()
@@ -288,6 +290,23 @@ function Controller:Update(dt: number, move: Vector3, sprinting: boolean)
 	local owns = self.Ball:GetAttribute("OwnerUserId") == Players.LocalPlayer.UserId or ownerName == self.Model.Name
 	if not self.Visual or not self.Visual.Parent then self:_createVisual()end
 	if not self.Visual then return end
+	if self.ServerAuthoritativeVisual == true then
+		local position = self.Ball.Position
+		local velocity = self.Ball.AssemblyLinearVelocity
+		self.PredictedPosition = position
+		self.PredictedVelocity = velocity
+		self.LastVisualPosition = position
+		if self.ShotTrail and self.ShotTrail.Enabled and not self.TrailHeld then
+			local motionKind = tostring(self.Ball:GetAttribute("VTRMotionKind") or "")
+			if motionKind ~= "Shot" and motionKind ~= "Pass" then self:StopShotTrail() end
+			if motionKind == "Shot" and velocity.Magnitude < 3 then self:StopShotTrail() end
+			local passTrailActive = (tonumber(self.PassTrailUntil) or 0) > os.clock()
+			if (motionKind == "Pass" or passTrailActive) and velocity.Magnitude < 2.4 then self:StopShotTrail() end
+		end
+		self:_updateShadow(position, self:_sampleGround(position, 2, 8))
+		return
+	end
+	self:_stampPrediction()
 	if self.LockedUntil and os.clock() < self.LockedUntil and typeof(self.LockedPosition) == "Vector3" then
 		self:SnapTo(self.LockedPosition, typeof(self.LockedVelocity) == "Vector3" and self.LockedVelocity or Vector3.zero)
 		return
@@ -344,9 +363,14 @@ function Controller:Update(dt: number, move: Vector3, sprinting: boolean)
 	end
 	local predictedPosition:Vector3=self.PredictedPosition or authoritativePosition
 	local predictedVelocity:Vector3=self.PredictedVelocity or authoritativeVelocity
+	if (tonumber(self.WallBounceUntil) or 0) > os.clock() then
+		predictedVelocity -= Vector3.yAxis * workspace.Gravity * (tonumber(self.WallBounceGravityScale) or 1) * dt
+	elseif self.WallBounceUntil then
+		self.WallBounceUntil = nil
+		self.WallBounceGravityScale = nil
+	end
 	local positionError=(authoritativePosition-predictedPosition).Magnitude
-	local ranked=self.Model:GetAttribute("VTRRankedMatch")==true
-	local snapDistance = postGoalActive and 28 or glidingMotion and(ranked and math.max(9,Config.Ball.DribbleHardSnapDistance)or Config.Ball.DribbleHardSnapDistance)or motionKind=="Shot" and 11 or 8
+	local snapDistance = postGoalActive and 28 or glidingMotion and Config.Ball.DribbleHardSnapDistance or motionKind=="Shot" and 11 or 8
 	if positionError > snapDistance then
 		-- Set pieces and genuine corrections should snap. Ordinary replication
 		-- gaps are extrapolated below instead of freezing the visible ball.
@@ -354,7 +378,8 @@ function Controller:Update(dt: number, move: Vector3, sprinting: boolean)
 		predictedVelocity=authoritativeVelocity
 	else
 		local velocityRate = postGoalActive and 34 or motionKind=="Dribble" and 10 or motionKind=="Pass" and 9 or owns and 18 or 15
-		local velocityAlpha=1-math.exp(-velocityRate*dt)
+		local localPredictionActive=(tonumber(self.LocalPredictionUntil)or 0)>os.clock()
+		local velocityAlpha=localPredictionActive and 0 or 1-math.exp(-velocityRate*dt)
 		local previousFlat=Vector3.new(predictedVelocity.X,0,predictedVelocity.Z)
 		local currentFlat=Vector3.new(authoritativeVelocity.X,0,authoritativeVelocity.Z)
 		-- Pick up bounces and ricochets immediately, while smoothing small network
@@ -362,7 +387,7 @@ function Controller:Update(dt: number, move: Vector3, sprinting: boolean)
 		if not glidingMotion and (predictedVelocity.Y*authoritativeVelocity.Y<-.5 or(previousFlat.Magnitude>3 and currentFlat.Magnitude>3 and previousFlat.Unit:Dot(currentFlat.Unit)<.35))then velocityAlpha=math.max(velocityAlpha,.72)end
 		predictedVelocity=predictedVelocity:Lerp(authoritativeVelocity,velocityAlpha)
 		predictedPosition+=predictedVelocity*dt
-		local reconcileRate=postGoalActive and 24 or motionKind=="Dribble"and(ranked and(owns and 5.5 or 4.5)or 6)or motionKind=="Pass" and 5.5 or owns and 12 or(motionKind=="Shot"and 10 or 12)
+		local reconcileRate=localPredictionActive and 1.8 or postGoalActive and 24 or motionKind=="Dribble"and 6 or motionKind=="Pass" and 5.5 or owns and 12 or(motionKind=="Shot"and 10 or 12)
 		predictedPosition=predictedPosition:Lerp(authoritativePosition,1-math.exp(-reconcileRate*dt))
 	end
 	self.PredictedPosition=predictedPosition
@@ -450,7 +475,7 @@ function Controller:Destroy()
 	if self.Destroyed then return end
 	self.Destroyed = true
 	if self.DescendantAddedConnection then self.DescendantAddedConnection:Disconnect();self.DescendantAddedConnection=nil end
-	if self.VisualModel then self.VisualModel:Destroy() elseif self.Visual then self.Visual:Destroy() end
+	if self.VisualModel then self.VisualModel:Destroy() elseif self.Visual and self.Visual ~= self.Ball then self.Visual:Destroy() end
 	if self.Shadow then self.Shadow:Destroy()end
 	self.VisualModel=nil;self.Visual=nil;self.Shadow=nil;self.ShotTrail=nil
 	self:_restoreOriginal()

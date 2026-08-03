@@ -1,12 +1,12 @@
 --!strict
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
 
 local Theme = require(ReplicatedStorage.VTR.Shared.Theme)
 local UISoundService = require(script.Parent.Parent.Services.UISoundService)
-local C = Theme.Colors
+local UIMotionService = require(script.Parent.Parent.Services.UIMotionService)
 
+local C = Theme.Colors
 local Button = {}
 
 export type Props = {
@@ -15,108 +15,199 @@ export type Props = {
 	Size: UDim2?,
 	OnActivated: (() -> ())?,
 	RunImmediately: boolean?,
+	Selected: boolean?,
+	Disabled: boolean?,
+	LoadingText: string?,
 }
 
+local function colors(instance: TextButton): (Color3, Color3, Color3, number)
+	local primary = instance:GetAttribute("VTRPrimary") == true
+	local danger = instance:GetAttribute("VTRDanger") == true
+	local disabled = instance:GetAttribute("VTRDisabled") == true
+	local selected = instance:GetAttribute("VTRSelected") == true
+	local state = tostring(instance:GetAttribute("VTRVisualState") or "Idle")
+	local background = primary and C.Electric or danger and C.Danger or C.Gunmetal
+	local textColor = primary and C.Black or C.White
+	local strokeColor = primary and C.Electric or danger and C.Danger or C.Border
+	local strokeTransparency = primary and 0.3 or danger and 0.18 or 0
+	if selected and not primary then
+		background = Color3.fromHex("273218")
+		strokeColor = C.Electric
+		strokeTransparency = 0.08
+	elseif state == "Hover" or state == "Focus" then
+		background = primary and C.Neon or danger and Color3.fromHex("FF606B") or C.Raised
+		strokeColor = primary and C.Neon or danger and C.Danger or C.Electric
+		strokeTransparency = primary and 0.16 or 0.2
+	elseif state == "Pressed" then
+		background = primary and C.Neon or danger and Color3.fromHex("D92E3D") or Color3.fromHex("20231D")
+	elseif state == "Success" then
+		background = C.Electric
+		textColor = C.Black
+		strokeColor = C.Electric
+	elseif state == "Error" then
+		background = C.Danger
+		textColor = C.White
+		strokeColor = C.Danger
+	end
+	if disabled then
+		background = Color3.fromHex("171917")
+		textColor = C.Muted
+		strokeColor = C.Border
+		strokeTransparency = 0.55
+	end
+	return background, textColor, strokeColor, strokeTransparency
+end
+
 function Button.new(props: Props): TextButton
-	local primary = props.Variant == "Primary"
-	local danger = props.Variant == "Danger"
 	local instance = Instance.new("TextButton")
 	instance.Name = props.Text:gsub("%W", "") .. "Button"
 	instance.AutoButtonColor = false
-	instance.BackgroundColor3 = primary and C.Electric or danger and C.Danger or C.Gunmetal
 	instance.BorderSizePixel = 0
-	instance.Size = props.Size or UDim2.fromOffset(primary and 176 or 144, 46)
+	instance.Size = props.Size or UDim2.fromOffset(props.Variant == "Primary" and 176 or 144, 46)
 	instance.Text = string.upper(props.Text)
-	instance.TextColor3 = primary and C.Black or C.White
 	instance.TextSize = 12
 	instance.Font = Theme.Fonts.Strong
-	instance.Selectable = false
-	instance:SetAttribute("VTRPrimary", primary)
-	instance:SetAttribute("VTRDanger", danger)
+	instance.Selectable = true
+	instance:SetAttribute("VTRPrimary", props.Variant == "Primary")
+	instance:SetAttribute("VTRDanger", props.Variant == "Danger")
 	instance:SetAttribute("VTRUISoundBound", true)
 	instance:SetAttribute("VTRActionRunning", false)
+	instance:SetAttribute("VTRDisabled", props.Disabled == true)
+	instance:SetAttribute("VTRLoading", false)
+	instance:SetAttribute("VTRSelected", props.Selected == true)
+	instance:SetAttribute("VTRVisualState", "Idle")
+	instance:SetAttribute("VTRIdleText", string.upper(props.Text))
+	instance:SetAttribute("VTRLoadingText", string.upper(props.LoadingText or "WORKING"))
 
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, Theme.Radius.Medium)
 	corner.Parent = instance
-
 	local stroke = Instance.new("UIStroke")
-	stroke.Color = primary and C.Electric or danger and C.Danger or C.Border
-	stroke.Transparency = primary and 0.3 or danger and 0.18 or 0
+	stroke.Name = "ButtonStroke"
 	stroke.Thickness = 1
 	stroke.Parent = instance
-
 	local scale = Instance.new("UIScale")
+	scale.Name = "ButtonMotionScale"
 	scale.Parent = instance
-	local scaleTween: Tween?
-	local colorTween: Tween?
 
-	local function tween(scaleValue: number, color: Color3)
-		if scaleTween then scaleTween:Cancel() end
-		if colorTween then colorTween:Cancel() end
-		scaleTween = TweenService:Create(scale, TweenInfo.new(Theme.Animation.Hover, Theme.Animation.EasingStyle, Theme.Animation.EasingDirection), { Scale = scaleValue })
-		colorTween = TweenService:Create(instance, TweenInfo.new(Theme.Animation.Hover), { BackgroundColor3 = color })
-		scaleTween:Play()
-		colorTween:Play()
+	local hovered = false
+	local focused = false
+	local pressed = false
+
+	local function render()
+		if not instance.Parent and instance:GetAttribute("VTRMounted") == true then return end
+		local disabled = instance:GetAttribute("VTRDisabled") == true
+		local loading = instance:GetAttribute("VTRLoading") == true
+		instance.Active = not disabled and not loading
+		instance.Selectable = not disabled and not loading
+		local state = disabled and "Disabled" or pressed and "Pressed" or focused and "Focus" or hovered and "Hover" or tostring(instance:GetAttribute("VTRFeedback") or "Idle")
+		instance:SetAttribute("VTRVisualState", state)
+		local background, textColor, strokeColor, strokeTransparency = colors(instance)
+		local scaleValue = state == "Pressed" and Theme.Animation.PressScale or (state == "Hover" or state == "Focus") and Theme.Animation.HoverScale or 1
+		UIMotionService.Tween(scale, "scale", {Scale = scaleValue}, state == "Pressed" and "Press" or "Hover")
+		UIMotionService.Tween(instance, "color", {BackgroundColor3 = background, TextColor3 = textColor}, "Hover")
+		UIMotionService.Tween(stroke, "color", {Color = strokeColor, Transparency = strokeTransparency}, "Hover")
+		instance.Text = loading and tostring(instance:GetAttribute("VTRLoadingText") or "WORKING") or tostring(instance:GetAttribute("VTRIdleText") or instance.Text)
 	end
 
-	local function focus()
-		UISoundService.PlayHover()
-		local isPrimary = instance:GetAttribute("VTRPrimary") == true
-		local isDanger = instance:GetAttribute("VTRDanger") == true
-		tween(1.035, isPrimary and C.Neon or isDanger and Color3.fromHex("FF6975") or C.Raised)
-	end
-	local function unfocus()
-		local isPrimary = instance:GetAttribute("VTRPrimary") == true
-		local isDanger = instance:GetAttribute("VTRDanger") == true
-		tween(1, isPrimary and C.Electric or isDanger and C.Danger or C.Gunmetal)
-		instance.TextColor3 = isPrimary and C.Black or C.White
-	end
-	instance.MouseEnter:Connect(focus)
-	instance.MouseLeave:Connect(unfocus)
-	instance.SelectionGained:Connect(focus)
-	instance.SelectionLost:Connect(unfocus)
-	instance.MouseButton1Down:Connect(function() tween(0.96, primary and C.Neon or danger and Color3.fromHex("D92E3D") or C.Raised) end)
-	instance.MouseButton1Up:Connect(focus)
-	instance.Activated:Connect(function()
-		if instance:GetAttribute("VTRActionRunning") == true then return end
-		instance:SetAttribute("VTRActionRunning", true)
-		UISoundService.PlayClick()
-		if scaleTween then scaleTween:Cancel() end
-		scaleTween = TweenService:Create(scale, TweenInfo.new(Theme.Animation.Press), { Scale = 0.94 })
-		scaleTween:Play()
-		task.delay(Theme.Animation.Press, function()
-			if instance.Parent then TweenService:Create(scale, TweenInfo.new(Theme.Animation.Hover), { Scale = 1.035 }):Play() end
-		end)
-		if props.OnActivated then
-			local function run()
-				local ok, err = pcall(props.OnActivated)
-				if not ok then
-					warn("[VTR Button] Action failed: " .. tostring(err))
-				end
-				if instance.Parent then
-					instance:SetAttribute("VTRActionRunning", false)
-				end
-			end
-			if props.RunImmediately == true then
-				run()
-			else
-				task.defer(run)
-			end
-		else
-			instance:SetAttribute("VTRActionRunning", false)
-		end
+	instance.MouseEnter:Connect(function()
+		hovered = true
+		if instance.Active then UISoundService.PlayHover() end
+		render()
 	end)
-
+	instance.MouseLeave:Connect(function()
+		hovered = false
+		pressed = false
+		render()
+	end)
+	instance.SelectionGained:Connect(function()
+		focused = true
+		if instance.Active then UISoundService.PlayHover() end
+		render()
+	end)
+	instance.SelectionLost:Connect(function()
+		focused = false
+		pressed = false
+		render()
+	end)
+	instance.MouseButton1Down:Connect(function()
+		if not instance.Active then return end
+		pressed = true
+		render()
+	end)
+	instance.MouseButton1Up:Connect(function()
+		pressed = false
+		render()
+	end)
+	instance.Activated:Connect(function()
+		if not instance.Active or instance:GetAttribute("VTRActionRunning") == true then return end
+		instance:SetAttribute("VTRActionRunning", true)
+		pressed = true
+		render()
+		UISoundService.PlayClick()
+		task.delay(Theme.Animation.Press, function()
+			if instance.Parent then
+				pressed = false
+				render()
+			end
+		end)
+		local function run()
+			local ok, err = true, nil
+			if props.OnActivated then ok, err = pcall(props.OnActivated) end
+			if not ok then
+				warn("[VTR Button] Action failed: " .. tostring(err))
+				instance:SetAttribute("VTRFeedback", "Error")
+				task.delay(0.65, function()
+					if instance.Parent then instance:SetAttribute("VTRFeedback", nil);render() end
+				end)
+			end
+			if instance.Parent then
+				instance:SetAttribute("VTRActionRunning", false)
+				if instance:GetAttribute("VTRLoading") ~= true then render() end
+			end
+		end
+		if props.RunImmediately == true then run() else task.defer(run) end
+	end)
+	for _, attribute in {"VTRPrimary", "VTRDanger", "VTRDisabled", "VTRLoading", "VTRSelected", "VTRFeedback", "VTRIdleText"} do
+		instance:GetAttributeChangedSignal(attribute):Connect(render)
+	end
+	instance:SetAttribute("VTRMounted", true)
+	local initialBackground, initialText, initialStroke, initialStrokeTransparency = colors(instance)
+	instance.BackgroundColor3 = initialBackground
+	instance.TextColor3 = initialText
+	stroke.Color = initialStroke
+	stroke.Transparency = initialStrokeTransparency
+	render()
+	task.defer(function()
+		if instance.Parent then render() end
+	end)
 	return instance
 end
 
 function Button.setPrimary(instance: TextButton, primary: boolean)
 	instance:SetAttribute("VTRPrimary", primary)
-	TweenService:Create(instance, TweenInfo.new(Theme.Animation.Standard), {
-		BackgroundColor3 = primary and C.Electric or C.Gunmetal,
-		TextColor3 = primary and C.Black or C.White,
-	}):Play()
+end
+
+function Button.setDisabled(instance: TextButton, disabled: boolean)
+	instance:SetAttribute("VTRDisabled", disabled == true)
+end
+
+function Button.setLoading(instance: TextButton, loading: boolean, text: string?)
+	if text then instance:SetAttribute("VTRLoadingText", string.upper(text)) end
+	instance:SetAttribute("VTRLoading", loading == true)
+	instance:SetAttribute("VTRActionRunning", loading == true)
+end
+
+function Button.setText(instance: TextButton, text: string)
+	instance:SetAttribute("VTRIdleText", string.upper(text))
+end
+
+function Button.setSelected(instance: TextButton, selected: boolean)
+	instance:SetAttribute("VTRSelected", selected == true)
+end
+
+function Button.setFeedback(instance: TextButton, state: string?)
+	instance:SetAttribute("VTRFeedback", state)
 end
 
 return Button

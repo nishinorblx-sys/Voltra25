@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Theme = require(ReplicatedStorage.VTR.Shared.Theme)
+local UIMotionService = require(script.Parent.Parent.Services.UIMotionService)
 
 local Overlay = {}
 
@@ -448,7 +449,11 @@ function Overlay.Show(payload: any, claim: () -> any)
 
 	TweenService:Create(scale, TweenInfo.new(0.26, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = modalScale}):Play()
 	TweenService:Create(panel, TweenInfo.new(0.24, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {BackgroundTransparency = 0, Position = UDim2.fromScale(0.5, 0.5)}):Play()
-	TweenService:Create(outerStroke, TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {Transparency = 0.32}):Play()
+	UIMotionService.StartAmbient(panel, "rewardStroke", function()
+		local tween = TweenService:Create(outerStroke, TweenInfo.new(2.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {Transparency = 0.32})
+		tween:Play()
+		return function() tween:Cancel() end
+	end)
 
 	for index, card in ipairs(cards) do
 		local cardScale = Instance.new("UIScale")

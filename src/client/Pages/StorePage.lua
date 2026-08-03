@@ -6,6 +6,7 @@ local Catalog = require(ReplicatedStorage.VTR.Shared.Catalog)
 local Button = require(script.Parent.Parent.Components.Button)
 local PageBase = require(script.Parent.PageBase)
 local StoreData = require(script.Parent.Parent.Services.StoreData)
+local UIMotionService = require(script.Parent.Parent.Services.UIMotionService)
 
 local Page = {}
 
@@ -332,7 +333,7 @@ function Page.new(context: any): Frame
 	local body: Frame? = nil
 	local selectedRatesPack: any? = nil
 	local selectedRatesDefinition: any? = nil
-	local function render() end
+	local render: (boolean?) -> ()
 
 	local hero = panel(scroll, "StoreHero", UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 222), Color3.fromHex("050704"), 0.02)
 	hero.ClipsDescendants = true
@@ -375,13 +376,13 @@ function Page.new(context: any): Frame
 	tabLayout.Parent = tabScroller
 
 	local tabBack = Button.new({Text = "<", Variant = "Secondary", Size = UDim2.fromOffset(44, 44), OnActivated = function()
-		tabScroller.CanvasPosition = Vector2.new(math.max(0, tabScroller.CanvasPosition.X - 180), 0)
+		UIMotionService.SmoothScroll(tabScroller, Vector2.new(math.max(0, tabScroller.CanvasPosition.X - 180), 0))
 	end})
 	tabBack.Position = UDim2.new(1, -98, 0, 10)
 	tabBack.Parent = tabRail
 	local tabNext = Button.new({Text = ">", Variant = "Secondary", Size = UDim2.fromOffset(44, 44), OnActivated = function()
 		local maxX = math.max(0, tabScroller.AbsoluteCanvasSize.X - tabScroller.AbsoluteSize.X)
-		tabScroller.CanvasPosition = Vector2.new(math.min(maxX, tabScroller.CanvasPosition.X + 180), 0)
+		UIMotionService.SmoothScroll(tabScroller, Vector2.new(math.min(maxX, tabScroller.CanvasPosition.X + 180), 0))
 	end})
 	tabNext.Position = UDim2.new(1, -50, 0, 10)
 	tabNext.Parent = tabRail
@@ -415,15 +416,13 @@ function Page.new(context: any): Frame
 		selectedRatesDefinition = nil
 		state.SelectedTab = id
 		context.StateService:SetTab(spec.Id, id)
-		render()
+		render(true)
 	end
 
 	for index, tab in ipairs(tabs) do
 		local button = Button.new({Text = tabText(tab), Variant = tab.Id == activeTab.Id and "Primary" or "Secondary", Size = UDim2.fromOffset(tab.Id == "VoltraPoints" and 110 or 104, 64), OnActivated = function()
 			if activeTab.Id == tab.Id then return end
-			context.Flow:ModeTransition(tab.Label, function()
-				setTab(tab.Id)
-			end, true)
+			setTab(tab.Id)
 		end})
 		fitText(button, 8, 12)
 		button.LayoutOrder = index
@@ -431,7 +430,7 @@ function Page.new(context: any): Frame
 		tabButtons[tab.Id] = button
 	end
 
-	render = function()
+	render = function(animate: boolean?)
 		if body then body:Destroy() end
 		setActiveButton(activeTab.Id)
 		body = Instance.new("Frame")
@@ -440,6 +439,7 @@ function Page.new(context: any): Frame
 		body.Position = UDim2.fromOffset(0, 386)
 		body.Size = UDim2.new(1, 0, 0, 560)
 		body.Parent = scroll
+		if animate then UIMotionService.Enter(body, "Content") end
 
 		local cards = activeTab.Cards or {}
 		local isPackTab = activeTab.Id == "Packs"

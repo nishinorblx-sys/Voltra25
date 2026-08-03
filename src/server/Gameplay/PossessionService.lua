@@ -44,6 +44,7 @@ function Service:CanPickup(model: Model): boolean
 		and modelRoot ~= nil
 		and alive(model)
 		and (self.Blocked[model] or 0) <= os.clock()
+		and (tonumber(model:GetAttribute("VTRStunnedUntil")) or 0) <= os.clock()
 		and (tonumber(model:GetAttribute("VTRCannotRecoverBallUntil")) or 0) <= os.clock()
 		and (modelRoot.Position - self.Ball.Position).Magnitude <= Config.Ball.PossessionRange
 end

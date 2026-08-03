@@ -32,20 +32,20 @@ function CompactPlayerCard.new(props: any): TextButton
 	root.Text = ""
 	root.Size = props.Size or (horizontal and UDim2.fromOffset(150, 68) or UDim2.fromOffset(76, 94))
 	root.ZIndex = props.ZIndex or 1
-	root.Selectable = false
+	root.Selectable = true
 	root.Parent = props.Parent
 	local visual = CardSurface.apply(root, card.Rarity or card.rarity, card.CardType or card.cardType, 7)
 	CardSurface.decorateAscension(root, card, horizontal and "Horizontal" or "Compact")
 
 	if pitchCompact then
 		local shortName = string.match(card.Name or card.displayName, "([^%s]+)$") or (card.Name or card.displayName)
-		local portrait = AvatarPortraitGenerator.new(root, card, UDim2.new(1, -18, 0, 48), false)
-		portrait.Position = UDim2.fromOffset(9, 24)
+		local portrait = AvatarPortraitGenerator.new(root, card, UDim2.new(1, -16, 0, 43), false)
+		portrait.Position = UDim2.fromOffset(8, 23)
 		portrait.ZIndex = root.ZIndex + 3
-		label(root, tostring(card.Rating or card.overall), UDim2.fromOffset(7, 3), UDim2.fromOffset(32, 20), 13, Theme.Colors.White, Theme.Fonts.Display)
-		local position = label(root, card.Position or card.bestPosition, UDim2.new(1, -40, 0, 5), UDim2.fromOffset(33, 17), 10, visual.trimColor, Theme.Fonts.Strong)
+		label(root, tostring(card.Rating or card.overall), UDim2.fromOffset(7, 3), UDim2.fromOffset(30, 19), 12, Theme.Colors.White, Theme.Fonts.Display)
+		local position = label(root, card.Position or card.bestPosition, UDim2.new(1, -38, 0, 5), UDim2.fromOffset(31, 16), 9, visual.trimColor, Theme.Fonts.Strong)
 		position.TextXAlignment = Enum.TextXAlignment.Right
-		local name = label(root, shortName, UDim2.fromOffset(5, 73), UDim2.new(1, -10, 0, 15), 9, Theme.Colors.White, Theme.Fonts.Strong)
+		local name = label(root, shortName, UDim2.fromOffset(5, 67), UDim2.new(1, -10, 0, 15), 8, Theme.Colors.White, Theme.Fonts.Strong)
 		name.TextXAlignment = Enum.TextXAlignment.Center
 		name.TextTruncate = Enum.TextTruncate.AtEnd
 	elseif horizontal then
@@ -109,6 +109,8 @@ function CompactPlayerCard.new(props: any): TextButton
 		line.ZIndex = root.ZIndex + 6
 		line.Parent = root
 	end
+	CardSurface.bindInteractive(root, props.Selected == true)
+	if props.OnActivated then root.Activated:Connect(props.OnActivated) end
 	return root
 end
 

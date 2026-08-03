@@ -38,6 +38,7 @@ local DebugPolicy = require(script.Parent.Parent.Gameplay.GameplayDebugPolicy)
 local AIDifficulty = require(script.Parent.Parent.Gameplay.AIDifficultyService)
 local AIMovementExecutor = require(script.Parent.Parent.Gameplay.AIMovementExecutor)
 local AILooseBallService = require(script.Parent.Parent.Gameplay.AILooseBallService)
+local BallFactoryService = require(script.Parent.Parent.Gameplay.BallFactoryService)
 local GameplayBallService = require(script.Parent.Parent.Gameplay.BallService)
 local AIAssignmentService = require(script.Parent.Parent.Gameplay.AIAssignmentService)
 local PitchConfig = require(script.Parent.Parent.Gameplay.PitchConfig)
@@ -1843,6 +1844,7 @@ function Tests.Run(): any
 		expect(MatchFormat.Get("Quick").ExtraTimeSeconds >= 60 and MatchFormat.Get("Quick").ExtraTimeSeconds <= 90, "Quick extra time")
 		expectEqual(MatchFormat.Get("Standard").ExtraTimeSeconds, 120, "Standard extra time")
 		expectEqual(MatchFormat.Get("Extended").ExtraTimeSeconds, 180, "Extended extra time")
+		expectEqual(MatchFormat.Ranked.RealSeconds, 480, "Ranked duration should be four real minutes per half")
 		expectEqual(MatchFormat.Ranked.StraightToPenalties, true, "Ranked ties go straight to penalties")
 		expectEqual(MatchFormat.Ranked.ExtraTimeSeconds, 0, "Ranked extra time disabled")
 	end)
@@ -2148,6 +2150,8 @@ function Tests.Run(): any
 		expectEqual(miss.Outcome, "TackleMiss", "Standing miss became a successful outcome")
 		local clean = Tackle.Resolve({Slide = false, StartPosition = Vector3.zero, EndPosition = Vector3.zero, BallPosition = Vector3.new(0, 0, 1), OwnerPosition = Vector3.new(0, 0, 1.4), Facing = Vector3.zAxis, OwnerFacing = Vector3.zAxis, Tackle = 99, Dribbling = 1, Strength = 99, OwnerBalance = 1, Stamina = 100, Exposure = 1})
 		expectEqual(clean.Outcome, "TackleWonPossession", "Clean standing tackle did not resolve once as a win")
+		local behind = Tackle.Resolve({Slide = false, RangeMultiplier = 4, StartPosition = Vector3.zero, EndPosition = Vector3.zero, BallPosition = Vector3.new(0, 0, -10), OwnerPosition = Vector3.new(0, 0, -10), Facing = Vector3.zAxis, OwnerFacing = -Vector3.zAxis, Tackle = 99, Dribbling = 1, Strength = 99, OwnerBalance = 1, Stamina = 100, Exposure = 1})
+		expect(behind.Outcome ~= "TackleMiss", "Standing tackle still required the carrier to be in front")
 		local slide = Tackle.Resolve({Slide = true, StartPosition = Vector3.new(-6, 0, 0), EndPosition = Vector3.new(6, 0, 0), BallPosition = Vector3.zero, OwnerPosition = Vector3.new(0, 0, 1), Facing = -Vector3.xAxis, OwnerFacing = Vector3.zAxis, Tackle = 90, Dribbling = 20, Strength = 90, OwnerBalance = 30, Stamina = 100, Exposure = 1})
 		expect(slide.Outcome ~= "TackleMiss", "Slide path ignored contact between start and end")
 		local crossing = Tackle.Resolve({Slide = false, StartPosition = Vector3.new(-5, 0, 0), EndPosition = Vector3.new(5, 0, 0), BallStartPosition = Vector3.new(0, 0, -5), BallPosition = Vector3.new(0, 0, 5), OwnerStartPosition = Vector3.new(0, 0, -4), OwnerPosition = Vector3.new(0, 0, 6), Facing = Vector3.xAxis, OwnerFacing = Vector3.zAxis, Tackle = 90, Dribbling = 20, Strength = 90, OwnerBalance = 30, Stamina = 100, Exposure = 1})
@@ -3550,6 +3554,42 @@ function Tests.Run(): any
 		expect(throughIntent.Home.Intent ~= "OpponentResetPress", "Completed midfield escape kept reset press locked")
 		for _, item in ipairs(home) do item.Model:Destroy() end
 		for _, item in ipairs(away) do item.Model:Destroy() end
+	end)
+
+	test("ranked match ball quarantines the stadium duplicate", function()
+		local center = Vector3.new(12000, 100, 12000)
+		local matchWorld = Instance.new("Folder")
+		matchWorld.Name = "VTRMatch_BallFactoryTest"
+		matchWorld.Parent = workspace
+		local authoritative = Instance.new("Part")
+		authoritative.Name = Gameplay.Ball.Name
+		authoritative.Shape = Enum.PartType.Ball
+		authoritative.Position = center
+		authoritative:SetAttribute("VTRAuthoritativeMatchBall", true)
+		authoritative.Parent = matchWorld
+		local stadiumBall = Instance.new("Model")
+		stadiumBall.Name = "MatchBall"
+		stadiumBall.Parent = workspace
+		local stadiumRoot = Instance.new("Part")
+		stadiumRoot.Name = "Sphere"
+		stadiumRoot.Shape = Enum.PartType.Ball
+		stadiumRoot.Position = center
+		stadiumRoot.Anchored = false
+		stadiumRoot.CanCollide = true
+		stadiumRoot.CanTouch = true
+		stadiumRoot.CanQuery = true
+		stadiumRoot.Transparency = 0
+		stadiumRoot.Parent = stadiumBall
+		stadiumBall.PrimaryPart = stadiumRoot
+		local snapshots = BallFactoryService.QuarantinePitchDuplicates(authoritative, CFrame.new(center), 80, 120)
+		expect(#snapshots > 0, "Stadium match ball was not discovered")
+		expect(stadiumRoot.Transparency == 1 and stadiumRoot.Anchored == true, "Stadium match ball remained visible or movable")
+		expect(stadiumRoot.CanCollide == false and stadiumRoot.CanTouch == false and stadiumRoot.CanQuery == false, "Stadium match ball remained interactive")
+		expect(authoritative.Transparency == 0 and authoritative:GetAttribute("VTRStaticMatchBallQuarantined") ~= true, "Authoritative match ball was quarantined")
+		BallFactoryService.RestoreQuarantined(snapshots)
+		expect(stadiumRoot.Transparency == 0 and stadiumRoot.Anchored == false and stadiumRoot.CanCollide == true, "Stadium match ball state was not restored")
+		stadiumBall:Destroy()
+		matchWorld:Destroy()
 	end)
 
 	test("client gameplay modules load", function()

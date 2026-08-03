@@ -464,6 +464,105 @@ local function createPipe(parent, theme, name, x, y, z, length, horizontal)
 	cyl(parent, name, Vector3.new(2, length, 2), cf, Color3.fromRGB(95, 95, 95), Enum.Material.Metal, false)
 end
 
+local function createPlanter(parent, theme, name, x, z, sx, sz)
+	local o = theme.Origin
+	local m = model(parent, name)
+	part(m, "PlanterBox", Vector3.new(sx, 2, sz), CFrame.new(o + Vector3.new(x, 1, z)), theme.Ground, Enum.Material.Concrete, true)
+	part(m, "Soil", Vector3.new(sx - 1, 0.25, sz - 1), CFrame.new(o + Vector3.new(x, 2.15, z)), Color3.fromRGB(48, 38, 30), Enum.Material.Ground, false)
+	for i = 1, math.max(2, math.floor(sx / 4)) do
+		local ox = -sx / 2 + i * (sx / (math.floor(sx / 4) + 1))
+		part(m, "LowBush" .. i, Vector3.new(2.5, 1.8, 2.5), CFrame.new(o + Vector3.new(x + ox, 3, z)), Color3.fromRGB(60, 155, 65), Enum.Material.SmoothPlastic, false)
+	end
+	neon(m, "PlanterAccent", Vector3.new(sx - 1, 0.16, 0.25), CFrame.new(o + Vector3.new(x, 2.35, z + sz / 2 - 0.35)), theme.Accent)
+end
+
+local function createLowPolyVehicle(parent, theme, name, x, z, rot)
+	local o = theme.Origin
+	local m = model(parent, name)
+	local cf = CFrame.new(o + Vector3.new(x, 1.2, z)) * CFrame.Angles(0, rot or 0, 0)
+	part(m, "CarBody", Vector3.new(10, 2.4, 5), cf * CFrame.new(0, 1.3, 0), theme.Style == "Industrial" and theme.Accent or theme.Wall, Enum.Material.SmoothPlastic, true)
+	wedge(m, "CarHood", Vector3.new(4, 1.8, 5), cf * CFrame.new(-4.8, 1.6, 0), theme.Ground, Enum.Material.SmoothPlastic, false)
+	part(m, "WindowBlock", Vector3.new(4, 1.8, 4.4), cf * CFrame.new(1, 2.8, 0), theme.Window, Enum.Material.Glass, false, 0.2)
+	for _, ox in ipairs({-3, 3}) do
+		for _, oz in ipairs({-2.8, 2.8}) do
+			cyl(m, "Wheel", Vector3.new(1.2, 1.2, 1.2), cf * CFrame.new(ox, 0.5, oz) * CFrame.Angles(math.rad(90), 0, 0), COMMON.Black, Enum.Material.SmoothPlastic, false)
+		end
+	end
+	neon(m, "HeadlightStrip", Vector3.new(0.25, 0.28, 4), cf * CFrame.new(-5.2, 1.8, 0), theme.Accent)
+end
+
+local function createRoadsAndCityFurniture(folders, theme)
+	local o = theme.Origin
+	local roadColor = theme.Style == "Beach" and Color3.fromRGB(72, 78, 82) or Color3.fromRGB(34, 38, 44)
+	if theme.Style ~= "Rooftop" then
+		part(folders.Environment, "NorthRoad", Vector3.new(320, 0.25, 24), CFrame.new(o + Vector3.new(0, 0.02, -132)), roadColor, Enum.Material.Asphalt, true)
+		part(folders.Environment, "SouthRoad", Vector3.new(320, 0.25, 24), CFrame.new(o + Vector3.new(0, 0.02, 132)), roadColor, Enum.Material.Asphalt, true)
+		part(folders.Environment, "WestRoad", Vector3.new(24, 0.25, 240), CFrame.new(o + Vector3.new(-154, 0.02, 0)), roadColor, Enum.Material.Asphalt, true)
+		part(folders.Environment, "EastRoad", Vector3.new(24, 0.25, 240), CFrame.new(o + Vector3.new(154, 0.02, 0)), roadColor, Enum.Material.Asphalt, true)
+		for x = -130, 130, 26 do
+			part(folders.Environment, "NorthLaneMark" .. x, Vector3.new(10, 0.08, 0.45), CFrame.new(o + Vector3.new(x, 0.25, -132)), COMMON.White, Enum.Material.SmoothPlastic, false)
+			part(folders.Environment, "SouthLaneMark" .. x, Vector3.new(10, 0.08, 0.45), CFrame.new(o + Vector3.new(x, 0.25, 132)), COMMON.White, Enum.Material.SmoothPlastic, false)
+		end
+		for x = -46, 46, 8 do
+			part(folders.Environment, "CrosswalkSouth" .. x, Vector3.new(3, 0.09, 12), CFrame.new(o + Vector3.new(x, 0.32, 116)), COMMON.White, Enum.Material.SmoothPlastic, false)
+			part(folders.Environment, "CrosswalkNorth" .. x, Vector3.new(3, 0.09, 12), CFrame.new(o + Vector3.new(x, 0.32, -116)), COMMON.White, Enum.Material.SmoothPlastic, false)
+		end
+		for i, v in ipairs({{-122, 124, 0}, {-82, 124, 0}, {118, 124, math.pi}, {-154, 54, math.rad(90)}, {154, -62, math.rad(-90)}}) do
+			createLowPolyVehicle(folders.Props, theme, "ParkedVehicle" .. i, v[1], v[2], v[3])
+		end
+	else
+		for _, edge in ipairs({{-108, 0, 0.6, 160}, {108, 0, 0.6, 160}, {0, -78, 220, 0.6}, {0, 78, 220, 0.6}}) do
+			part(folders.Environment, "RooftopSafetyRail", Vector3.new(edge[3], 4, edge[4]), CFrame.new(o + Vector3.new(edge[1], 6, edge[2])), theme.Window, Enum.Material.Glass, false, 0.35)
+			neon(folders.Environment, "RooftopRailGlow", Vector3.new(math.max(edge[3], 0.3), 0.25, math.max(edge[4], 0.3)), CFrame.new(o + Vector3.new(edge[1], 8.4, edge[2])), theme.Accent)
+		end
+	end
+
+	for i, p in ipairs({{-92, 82}, {-56, 104}, {-18, 96}, {28, 104}, {68, 84}, {112, 28}, {-118, 20}, {118, -28}}) do
+		createPlanter(folders.Environment, theme, "DistrictPlanter" .. i, p[1], p[2], i % 2 == 0 and 12 or 9, 6)
+	end
+	for i, p in ipairs({{-96, 66}, {-44, 66}, {44, 66}, {96, 66}, {-96, -66}, {96, -66}}) do
+		textPanel(folders.Branding, "DirectionBoard" .. i, Vector3.new(12, 3.2, 0.35), CFrame.new(o + Vector3.new(p[1], 5, p[2])), i % 2 == 0 and "COURT" or "VOLTRA", COMMON.Black, theme.Accent, Enum.NormalId.Front)
+	end
+end
+
+local function createMapSpecificLandmarks(folders, theme)
+	local o = theme.Origin
+	if theme.Style == "Core" then
+		textPanel(folders.Branding, "LargeVoltraEntranceArchSign", Vector3.new(58, 7, 1), CFrame.new(o + Vector3.new(-28, 20, 126)), "VOLTRA", COMMON.Black, theme.Accent, Enum.NormalId.Front)
+		part(folders.Props, "EntranceArchLeftPillar", Vector3.new(6, 22, 6), CFrame.new(o + Vector3.new(-62, 11, 126)), theme.Wall, Enum.Material.Metal, true)
+		part(folders.Props, "EntranceArchRightPillar", Vector3.new(6, 22, 6), CFrame.new(o + Vector3.new(6, 11, 126)), theme.Wall, Enum.Material.Metal, true)
+		neon(folders.Props, "EntranceArchUnderglow", Vector3.new(64, 0.35, 0.35), CFrame.new(o + Vector3.new(-28, 16, 124)), theme.Accent2)
+		createBlockBuilding(folders.Buildings, theme, "RooftopLounge", -18, -134, 46, 26, 24, "ROOFTOP LOUNGE")
+		createBlockBuilding(folders.Buildings, theme, "FreestyleCourtBuilding", 130, 82, 40, 20, 24, "FREESTYLE")
+		createBlockBuilding(folders.Buildings, theme, "ApartmentTower", 132, -90, 34, 54, 26, "APARTMENTS")
+		for i = 1, 14 do
+			createTree(folders.Environment, theme, "DenseCityTree" .. i, -140 + (i % 7) * 42, -102 + math.floor(i / 7) * 190)
+		end
+	elseif theme.Style == "Night" then
+		for i = 1, 5 do
+			textPanel(folders.Branding, "VerticalNeonBillboard" .. i, Vector3.new(8, 22, 0.6), CFrame.new(o + Vector3.new(-138 + i * 58, 20, -112)), i % 2 == 0 and "GAME\nON" or "VTR", COMMON.Black, i % 2 == 0 and theme.Accent or theme.Accent2, Enum.NormalId.Front)
+		end
+	elseif theme.Style == "Beach" then
+		textPanel(folders.Branding, "PromenadeArch", Vector3.new(38, 6, 1), CFrame.new(o + Vector3.new(-26, 11, 126)), "VOLTRA BEACH", COMMON.Black, theme.Accent2, Enum.NormalId.Front)
+		for i = 1, 4 do
+			part(folders.Props, "Surfboard" .. i, Vector3.new(2, 8, 0.35), CFrame.new(o + Vector3.new(-130 + i * 14, 4.5, -84)) * CFrame.Angles(0, 0, math.rad(16)), i % 2 == 0 and theme.Accent or theme.Accent2, Enum.Material.SmoothPlastic, false)
+		end
+	elseif theme.Style == "Industrial" then
+		for i = 1, 4 do
+			part(folders.Environment, "CraneMast" .. i, Vector3.new(3, 42, 3), CFrame.new(o + Vector3.new(-148 + i * 85, 21, -142)), theme.Wall, Enum.Material.Metal, false)
+			part(folders.Environment, "CraneArm" .. i, Vector3.new(48, 2, 2), CFrame.new(o + Vector3.new(-128 + i * 85, 42, -142)), theme.Accent, Enum.Material.Metal, false)
+			part(folders.Environment, "CraneHook" .. i, Vector3.new(2, 8, 2), CFrame.new(o + Vector3.new(-108 + i * 85, 36, -142)), COMMON.Black, Enum.Material.Metal, false)
+		end
+	elseif theme.Style == "Rooftop" then
+		textPanel(folders.Branding, "SkycourtArrivalSign", Vector3.new(36, 6, 0.6), CFrame.new(o + Vector3.new(-68, 12, 96)), "VOLTRA SKYCOURT", COMMON.Black, theme.Accent, Enum.NormalId.Front)
+		for i = 1, 6 do
+			local m = model(folders.Props, "DroneProp" .. i)
+			part(m, "DroneBody", Vector3.new(3, 0.8, 3), CFrame.new(o + Vector3.new(-70 + i * 24, 18 + (i % 2) * 4, 104)), theme.Wall, Enum.Material.Metal, false)
+			neon(m, "DroneGlow", Vector3.new(4.5, 0.15, 0.15), CFrame.new(o + Vector3.new(-70 + i * 24, 18.7 + (i % 2) * 4, 104)), theme.Accent)
+		end
+	end
+end
+
 local function createEnvironment(folders, theme)
 	local o = theme.Origin
 	part(folders.Arena, "MapBase", Vector3.new(310, 0.4, 230), CFrame.new(o + Vector3.new(0, -0.3, 0)), theme.Ground, Enum.Material.Concrete, true)
@@ -551,6 +650,44 @@ local function createConfig()
 	mode.Name = "DayOrNightMode"
 	mode.Value = "PerMap"
 	mode.Parent = config
+	local module = Instance.new("ModuleScript")
+	module.Name = "VoltraFieldsConfigModule"
+	module.Parent = root
+	pcall(function()
+		module.Source = [[
+local Config = {}
+
+Config.Field = {
+	PitchLength = 120,
+	PitchWidth = 72,
+	GoalWidth = 18,
+	GoalHeight = 8,
+	GoalDepth = 5,
+	WallHeight = 4,
+	FenceHeight = 9,
+	StandRows = 4,
+}
+
+Config.ActiveMap = "CorePark"
+Config.DayOrNightMode = "PerMap"
+Config.MapPositions = {
+	CorePark = Vector3.new(0, 0, 0),
+	NeonNight = Vector3.new(430, 0, 0),
+	BeachsidePark = Vector3.new(860, 0, 0),
+	IndustrialYard = Vector3.new(1290, 0, 0),
+	RooftopSkycourt = Vector3.new(1720, 70, 0),
+}
+Config.SignText = {
+	"VOLTRA",
+	"OWN THE PITCH",
+	"PLAY WITH INTENT",
+	"CREATE THE MOMENT",
+	"CONTROL THE GAME",
+}
+
+return Config
+]]
+	end)
 end
 
 local function createMap(name, theme)
@@ -570,15 +707,26 @@ local function createMap(name, theme)
 	createScoreboard(folders, theme)
 	createSharedProps(folders, theme)
 	createEnvironment(folders, theme)
+	createRoadsAndCityFurniture(folders, theme)
+	createMapSpecificLandmarks(folders, theme)
 	textPanel(folders.Branding, "MapTitleMonument", Vector3.new(34, 7, 1), CFrame.new(theme.Origin + Vector3.new(-72, 5, 105)), theme.Display, COMMON.Black, theme.Accent, Enum.NormalId.Front)
 end
 
-createConfig()
-createMap("CorePark", THEMES.CorePark)
-createMap("NeonNight", THEMES.NeonNight)
-createMap("BeachsidePark", THEMES.BeachsidePark)
-createMap("IndustrialYard", THEMES.IndustrialYard)
-createMap("RooftopSkycourt", THEMES.RooftopSkycourt)
+local function runStep(stepName, callback)
+	print("VoltraFields step:", stepName)
+	local ok, err = pcall(callback)
+	if not ok then
+		warn("VoltraFields failed at " .. stepName .. ": " .. tostring(err))
+		error(err)
+	end
+end
+
+runStep("Config", createConfig)
+runStep("CorePark", function() createMap("CorePark", THEMES.CorePark) end)
+runStep("NeonNight", function() createMap("NeonNight", THEMES.NeonNight) end)
+runStep("BeachsidePark", function() createMap("BeachsidePark", THEMES.BeachsidePark) end)
+runStep("IndustrialYard", function() createMap("IndustrialYard", THEMES.IndustrialYard) end)
+runStep("RooftopSkycourt", function() createMap("RooftopSkycourt", THEMES.RooftopSkycourt) end)
 
 pcall(function()
 	game:GetService("Selection"):Set({root})
@@ -586,4 +734,12 @@ end)
 
 
 
-print("VoltraFields complete. Created five models in Workspace.VoltraFields: CorePark, NeonNight, BeachsidePark, IndustrialYard, RooftopSkycourt.")
+pcall(function()
+	local camera = Workspace.CurrentCamera
+	if camera then
+		camera.CameraType = Enum.CameraType.Scriptable
+		camera.CFrame = CFrame.new(Vector3.new(860, 360, 620), Vector3.new(860, 0, 0))
+	end
+end)
+
+print("VoltraFields complete. Created five models in Workspace.VoltraFields: CorePark, NeonNight, BeachsidePark, IndustrialYard, RooftopSkycourt. Child count:", #root:GetChildren())

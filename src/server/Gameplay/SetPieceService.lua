@@ -22,6 +22,7 @@ end
 local FormationPositionService = require(script.Parent.FormationPositionService)
 local KickoffPositionService = require(script.Parent.KickoffPositionService)
 local CornerPositioningService=require(script.Parent.CornerPositioningService)
+local BallFactoryService=require(script.Parent.BallFactoryService)
 local Workspace=game:GetService("Workspace")
 local RunService=game:GetService("RunService")
 local ReplicatedStorage=game:GetService("ReplicatedStorage")
@@ -1156,7 +1157,7 @@ function Service:Start(player: Player, kind: string, restartTeam: string, locati
 	local penaltyBallPosition=location+self.World.PitchCFrame.UpVector*1.15
 	local playBallMarker=kind=="Kickoff" and playLayoutMarkerAny(self.World and self.World.PlayLobbyLayout,{"MatchBall","PitchCenter","Ball","KickoffBall","CenterBall"}) or nil
 	local ballPosition = kind == "Corner"and self.ActiveCorner.Data.BallPosition or playBallMarker and playBallMarker.Position or kind == "Kickoff" and self.World.PitchCFrame:PointToWorldSpace(Vector3.new(0, 1.3, 0))or kind=="FreeKick"and freeKickBallPosition or kind=="Penalty"and penaltyBallPosition or takerRoot and (takerRoot.Position + takerRoot.CFrame.LookVector * 2.4 + Vector3.new(0, -1.6, 0)) or location
-	self.World.Ball.CFrame = CFrame.new(ballPosition)
+	BallFactoryService.MoveTo(self.World.Ball, CFrame.new(ballPosition))
 	self.World.Ball.AssemblyLinearVelocity = Vector3.zero
 	self.World.Ball.AssemblyAngularVelocity = Vector3.zero
 	if userControlled==true and player and player.Parent then self.TeamControl:SetActive(player, taker, kind)end
@@ -1234,11 +1235,15 @@ function Service:Start(player: Player, kind: string, restartTeam: string, locati
 		if self.Sequence ~= sequence or not self.World.Ball.Parent then
 			return
 		end
-		self.World.Ball.Anchored = false
-		pcall(function() self.World.Ball:SetNetworkOwner(nil) end)
+		if self.BallService and self.BallService.ResumeFromRestart then
+			self.BallService:ResumeFromRestart()
+		else
+			self.World.Ball.Anchored = false
+			pcall(function() self.World.Ball:SetNetworkOwner(nil) end)
+		end
 		if playKickoff then
 			if self.Possession.Reset then self.Possession:Reset()end
-			self.World.Ball.CFrame=CFrame.new(ballPosition)
+			BallFactoryService.MoveTo(self.World.Ball, CFrame.new(ballPosition))
 			self.World.Ball.AssemblyLinearVelocity=Vector3.zero
 			self.World.Ball.AssemblyAngularVelocity=Vector3.zero
 			local takerRoot=root(taker)

@@ -21,6 +21,15 @@ local function root(model: Model?): BasePart?
 	return model and model:FindFirstChild("HumanoidRootPart") :: BasePart?
 end
 
+local function setNetworkOwner(model: Model?, player: Player?): boolean
+	local modelRoot = root(model)
+	if not modelRoot or modelRoot.Anchored then return false end
+	local ok = pcall(function()
+		modelRoot:SetNetworkOwner(player)
+	end)
+	return ok
+end
+
 local function validDirection(value: any): boolean
 	return typeof(value) == "Vector3" and value.X == value.X and value.Y == value.Y and value.Z == value.Z and value.Magnitude <= 1.1
 end
@@ -41,7 +50,7 @@ function Service.new(remote: RemoteEvent, teams: any, ball: BasePart, possession
 		Remote = remote, Teams = teams, Ball = ball, Possession = possession, BallService = ballService,
 		Passing = PassingService.new(ballService, targeting, remote, teams),
 		Smoothing = MovementSmoothingService.new(),
-		PitchCFrame = pitchCFrame, Width = width, Length = length, Animations = animations, Active = {}, PlayerSides = {}, PendingDefensiveSwitch = {}, DefensiveAutoSwitchMode = {}, LastMovementAt = {}, LastPossessionOwner = nil, ManualSwitchAwayUntil = {}, LastManualSwitchAt = {}, LastAutomaticSwitch = {}, PendingShots = {}, FixedActive = {}, LastKickSequence = {}, Telemetry = nil,
+		PitchCFrame = pitchCFrame, Width = width, Length = length, Animations = animations, Active = {}, PlayerSides = {}, PendingDefensiveSwitch = {}, DefensiveAutoSwitchMode = {}, LastMovementAt = {}, LastPossessionOwner = nil, ManualSwitchAwayUntil = {}, LastManualSwitchAt = {}, LastAutomaticSwitch = {}, PendingShots = {}, FixedActive = {}, LastKickSequence = {}, Telemetry = nil, RankedMode = false,
 	}, Service)
 	self.Reception = PassReceptionService.new(remote, teams, ball, possession, ballService, pitchCFrame, width, length)
 	self.Reception:SetTeamControl(self)
@@ -162,6 +171,14 @@ function Service:_set(player: Player, model: Model, reason: string)
 		self.Reception:CancelForPlayer(player, "ManualOverride")
 	end
 	if previous then
+		if self.RankedMode == true then
+			previous:SetAttribute("VTRRankedControlUserId", nil)
+			setNetworkOwner(previous, nil)
+		end
+		if self.CampaignAscensionMode == true then
+			previous:SetAttribute("VTRCampaignControlUserId", nil)
+			setNetworkOwner(previous, nil)
+		end
 		previous:SetAttribute("controlledByUser", false)
 		previous:SetAttribute("aiControlled", true)
 		previous:SetAttribute("VTRUserId", nil)
@@ -193,6 +210,14 @@ function Service:_set(player: Player, model: Model, reason: string)
 	model:SetAttribute("controlledByUser", true)
 	model:SetAttribute("aiControlled", false)
 	model:SetAttribute("VTRUserId", player.UserId)
+	if self.RankedMode == true then
+		local clientOwned = setNetworkOwner(model, player)
+		model:SetAttribute("VTRRankedControlUserId", clientOwned and player.UserId or nil)
+	end
+	if self.CampaignAscensionMode == true then
+		local clientOwned = setNetworkOwner(model, player)
+		model:SetAttribute("VTRCampaignControlUserId", clientOwned and player.UserId or nil)
+	end
 	model:SetAttribute("VTRCloseControl", false)
 	model:SetAttribute("VTRControlSwitchedAt",os.clock())
 	model:SetAttribute("VTRImmediateControlUntil",os.clock()+.9)
@@ -443,6 +468,11 @@ function Service:Handle(player: Player, payload: any)
 	local active = self.Active[player]
 	if not active or type(payload) ~= "table" then return end
 	local kind = payload.Type
+	if (tonumber(active:GetAttribute("VTRStunnedUntil")) or 0) > os.clock() then
+		local humanoid = active:FindFirstChildOfClass("Humanoid")
+		if humanoid then humanoid:Move(Vector3.zero, false) end
+		return
+	end
 	if kind == "Pass" or kind == "Shot" or kind == "Clearance" then
 		local sequence = tonumber(payload.SequenceId)
 		if sequence then
@@ -479,14 +509,23 @@ function Service:Handle(player: Player, payload: any)
 			local ownsBall = self.Possession:GetOwner() == active
 			local sprinting = active:GetAttribute("VTRSprinting") == true
 			local clientDrivenPlay=active:GetAttribute("VTRFiveVFive")==true and tonumber(active:GetAttribute("VTRFiveVFiveAssignedUserId"))==player.UserId
+			if self.RankedMode==true and tonumber(active:GetAttribute("VTRRankedControlUserId"))~=player.UserId and setNetworkOwner(active,player)then
+				active:SetAttribute("VTRRankedControlUserId",player.UserId)
+			end
+			if self.CampaignAscensionMode==true and tonumber(active:GetAttribute("VTRCampaignControlUserId"))~=player.UserId and setNetworkOwner(active,player)then
+				active:SetAttribute("VTRCampaignControlUserId",player.UserId)
+			end
+			local clientDrivenRanked=self.RankedMode==true and tonumber(active:GetAttribute("VTRRankedControlUserId"))==player.UserId
+			local clientDrivenCampaign=self.CampaignAscensionMode==true and tonumber(active:GetAttribute("VTRCampaignControlUserId"))==player.UserId
+			local clientDriven=clientDrivenPlay or clientDrivenRanked or clientDrivenCampaign
 			local smoothed, penalty
-			if clientDrivenPlay then
+			if clientDriven then
 				smoothed=raw
 				penalty=1
 			else
 				smoothed,penalty=self.Smoothing:Update(active,raw,ownsBall,sprinting)
 			end
-			if active:GetAttribute("controlledByUser")==true and not clientDrivenPlay then
+			if active:GetAttribute("controlledByUser")==true and not clientDriven then
 				if not ownsBall and raw.Magnitude <= 0.05 then smoothed = Vector3.zero end
 				penalty = 1
 			end
@@ -501,7 +540,7 @@ function Service:Handle(player: Player, payload: any)
 			active:SetAttribute("VTRTurnDot", active:GetAttribute("InputTurnDot") or 1)
 			active:SetAttribute("VTRMoveDirection", smoothed.Magnitude > 0.05 and smoothed.Unit or Vector3.zero)
 			active:SetAttribute("DribbleTurnPenalty", penalty)
-			if clientDrivenPlay then
+			if clientDriven then
 				humanoid.AutoRotate=true
 			else
 				humanoid:Move(smoothed, false)
@@ -569,14 +608,19 @@ function Service:Handle(player: Player, payload: any)
 		active:SetAttribute("VTRFreeKickCurve", tonumber(payload.FreeKickCurve) or 0)
 		active:SetAttribute("VTRFreeKickLift", tonumber(payload.FreeKickLift) or 0)
 		local practiceShotTarget=payload.PracticeShotTarget==true and typeof(payload.AimPosition)=="Vector3"
-		local aimPoint = practiceShotTarget and payload.AimPosition or self:_aimPoint(active, payload.AimPosition, payload.GoalTarget == true)
 		local activeRoot = root(active)
+		local exactPlayTarget=self.PlayMode==true and typeof(payload.AimPosition)=="Vector3"
+		local aimPoint = (practiceShotTarget or exactPlayTarget) and payload.AimPosition or self:_aimPoint(active, payload.AimPosition, payload.GoalTarget == true)
+		if exactPlayTarget and activeRoot and aimPoint then
+			local offset=aimPoint-activeRoot.Position
+			if offset.Magnitude>650 then aimPoint=activeRoot.Position+offset.Unit*650 end
+		end
 		local shotDirection=aimPoint and activeRoot and (aimPoint-activeRoot.Position) or payload.Direction
 		local animationName=self:_shotAnimationName(active,shotDirection)
 		local shotVariant=payload.ShotVariant=="Finesse"and"Finesse"or payload.ShotVariant=="LowDriven"and"LowDriven"or"Normal"
 		local shotFoot=animationName=="ShootLeft"and"Left"or"Right"
-		if payload.GoalTarget~=true and not practiceShotTarget and not self:_isShotNearGoal(active, aimPoint)then
-			local direction = aimPoint and activeRoot and (aimPoint - activeRoot.Position) or payload.Direction
+		if self.PlayMode~=true and payload.GoalTarget~=true and not practiceShotTarget and not self:_isShotNearGoal(active,aimPoint)then
+			local direction=aimPoint and activeRoot and(aimPoint-activeRoot.Position)or payload.Direction
 			self.BallService:LowClearance(active,direction,shotCharge)
 		else
 			self:_releaseShotOnMarker(active,animationName,function()
@@ -584,10 +628,11 @@ function Service:Handle(player: Player, payload: any)
 				active:SetAttribute("VTRShotVariant",shotVariant)
 				active:SetAttribute("VTRShotFoot",shotFoot)
 				local released=false
-				if practiceShotTarget and aimPoint and currentRoot then
-					released=self.BallService:Kick(active,"Shot",aimPoint-currentRoot.Position,shotCharge,nil,nil,nil,aimPoint)
+				if aimPoint and currentRoot then
+					local exactTarget=self.PlayMode==true or practiceShotTarget or payload.GoalTarget==true
+					released=self.BallService:Kick(active,"Shot",aimPoint-currentRoot.Position,shotCharge,nil,nil,nil,exactTarget and aimPoint or nil)
 				else
-					released=self.BallService:Kick(active,"Shot",aimPoint and currentRoot and(aimPoint-currentRoot.Position)or payload.Direction,shotCharge,nil,nil,nil,payload.GoalTarget==true and aimPoint or nil)
+					released=self.BallService:Kick(active,"Shot",payload.Direction,shotCharge,nil,nil,nil,nil)
 				end
 				if not released then
 					active:SetAttribute("VTRShotVariant",nil)
@@ -602,9 +647,17 @@ function Service:Handle(player: Player, payload: any)
 	elseif kind=="DribbleMove"and validDirection(payload.Direction)then
 		self.BallService:SkillMove(active,payload.Direction)
 	elseif kind == "Tackle" then
-		self.BallService:Tackle(active,false,payload.ClientTime)
+		if self.PlayMode==true then
+			self.BallService:Tackle(active,false,payload.ClientTime,{OwnerPosition=payload.ObservedOwnerPosition,BallPosition=payload.ObservedBallPosition})
+		else
+			self.BallService:Tackle(active,false,payload.ClientTime)
+		end
 	elseif kind=="SlideTackle"then
-		self.BallService:Tackle(active,true,payload.ClientTime)
+		if self.PlayMode==true then
+			self.BallService:Tackle(active,true,payload.ClientTime,{OwnerPosition=payload.ObservedOwnerPosition,BallPosition=payload.ObservedBallPosition})
+		else
+			self.BallService:Tackle(active,true,payload.ClientTime)
+		end
 	elseif kind=="Block"then
 		self.BallService:SetBlock(active,payload.Active==true)
 	end
@@ -637,6 +690,14 @@ end
 function Service:Destroy(player: Player)
 	local active = self.Active[player]
 	if active then
+		if self.RankedMode == true then
+			active:SetAttribute("VTRRankedControlUserId", nil)
+			setNetworkOwner(active, nil)
+		end
+		if self.CampaignAscensionMode == true then
+			active:SetAttribute("VTRCampaignControlUserId", nil)
+			setNetworkOwner(active, nil)
+		end
 		active:SetAttribute("controlledByUser", false)
 		active:SetAttribute("aiControlled", true)
 		self.Smoothing:Clear(active)

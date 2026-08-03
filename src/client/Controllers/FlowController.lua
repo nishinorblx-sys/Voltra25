@@ -35,6 +35,7 @@ local CardSurface=require(script.Parent.Parent.Components.CardSurface)
 local PlayerDetailsModal=require(script.Parent.Parent.Components.PlayerDetailsModal)
 local PackOpeningSequence=require(script.Parent.Parent.Components.PackOpeningSequence)
 local PackService=require(script.Parent.Parent.Services.PackService)
+local UIMotionService=require(script.Parent.Parent.Services.UIMotionService)
 local FlowController={};FlowController.__index=FlowController
 
 local function cosmeticName(id:string):string
@@ -68,17 +69,28 @@ local function clearPackOverlays(root:Instance)
 end
 
 function FlowController:ModeTransition(title:string,callback:()->(),compact:boolean?)
-	if self.Busy then return end;self.Busy=true;UISoundService.PlayTransition()
+	self.TransitionId=(self.TransitionId or 0)+1
+	local transitionId=self.TransitionId
+	local existing=self.Root:FindFirstChild("ModeTransition")
+	if existing then existing:Destroy()end
+	self.Busy=true;UISoundService.PlayTransition()
 	local reduced=workspace:GetAttribute("VTRReducedMotion")==true
 	local overlay=Instance.new("Frame");overlay.Name="ModeTransition";overlay.BackgroundColor3=Theme.Colors.Black;overlay.BackgroundTransparency=1;overlay.BorderSizePixel=0;overlay.Size=UDim2.fromScale(1,1);overlay.ZIndex=80;overlay.Active=true;overlay.Selectable=false;overlay.Parent=self.Root
 	local shield=Instance.new("TextButton");shield.Name="ModeTransitionShield";shield.BackgroundTransparency=1;shield.BorderSizePixel=0;shield.Size=UDim2.fromScale(1,1);shield.Text="";shield.AutoButtonColor=false;shield.Selectable=false;shield.Modal=true;shield.Active=true;shield.ZIndex=80;shield.Parent=overlay
-	local slash=Instance.new("Frame");slash.AnchorPoint=Vector2.new(.5,.5);slash.BackgroundColor3=Theme.Colors.Electric;slash.BorderSizePixel=0;slash.Position=UDim2.fromScale(-.25,.5);slash.Rotation=-16;slash.Size=UDim2.fromScale(.55,1.7);slash.ZIndex=81;slash.Parent=overlay
+	local slash=Instance.new("Frame");slash.AnchorPoint=Vector2.new(.5,.5);slash.BackgroundColor3=Theme.Colors.Electric;slash.BackgroundTransparency=reduced and 1 or 0;slash.BorderSizePixel=0;slash.Position=UDim2.fromScale(-.25,.5);slash.Rotation=-16;slash.Size=UDim2.fromScale(.55,1.7);slash.ZIndex=81;slash.Parent=overlay
 	local label=Instance.new("TextLabel");label.AnchorPoint=Vector2.new(.5,.5);label.BackgroundTransparency=1;label.Position=UDim2.fromScale(.5,.5);label.Size=UDim2.fromOffset(700,80);label.Text=string.upper(title);label.TextColor3=Theme.Colors.White;label.TextSize=compact and 22 or 34;label.Font=Theme.Fonts.Display;label.ZIndex=82;label.Parent=overlay
-	local fadeIn=reduced and .04 or .08
-	local sweep=reduced and .08 or(compact and .16 or .2)
-	TweenService:Create(overlay,TweenInfo.new(fadeIn),{BackgroundTransparency=0}):Play();TweenService:Create(slash,TweenInfo.new(sweep,Theme.Animation.EasingStyle,Theme.Animation.EasingDirection),{Position=UDim2.fromScale(1.22,.5)}):Play()
-	task.defer(callback)
-	task.delay(sweep,function() TweenService:Create(overlay,TweenInfo.new(fadeIn),{BackgroundTransparency=1}):Play();task.delay(fadeIn,function() overlay:Destroy();self.Busy=false end) end)
+	local sweep=reduced and Theme.Animation.Reduced or(compact and .16 or .2)
+	UIMotionService.Tween(overlay,"cover",{BackgroundTransparency=0},reduced and"Reduced"or"Micro")
+	if not reduced then UIMotionService.Tween(slash,"sweep",{Position=UDim2.fromScale(1.22,.5)},TweenInfo.new(sweep,Theme.Animation.EasingStyle,Theme.Animation.EasingDirection))end
+	task.delay(sweep,function()
+		if transitionId~=self.TransitionId or not overlay.Parent then return end
+		local ok,err=pcall(callback)
+		if not ok then warn(err)end
+		UIMotionService.Tween(overlay,"reveal",{BackgroundTransparency=1},"Micro",function()
+			if overlay.Parent then overlay:Destroy()end
+			if transitionId==self.TransitionId then self.Busy=false end
+		end)
+	end)
 end
 
 function FlowController:_safe(action:any,perform:()->any,refresh:()->()):any
@@ -394,7 +406,7 @@ end
 function FlowController:Handle(card:any,action:any,perform:()->any,refresh:()->(),navigateTab:(string)->())
 	local run=function() return self:_safe(action,perform,refresh) end
 	if action.TargetTab then
-		if action.Operation=="CareerSetup" then self:CareerSetup(function() navigateTab(action.TargetTab) end) else self:ModeTransition(action.TargetTab,function() navigateTab(action.TargetTab) end,true) end
+		if action.Operation=="CareerSetup" then self:CareerSetup(function() navigateTab(action.TargetTab) end) else navigateTab(action.TargetTab) end
 	elseif action.Operation=="DeveloperProduct" then self:PromptDeveloperProduct(card,action)
 	elseif action.Operation=="GamePass" then self:PromptGamePass(card,action)
 	elseif action.Operation=="ShowStarCard" then

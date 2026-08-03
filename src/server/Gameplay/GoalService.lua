@@ -132,6 +132,8 @@ function Service.new(ball: BasePart, pitchCFrame: CFrame, width: number, length:
 	for _, goal in goals do
 		goal.Volume = createVolume(volumeParent, goal.Team, goal.Rectangle)
 		goal.NetBackstop = if realNetsAvailable then nil else createNetBackstop(volumeParent, goal.Team, goal.Rectangle)
+		local fieldOffset = pitchCFrame.Position - goal.Rectangle.PlanePoint
+		goal.FieldSign = if fieldOffset:Dot(goal.Rectangle.Normal) >= 0 then 1 else -1
 		goal.WasInside=false
 	end
 	return setmetatable({Ball = ball, OnGoal = onGoal, Locked = false, Goals = goals, PreviousBallPosition = ball.Position, PreviousStepClock = os.clock(), PreviousBallVelocity = ball.AssemblyLinearVelocity}, Service)
@@ -171,6 +173,7 @@ end
 function Service:Step()
 	if self.Locked then return end
 	local now = os.clock()
+	local playGoalDetection = self.Ball:GetAttribute("VTRPlayBall") == true
 	if self.Ball:GetAttribute("VTRGoalkeeperHeld")==true then
 		self.PreviousBallPosition=self.Ball.Position
 		self.PreviousStepClock=now
@@ -187,14 +190,21 @@ function Service:Step()
 	local shotActive = penaltyActive or motionKind == "Shot" or typeof(shotTarget) == "Vector3"
 	for _, goal in self.Goals do
 		local rectangle = goal.Rectangle
+		local fieldSign = tonumber(goal.FieldSign) or 1
+		local previousFrontDistance = (previous - rectangle.PlanePoint):Dot(rectangle.Normal) * fieldSign
+		local currentFrontDistance = (current - rectangle.PlanePoint):Dot(rectangle.Normal) * fieldSign
+		local enteredFromFront = currentFrontDistance < previousFrontDistance - 0.001
 		if penaltyActive then
 			if typeof(shotTarget) == "Vector3" and insideGoalMouthLoose(rectangle, shotTarget, radius) then
+				local nearTarget = segmentPointDistance(previous, current, shotTarget) <= math.max(radius * 3.25, 3.5)
+				local planeDistance = playGoalDetection and currentFrontDistance or (current - rectangle.PlanePoint):Dot(rectangle.Normal)
+				local nearPlane = math.abs(planeDistance) <= math.max(radius * 2.1, 2.4)
 				local previousDistance = (previous - rectangle.PlanePoint):Dot(rectangle.Normal)
 				local currentDistance = (current - rectangle.PlanePoint):Dot(rectangle.Normal)
-				local nearTarget = segmentPointDistance(previous, current, shotTarget) <= math.max(radius * 3.25, 3.5)
-				local nearPlane = math.abs(currentDistance) <= math.max(radius * 2.1, 2.4)
-				local crossedPlane = previousDistance == 0 or currentDistance == 0 or previousDistance * currentDistance <= 0
-				if nearTarget or nearPlane and crossedPlane then
+				local crossedPlane = if playGoalDetection
+					then previousFrontDistance >= 0 and currentFrontDistance <= 0
+					else previousDistance == 0 or currentDistance == 0 or previousDistance * currentDistance <= 0
+				if (not playGoalDetection or enteredFromFront) and (nearTarget or nearPlane and crossedPlane) then
 					self:_recordGoalEntry(goal, previous, current, now)
 					return
 				end
@@ -203,14 +213,16 @@ function Service:Step()
 		if goal.Hitbox and goal.Hitbox.Parent then
 			local localBall=goal.Hitbox.CFrame:PointToObjectSpace(current);local half=goal.Hitbox.Size*.5
 			local inside=math.abs(localBall.X)<=math.max(.1,half.X-radius*.55)and math.abs(localBall.Y)<=math.max(.1,half.Y-radius*.55)and math.abs(localBall.Z)<=half.Z+radius
-			if inside and not goal.WasInside then goal.WasInside=true;self:_recordGoalEntry(goal, previous, current, now);return end
+			if inside and not goal.WasInside and (not playGoalDetection or enteredFromFront) then goal.WasInside=true;self:_recordGoalEntry(goal, previous, current, now);return end
 			goal.WasInside=inside
 			if inside then continue end
 		end
-		local previousDistance = (previous - rectangle.PlanePoint):Dot(rectangle.Normal)
-		local currentDistance = (current - rectangle.PlanePoint):Dot(rectangle.Normal)
-		local crossedPlane = previousDistance == 0 or currentDistance == 0 or previousDistance * currentDistance <= 0 or previousDistance < radius and currentDistance >= radius
-		if crossedPlane then
+		local previousDistance = playGoalDetection and previousFrontDistance or (previous - rectangle.PlanePoint):Dot(rectangle.Normal)
+		local currentDistance = playGoalDetection and currentFrontDistance or (current - rectangle.PlanePoint):Dot(rectangle.Normal)
+		local crossedPlane = if playGoalDetection
+			then previousDistance >= 0 and currentDistance <= 0
+			else previousDistance == 0 or currentDistance == 0 or previousDistance * currentDistance <= 0 or previousDistance < radius and currentDistance >= radius
+		if (not playGoalDetection or enteredFromFront) and crossedPlane then
 			local denominator = currentDistance - previousDistance
 			local alpha = math.abs(denominator) > 0.0001 and math.clamp((0 - previousDistance) / denominator, 0, 1) or 1
 			local crossing = previous:Lerp(current, alpha)

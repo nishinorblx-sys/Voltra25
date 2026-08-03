@@ -20,9 +20,9 @@ function Resolver.Resolve(input: any): any
 	local turnDot = math.clamp(tonumber(input.TurnDot) or 1, -1, 1)
 	local radius = math.max(0.2, tonumber(input.BallRadius) or 1)
 	local verticalOffset = tonumber(input.VerticalOffset) or 2.45
-	local baseDistance = close and 1.45 or sprinting and 2.65 or 1.9
-	baseDistance += (1 - control) * (sprinting and 0.34 or 0.18)
-	baseDistance += math.clamp(velocity.Magnitude * 0.018, 0, sprinting and 0.42 or 0.24)
+	local baseDistance = close and 1.55 or sprinting and 3.85 or 2.35
+	baseDistance += (1 - control) * (sprinting and 0.46 or 0.24)
+	baseDistance += math.clamp(velocity.Magnitude * (sprinting and 0.052 or 0.028), 0, sprinting and 1.85 or 0.65)
 	local phase = math.clamp(tonumber(input.TouchPhase) or 0, 0, 1)
 	local pulse = math.sin(phase * math.pi) * (sprinting and 0.42 or 0.24)
 	if actionLocked then pulse = 0 end
@@ -33,8 +33,8 @@ function Resolver.Resolve(input: any): any
 		Target = target,
 		PredictedVisualTarget = target,
 		TouchDirection = direction,
-		LegalEnvelope = sprinting and 7.5 or 6,
-		HardRecoveryDistance = sprinting and 9.5 or 9,
+		LegalEnvelope = sprinting and 9.25 or 6.8,
+		HardRecoveryDistance = sprinting and 12.25 or 9.75,
 		CorrectionStrength = close and 7.2 or 4.8 + control * 1.5,
 		TouchSide = phase < 0.5 and "Left" or "Right",
 	}

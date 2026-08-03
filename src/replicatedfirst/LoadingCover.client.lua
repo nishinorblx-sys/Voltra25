@@ -100,7 +100,7 @@ end
 task.spawn(function()
 	local started = os.clock()
 	if isMatchTeleport then
-		while gui.Parent and os.clock() - started < 70 do
+		while gui.Parent and os.clock() - started < 24 do
 			if playerGui:FindFirstChild("VTRPrematchBroadcast") or playerGui:FindFirstChild("VTRMatchBootCover") then
 				task.wait(.45)
 				release()
@@ -109,9 +109,9 @@ task.spawn(function()
 			task.wait(.04)
 		end
 	else
-		while gui.Parent and os.clock() - started < 18 do
+		while gui.Parent and os.clock() - started < 6 do
 			if playerGui:FindFirstChild("VTR25") or playerGui:FindFirstChild("VTRApp") or playerGui:FindFirstChild("VTRMainMenu") then
-				task.wait(.2)
+				task.wait(.05)
 				release()
 				return
 			end

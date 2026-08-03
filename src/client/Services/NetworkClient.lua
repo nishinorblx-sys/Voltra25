@@ -10,7 +10,7 @@ local remotes = ReplicatedStorage.VTR:WaitForChild(NetworkConfig.FolderName)
 local requestData = RemoteResolver.WaitForFunction(NetworkConfig.RequestFunction)
 local dataUpdated = remotes:WaitForChild(NetworkConfig.DataEvent) :: RemoteEvent
 
-local STARTUP_TIMEOUT = 18
+local STARTUP_TIMEOUT = 3.2
 local RETRY_BASE = 0.25
 local Player = game:GetService("Players").LocalPlayer
 

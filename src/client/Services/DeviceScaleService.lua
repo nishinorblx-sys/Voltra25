@@ -21,7 +21,7 @@ function Service.GetScale(): number
 	return crispScale(math.clamp(scale, MIN_SCALE, MAX_SCALE))
 end
 
-function Service.Apply(root: Instance, name: string?): UIScale
+function Service.Apply(root: Instance, name: string?, autoBind: boolean?): UIScale
 	local scaleName = name or "VTRDeviceScale"
 	local scale = root:FindFirstChild(scaleName)
 	if not scale or not scale:IsA("UIScale") then
@@ -31,12 +31,15 @@ function Service.Apply(root: Instance, name: string?): UIScale
 	end
 	scale.Scale = Service.GetScale()
 	local camera = Workspace.CurrentCamera
-	if camera and root:GetAttribute("VTRDeviceScaleBound") ~= true then
+	if autoBind ~= false and camera and root:GetAttribute("VTRDeviceScaleBound") ~= true then
 		root:SetAttribute("VTRDeviceScaleBound", true)
-		camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+		local connection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
 			if scale.Parent then
 				scale.Scale = Service.GetScale()
 			end
+		end)
+		root.Destroying:Connect(function()
+			connection:Disconnect()
 		end)
 	end
 	return scale

@@ -8,6 +8,7 @@ local Button = require(script.Parent.Button)
 local Panel = require(script.Parent.Panel)
 local RadarChart = require(script.Parent.RadarChart)
 local AvatarPortraitGenerator = require(script.Parent.Parent.Services.PlayerPortraitService)
+local UIMotionService = require(script.Parent.Parent.Services.UIMotionService)
 
 local PlayerDetailsModal = {}
 
@@ -106,14 +107,17 @@ local function statGroup(parent: Instance, title: string, keys: { string }, stat
 end
 
 function PlayerDetailsModal.open(root: Frame, data: any)
+	local previousSelection = GuiService.SelectedObject
 	local existing = root:FindFirstChild("PlayerDetailsModal")
 	if existing then
-		existing:Destroy()
+		existing.Name = "PlayerDetailsModalExiting"
+		local closeEvent = existing:FindFirstChild("Close")
+		if closeEvent and closeEvent:IsA("BindableEvent") then closeEvent:Fire() else existing:Destroy() end
 	end
 	local overlay = Instance.new("Frame")
 	overlay.Name = "PlayerDetailsModal"
 	overlay.BackgroundColor3 = Theme.Colors.Black
-	overlay.BackgroundTransparency = 0.12
+	overlay.BackgroundTransparency = 1
 	overlay.BorderSizePixel = 0
 	overlay.Size = UDim2.fromScale(1, 1)
 	overlay.ZIndex = 140
@@ -138,15 +142,32 @@ function PlayerDetailsModal.open(root: Frame, data: any)
 	modal.Position = UDim2.fromScale(0.5, 0.5)
 	modal.ZIndex = 141
 	modal.Parent = overlay
+	local modalScale = Instance.new("UIScale")
+	modalScale.Name = "ModalScale"
+	modalScale.Scale = UIMotionService.IsReduced() and 1 or Theme.Animation.ModalScale
+	modalScale.Parent = modal
+	UIMotionService.Tween(overlay, "entrance", {BackgroundTransparency = 0.12}, "Modal")
+	UIMotionService.Tween(modalScale, "entrance", {Scale = 1}, "Modal")
 	local constraint = Instance.new("UISizeConstraint")
 	constraint.MaxSize = Vector2.new(1040, 620)
 	constraint.MinSize = Vector2.new(760, 520)
 	constraint.Parent = modal
 
+	local closing = false
 	local function close()
-		overlay:Destroy()
-		GuiService.SelectedObject = nil
+		if closing then return end
+		closing = true
+		shield.Active = false
+		UIMotionService.Tween(modalScale, "exit", {Scale = UIMotionService.IsReduced() and 1 or Theme.Animation.ModalScale}, "Exit")
+		UIMotionService.Tween(overlay, "exit", {BackgroundTransparency = 1}, "Modal", function()
+			if overlay.Parent then overlay:Destroy() end
+			GuiService.SelectedObject = previousSelection and previousSelection.Parent and previousSelection or nil
+		end)
 	end
+	local closeEvent = Instance.new("BindableEvent")
+	closeEvent.Name = "Close"
+	closeEvent.Parent = overlay
+	closeEvent.Event:Connect(close)
 
 	label(modal, "VTR PLAYER DATABASE  /  " .. string.upper(data.rarity), UDim2.fromOffset(24, 14), UDim2.new(1, -180, 0, 20), 8, Theme.Colors.Electric, Theme.Fonts.Strong)
 	label(modal, data.displayName, UDim2.fromOffset(24, 34), UDim2.new(1, -180, 0, 38), 26, Theme.Colors.White, Theme.Fonts.Display)

@@ -905,17 +905,25 @@ end
 function DynastyPage.new(context: any): Frame
 	local group, scroll = PageBase.new("Dynasty", 900)
 	local data = context and context.Data or {}
-	local ranked = type(data.Ranked) == "table" and data.Ranked or {}
+	local serviceRanked = type(data.Ranked) == "table" and data.Ranked or {}
 	local currency = type(data.Currency) == "table" and data.Currency or {}
 	local progression = type(data.Progression) == "table" and data.Progression or {}
+	local profileRanked = type(progression.Ranked) == "table" and progression.Ranked or {}
+	local hasServiceRanked = serviceRanked.VoltraRating ~= nil
+		or serviceRanked.RP ~= nil
+		or type(serviceRanked.History) == "table"
+	local ranked = hasServiceRanked and serviceRanked or profileRanked
+	local matchStats = type(progression.MatchStats) == "table" and progression.MatchStats or {}
+	local rankedMatchStats = type(matchStats.Ranked) == "table" and matchStats.Ranked or {}
 	local coins = tonumber(currency.Coins) or 26602
 	local vp = tonumber(currency.VoltraPoints) or 500
 	local rawRP = tonumber(ranked.VoltraRating)
 	if rawRP == nil then rawRP = tonumber(ranked.RP) end
-	local rp = math.max(0, math.floor(rawRP or 1428))
-	local wins = math.max(0, math.floor(tonumber(ranked.Wins) or 31))
-	local draws = math.max(0, math.floor(tonumber(ranked.Draws) or 8))
-	local losses = math.max(0, math.floor(tonumber(ranked.Losses) or 18))
+	if rawRP == nil then rawRP = tonumber(ranked.Rating) end
+	local rp = math.max(0, math.floor(rawRP or 0))
+	local wins = math.max(0, math.floor(tonumber(ranked.Wins) or tonumber(rankedMatchStats.Wins) or 0))
+	local draws = math.max(0, math.floor(tonumber(ranked.Draws) or tonumber(rankedMatchStats.Draws) or 0))
+	local losses = math.max(0, math.floor(tonumber(ranked.Losses) or tonumber(rankedMatchStats.Losses) or 0))
 	local rankName, rankRoman, rankLabel, rankMin, rankMax = rankInfo(rp)
 	local divisionNumber = math.clamp(math.floor(tonumber(progression.CurrentDivision and progression.CurrentDivision.Index or progression.HighestUnlockedDivision) or 4), 1, 10)
 	local seasonObjectives = resolveSeasonObjectives(data)

@@ -17,6 +17,7 @@ local FixtureService = require(script.Parent.Services.FixtureService)
 local NotificationService = require(script.Parent.Services.NotificationService)
 local MatchTestService = require(script.Parent.Services.MatchTestService)
 local GameplayConfig = require(Shared.GameplayConfig)
+local MatchEntityDiagnostics = require(Shared.MatchEntityDiagnostics)
 local UIStateService = require(script.Parent.Services.UIStateService)
 local ProgressionService = require(script.Parent.Services.ProgressionService)
 local LaunchService = require(script.Parent.Services.LaunchService)
@@ -40,6 +41,7 @@ local TransferMarketService=require(script.Parent.Services.TransferMarketService
 local DailyLoginRewardService = require(script.Parent.Services.DailyLoginRewardService)
 local MonetizationReceiptService = require(script.Parent.Services.MonetizationReceiptService)
 local DeveloperPackGrantService = require(script.Parent.Services.DeveloperPackGrantService)
+local RuntimeInspectorService = require(script.Parent.Services.RuntimeInspectorService)
 local CampaignAscensionService = require(script.Parent.Services.CampaignAscensionService)
 local PlayabilityAnalyticsService = require(script.Parent.Services.PlayabilityAnalyticsService)
 
@@ -73,6 +75,7 @@ function ServerApp.Start()
 	local matchAction = remote(remotes, "RemoteFunction", NetworkConfig.MatchFunction) :: RemoteFunction
 	local careerAction = remote(remotes, "RemoteFunction", NetworkConfig.CareerFunction) :: RemoteFunction
 	local developerAction = remote(remotes, "RemoteFunction", NetworkConfig.DeveloperFunction) :: RemoteFunction
+	local runtimeInspectorAction = remote(remotes, "RemoteFunction", NetworkConfig.RuntimeInspectorFunction) :: RemoteFunction
 
 	local function publish(player: Player, serviceName: string, payload: any)
 		if player.Parent == Players then dataUpdated:FireClient(player, serviceName, payload) end
@@ -119,8 +122,12 @@ function ServerApp.Start()
 	local dailyLogin = DailyLoginRewardService.new(profiles,inventory,publish)
 	local monetization = MonetizationReceiptService.new(profiles, inventory, progression, publish)
 	local developerPacks = DeveloperPackGrantService.new(profiles, inventory, progression, publish, notifications, fiveVFiveQueue, matchRuntime)
+	local runtimeInspector = RuntimeInspectorService.new()
 	_G.VTRAnalyzePlayLobbyLayout = function(printReport: boolean?)
 		return matchRuntime:AnalyzePlayLobbyLayout(printReport)
+	end
+	_G.VTRAnalyzeMatchEntities = function(printReport: boolean?)
+		return MatchEntityDiagnostics.Analyze(printReport ~= false)
 	end
 	local career = CareerService.new(profiles,publish)
 	local clubIdentity = ClubIdentityService.new(profiles)
@@ -146,6 +153,7 @@ function ServerApp.Start()
 		DailyLogin = dailyLogin,
 		Monetization = monetization,
 		DeveloperPacks = developerPacks,
+		RuntimeInspector = runtimeInspector,
 		RankedSquad = rankedSquads,
 		Career = career,
 		ClubIdentity = clubIdentity,
@@ -185,7 +193,7 @@ function ServerApp.Start()
 		local service = services[serviceName]
 		local ok, result = pcall(function() return service:GetClientData(player) end)
 		if (not ok or result == nil) and profiles.WaitForProfile then
-			profiles:WaitForProfile(player, 8)
+			profiles:WaitForProfile(player, 2.5)
 			ok, result = pcall(function() return service:GetClientData(player) end)
 		end
 		if not ok then
@@ -270,6 +278,14 @@ function ServerApp.Start()
 		local now=os.clock();if now-(lastDeveloperAction[player] or 0)<.2 then return{Success=false,Message="Please wait."}end;lastDeveloperAction[player]=now
 		local ok,success,message,data=pcall(function()return developerPacks:Handle(player,action,payload)end)
 		return{Success=ok and success,Message=ok and message or"Developer action failed.",Data=ok and data or nil}
+	end
+	runtimeInspectorAction.OnServerInvoke=function(player:Player,action:any,payload:any)
+		local ok,result=pcall(function()return runtimeInspector:Handle(player,action,payload)end)
+		if not ok then
+			warn("[VTR INSPECTOR] request failed for "..player.Name..": "..tostring(result))
+			return{Success=false,Authorized=true,Message="Inspector request failed."}
+		end
+		return result
 	end
 	local lastCareerAction:{[Player]:number}={}
 	careerAction.OnServerInvoke=function(player:Player,action:any,payload:any)

@@ -125,6 +125,7 @@ function Controls.new(controller: any)
 	self.PassMode = nil
 	self.Defending = false
 	self.ReceivingPass = false
+	self.KeeperCallPassAvailable = false
 	self.ContextAction = "Through"
 	self.SprintMode = "Toggle"
 	self.Handedness = "Right"
@@ -337,7 +338,10 @@ function Controls:_updateActionTouch(input: InputObject)
 			local maximum = ActionTuning.MobileMaximumDragPixels * (self.ControlScale or 1)
 			if delta.Magnitude > maximum then delta = delta.Unit * maximum end
 			local deadZone = ActionTuning.MobileDeadZonePixels * (self.ControlScale or 1)
-			local direction = if delta.Magnitude > deadZone then Vector2.new(delta.X, -delta.Y).Unit else Vector2.zero
+			local usable = math.max(0, delta.Magnitude - deadZone)
+			local range = math.max(1, maximum - deadZone)
+			local magnitude = math.clamp((usable / range) * 5, 0, 1)
+			local direction = if delta.Magnitude > deadZone then Vector2.new(delta.X, -delta.Y).Unit * magnitude else Vector2.zero
 			self.ActionAim[state.Kind] = direction
 			self.ActionMagnitude[state.Kind] = delta.Magnitude
 			state.Delta = delta
@@ -532,6 +536,13 @@ function Controls:SetReceivingPass(receiving: boolean)
 	self.ContextButton.Text = string.upper(if self.ContextAction == "SlideTackle" then "SLIDE" else self.ContextAction)
 end
 
+function Controls:SetKeeperCallPassAvailable(available: boolean)
+	local value = available == true
+	if self.KeeperCallPassAvailable == value then return end
+	self.KeeperCallPassAvailable = value
+	self:SetDefending(self.Defending)
+end
+
 function Controls:SetDefending(defending: boolean)
 	local value = defending == true
 	if self.Defending ~= value then self:CancelActionTouches("context_changed") end
@@ -548,7 +559,7 @@ function Controls:SetDefending(defending: boolean)
 	self.SecondaryButton.Visible = true
 	self.SprintButton.Visible = true
 	self.ContextButton.Visible = true
-	self.PrimaryButton.Text = if self.Defending then "TACKLE" else "PASS"
+	self.PrimaryButton.Text = if self.KeeperCallPassAvailable then "PASS" elseif self.Defending then "TACKLE" else "PASS"
 	self.SecondaryButton.Text = if self.Defending then "SWITCH" else "SHOOT"
 	self.ContextButton.Text = string.upper(if self.ContextAction == "SlideTackle" then "SLIDE" else self.ContextAction)
 	local color = if self.Defending then RED else GREEN

@@ -4,7 +4,6 @@ local DeviceScaleService = require(script:FindFirstAncestor("VTRClient").Service
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GuiService = game:GetService("GuiService")
-local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 
@@ -29,6 +28,7 @@ local PlayerDatabaseService = require(script.Parent.Parent.Services.PlayerDataba
 local MatchSetupService = require(script.Parent.Parent.Services.MatchSetupService)
 local SettingsRuntimeService = require(script.Parent.Parent.Services.SettingsRuntimeService)
 local UISoundService = require(script.Parent.Parent.Services.UISoundService)
+local UIMotionService = require(script.Parent.Parent.Services.UIMotionService)
 local MenuMusicService = require(script.Parent.Parent.Services.MenuMusicService)
 local PlayerDetailsModal = require(script.Parent.Parent.Components.PlayerDetailsModal)
 local FlowController = require(script.Parent.FlowController)
@@ -36,7 +36,6 @@ local LoadingScreen = require(script.Parent.Parent.Components.LoadingScreen)
 local ErrorState = require(script.Parent.Parent.Components.ErrorState)
 local BackgroundEffects = require(script.Parent.Parent.Components.BackgroundEffects)
 local AnimatedNumber = require(script.Parent.Parent.Components.AnimatedNumber)
-local SplashScreen = require(script.Parent.Parent.Components.SplashScreen)
 local OnboardingController = require(script.Parent.OnboardingController)
 local NewcomerTutorialOverlay = require(script.Parent.Parent.Components.NewcomerTutorialOverlay)
 local PlayabilityUnlockConfig = require(ReplicatedStorage.VTR.Shared.PlayabilityUnlockConfig)
@@ -145,10 +144,9 @@ function UIController:Start()
 	root.Parent = gui
 	UISoundService.Bind(root)
 	self.Root = root
-	local splash = SplashScreen.new(root)
-	task.wait(0.85)
-	SplashScreen.complete(splash)
-	task.wait(0.2)
+	-- Keep the full-screen loader outside the scaled menu root. Scaling a
+	-- viewport-sized overlay moves its visual center on ultrawide displays.
+	local loading = LoadingScreen.new(gui)
 	local notificationStack = Instance.new("Frame")
 	notificationStack.Name = "NotificationStack"
 	notificationStack.AnchorPoint = Vector2.new(1, 0)
@@ -164,19 +162,30 @@ function UIController:Start()
 	notificationLayout.Parent = notificationStack
 	self.NotificationStack = notificationStack
 	self.Flow = FlowController.new(root, function(payload: any) self:_showNotification(payload) end)
-	local loading = LoadingScreen.new(root)
-	task.wait()
 
-	local data = {
-		Profile = PlayerProfileService:Get(),
-		Currency = CurrencyService:Get(),
-		Season = SeasonProgressService:Get(),
-		Ranked = RankedService:Get(),
-		Objectives = ObjectiveService:Get(),
-		Fixtures = FixtureService:Get(),
-		UIState = UIStateService:Get(),
-		Progression = ProgressionService:Get(),
+	local startupServices = {
+		Profile = PlayerProfileService,
+		Currency = CurrencyService,
+		Season = SeasonProgressService,
+		Ranked = RankedService,
+		Objectives = ObjectiveService,
+		Fixtures = FixtureService,
+		UIState = UIStateService,
+		Progression = ProgressionService,
 	}
+	local data = {}
+	local pending = 0
+	local startupComplete = Instance.new("BindableEvent")
+	for key, service in startupServices do
+		pending += 1
+		task.spawn(function()
+			data[key] = service:Get()
+			pending -= 1
+			if pending == 0 then startupComplete:Fire() end
+		end)
+	end
+	if pending > 0 then startupComplete.Event:Wait() end
+	startupComplete:Destroy()
 	if not (data.Profile and data.Currency and data.Season and data.Ranked and data.Objectives and data.Fixtures and data.UIState and data.Progression) then
 		loading:Destroy()
 		ErrorState.new(root, "We couldn't load your Voltra profile. Check your connection and try again.", function()
@@ -199,7 +208,7 @@ function UIController:Start()
 		MenuMusicService.Start()
 	end
 
-	self.Scale = DeviceScaleService.Apply(root, "VTRRootScale")
+	self.Scale = DeviceScaleService.Apply(root, "VTRRootScale", false)
 
 	local backgroundEnergy = BackgroundEffects.new(root)
 	backgroundEnergy.Visible = not needsWorldCupOnboarding
@@ -235,7 +244,9 @@ function UIController:Start()
 	markGlow.Thickness = 2
 	markGlow.Transparency = 0.8
 	markGlow.Parent = mark
-	TweenService:Create(markGlow, TweenInfo.new(1.35, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Transparency = 0.2, Thickness = 4 }):Play()
+	UIMotionService.Tween(markGlow, "launch", {Transparency = 0.34, Thickness = 3}, "Emphasis", function()
+		if markGlow.Parent then UIMotionService.Tween(markGlow, "launch", {Transparency = 0.8, Thickness = 2}, "Standard") end
+	end)
 	local logoTitle = label("VTR X", 21, Theme.Colors.White, Theme.Fonts.Display)
 	logoTitle.Name = "LogoTitle"
 	logoTitle.Position = UDim2.fromOffset(54, 0)
@@ -347,7 +358,8 @@ function UIController:Start()
 	settingsButton.Activated:Connect(function()
 		if not self.Navigation then return end
 		if self.Navigation.Current == "Settings" then return end
-		self.Flow:ModeTransition("Settings", function() self.Navigation:Navigate("Settings"); UIStateService:SetLastPage("Settings") end)
+		self.Navigation:Navigate("Settings")
+		UIStateService:SetLastPage("Settings")
 	end)
 
 	local content = Instance.new("Frame")
@@ -413,7 +425,8 @@ function UIController:Start()
 				self:_showNotification({Title = "KEEP PLAYING", Message = PlayabilityUnlockConfig.RouteRequirement(id), Kind = "Info"})
 				return
 			end
-			self.Flow:ModeTransition(id, function() navigation:Navigate(id); UIStateService:SetLastPage(id) end)
+			navigation:Navigate(id)
+			UIStateService:SetLastPage(id)
 		end)
 		item.Instance.Parent = navHolder
 		item.Instance:SetAttribute("VTRFullText", tostring(navData.Icon) .. "    " .. tostring(navData.Label))
@@ -446,7 +459,8 @@ function UIController:Start()
 				self:_showNotification({Title = "KEEP PLAYING", Message = PlayabilityUnlockConfig.RouteRequirement(route), Kind = "Info"})
 				return
 			end
-			self.Flow:ModeTransition(route, function() navigation:Navigate(route); UIStateService:SetLastPage(route) end)
+			navigation:Navigate(route)
+			UIStateService:SetLastPage(route)
 		end,
 		IsCurrentPage = function(id: string) return navigation.Current == id end,
 		HidePage = function(id: string) navigation:HidePage(id) end,
@@ -608,6 +622,8 @@ function UIController:_replacePage(id: string)
 	local token = self.PageReplaceTokens[id]
 	local oldPage = self.Navigation.Pages[id]
 	if oldPage then
+		local scroll = oldPage:FindFirstChildWhichIsA("ScrollingFrame", true)
+		if scroll then self.Navigation.ScrollPositions[id] = scroll.CanvasPosition end
 		local cleanup = oldPage:FindFirstChild("Cleanup")
 		if cleanup and cleanup:IsA("BindableEvent") then cleanup:Fire() end
 		oldPage.Visible = false
@@ -615,6 +631,7 @@ function UIController:_replacePage(id: string)
 		oldPage:Destroy()
 	end
 	self.Navigation.Pages[id] = nil
+	self.Navigation.RestingPositions[id] = nil
 	for _, child in self.Content:GetChildren() do
 		if child:IsA("GuiObject") and child.Name == id then
 			local cleanup = child:FindFirstChild("Cleanup")
@@ -629,14 +646,16 @@ function UIController:_replacePage(id: string)
 		newPage:Destroy()
 		return
 	end
-	newPage.Visible = self.Navigation.Current == id
-	newPage.Active = newPage.Visible
 	newPage.Parent = self.Content
-	self.Navigation.Pages[id] = newPage
+	self.Navigation:RegisterPage(id, newPage)
 	if self.Navigation.Current == id then
 		newPage.Visible = true
 		newPage.Active = true
-		newPage.Position = UDim2.fromOffset(0, 0)
+		local scroll = newPage:FindFirstChildWhichIsA("ScrollingFrame", true)
+		local saved = self.Navigation.ScrollPositions[id]
+		if scroll and saved then scroll.CanvasPosition = saved end
+		local refreshed = newPage:FindFirstChild("Refreshed")
+		if refreshed and refreshed:IsA("BindableEvent") then refreshed:Fire() end
 	end
 	if self.Navigation and self.Navigation.SyncPageVisibility then
 		self.Navigation:SyncPageVisibility()
@@ -682,25 +701,14 @@ function UIController:_bindDataUpdates()
 	end)
 	CurrencyService:Observe(function(value)
 		self.Data.Currency = value
-		local replacement = CurrencyBar.new({
+		CurrencyBar.update(self.Currency, {
 			{ Icon = "C", IconImage = COINS_ICON, Value = value.Coins },
 			{ Icon = "VP", Value = value.VoltraPoints or 0 },
 		})
-		replacement.AnchorPoint = self.Currency.AnchorPoint
-		replacement.Position = self.Currency.Position
-		replacement.Visible = self.Currency.Visible
-		replacement.Parent = self.Topbar
-		self.Currency:Destroy()
-		self.Currency = replacement
 	end)
 	SeasonProgressService:Observe(function(value)
 		self.Data.Season = value
-		local replacement = self:_createSeasonCard(value)
-		replacement.Position = self.SeasonCard.Position
-		replacement.Size = self.SeasonCard.Size
-		replacement.Parent = self.Sidebar
-		self.SeasonCard:Destroy()
-		self.SeasonCard = replacement
+		self:_updateSeasonCard(value)
 	end)
 	RankedService:Observe(function(value)
 		self.Data.Ranked = value
@@ -718,7 +726,10 @@ function UIController:_bindDataUpdates()
 	UIStateService:Observe(function(value)
 		self.Data.UIState = value
 		SettingsRuntimeService.Apply(value.Settings)
-		for _, id in {"Inventory","Settings"} do self:_replacePage(id) end
+		if self.Navigation then
+			self.Navigation:RefreshPage("Inventory")
+			self.Navigation:RefreshPage("Settings")
+		end
 	end)
 	ProgressionService:Observe(function(value)
 		self.Data.Progression = value
@@ -739,19 +750,23 @@ function UIController:_createSeasonCard(seasonData: any): Frame
 	stroke.Color = Theme.Colors.Border
 	stroke.Parent = panel
 	local tag = label(seasonData.Name, 9, Theme.Colors.Electric, Theme.Fonts.Strong)
+	tag.Name = "SeasonName"
 	tag.Position = UDim2.fromOffset(14, 10)
 	tag.Size = UDim2.new(1, -28, 0, 20)
 	tag.Parent = panel
 	local level = label("LVL " .. seasonData.Level, 19, Theme.Colors.White, Theme.Fonts.Display)
+	level.Name = "SeasonLevel"
 	level.Position = UDim2.fromOffset(14, 31)
 	level.Size = UDim2.new(1, -28, 0, 25)
 	level.Parent = panel
 	task.defer(function() if level.Parent then AnimatedNumber.play(level, seasonData.Level, { Prefix = "LVL " }) end end)
 	local progress = ProgressBar.new(seasonData.XP / seasonData.RequiredXP)
+	progress.Name = "SeasonXPProgress"
 	progress.Position = UDim2.fromOffset(14, 67)
 	progress.Size = UDim2.new(1, -28, 0, 5)
 	progress.Parent = panel
 	local xp = label(formatNumber(seasonData.XP) .. " / " .. formatNumber(seasonData.RequiredXP) .. " XP", 8, Theme.Colors.Muted, Theme.Fonts.Body)
+	xp.Name = "SeasonXP"
 	xp.Position = UDim2.fromOffset(14, 77)
 	xp.Size = UDim2.new(1, -28, 0, 18)
 	xp.Parent = panel
@@ -761,8 +776,23 @@ function UIController:_createSeasonCard(seasonData: any): Frame
 	return panel
 end
 
+function UIController:_updateSeasonCard(seasonData: any)
+	local panel = self.SeasonCard
+	if not panel then return end
+	local name = panel:FindFirstChild("SeasonName")
+	if name and name:IsA("TextLabel") then name.Text = tostring(seasonData.Name) end
+	local level = panel:FindFirstChild("SeasonLevel")
+	if level and level:IsA("TextLabel") then AnimatedNumber.play(level, seasonData.Level, {Prefix = "LVL ", Duration = Theme.Animation.Standard}) end
+	local progress = panel:FindFirstChild("SeasonXPProgress")
+	if progress and progress:IsA("Frame") then ProgressBar.set(progress, seasonData.XP / seasonData.RequiredXP, true) end
+	local xp = panel:FindFirstChild("SeasonXP")
+	if xp and xp:IsA("TextLabel") then
+		AnimatedNumber.play(xp, seasonData.XP, {Suffix = " / " .. formatNumber(seasonData.RequiredXP) .. " XP", Duration = Theme.Animation.Standard})
+	end
+end
+
 function UIController:_showNotification(payload: any)
-	local visible={};for _,child in self.NotificationStack:GetChildren()do if child:IsA("GuiObject")and child.Name=="Notification"then table.insert(visible,child)end end;table.sort(visible,function(a,b)return a.LayoutOrder<b.LayoutOrder end);while#visible>=3 do local oldest=table.remove(visible,1);oldest:Destroy()end
+	local visible={};for _,child in self.NotificationStack:GetChildren()do if child:IsA("GuiObject")and child.Name=="Notification"then table.insert(visible,child)end end;table.sort(visible,function(a,b)return a.LayoutOrder<b.LayoutOrder end);while#visible>=3 do local oldest=table.remove(visible,1);local dismiss=oldest:FindFirstChild("Dismiss");if dismiss and dismiss:IsA("BindableEvent")then dismiss:Fire()else oldest:Destroy()end end
 	local kind = tostring(payload.Kind or "Info")
 	local accent = (kind == "Error" and Theme.Colors.Danger) or (kind == "Warning" and Theme.Colors.Warning) or Theme.Colors.Electric
 	local baseZ = 900
@@ -776,8 +806,23 @@ function UIController:_showNotification(payload: any)
 	self.ToastSerial=(self.ToastSerial or 0)+1;toast.LayoutOrder=self.ToastSerial
 	toast.Parent = self.NotificationStack
 	local toastScale = Instance.new("UIScale")
-	toastScale.Scale = 0.94
+	toastScale.Scale = UIMotionService.IsReduced() and 1 or 0.97
 	toastScale.Parent = toast
+	local dismissEvent = Instance.new("BindableEvent")
+	dismissEvent.Name = "Dismiss"
+	dismissEvent.Parent = toast
+	local closing = false
+	local timer: Frame? = nil
+	local function dismissToast()
+		if closing or not toast.Parent then return end
+		closing = true
+		if timer then UIMotionService.Cancel(timer, "lifetime") end
+		UIMotionService.Tween(toastScale, "exit", {Scale = UIMotionService.IsReduced() and 1 or 0.97}, "Exit")
+		UIMotionService.Tween(toast, "exit", {BackgroundTransparency = 1}, "Exit", function()
+			if toast.Parent then toast:Destroy() end
+		end)
+	end
+	dismissEvent.Event:Connect(dismissToast)
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, Theme.Radius.Large)
 	corner.Parent = toast
@@ -846,7 +891,7 @@ function UIController:_showNotification(payload: any)
 	message.TextStrokeTransparency = 0.08
 	message.ZIndex = baseZ + 20
 	message.Parent = toast
-	local timer = Instance.new("Frame")
+	timer = Instance.new("Frame")
 	timer.Name = "LifeBar"
 	timer.BackgroundColor3 = accent
 	timer.BorderSizePixel = 0
@@ -854,22 +899,10 @@ function UIController:_showNotification(payload: any)
 	timer.Size = UDim2.new(1, -74, 0, 2)
 	timer.ZIndex = baseZ + 4
 	timer.Parent = toast
-	TweenService:Create(toastScale, TweenInfo.new(Theme.Animation.Page, Theme.Animation.EasingStyle, Theme.Animation.EasingDirection), { Scale = 1 }):Play()
-	TweenService:Create(timer, TweenInfo.new(4, Enum.EasingStyle.Linear), { Size = UDim2.new(0, 0, 0, 2) }):Play()
+	UIMotionService.Tween(toastScale, "entrance", {Scale = 1}, "Page")
+	UIMotionService.Tween(timer, "lifetime", {Size = UDim2.new(0, 0, 0, 2)}, TweenInfo.new(4, Enum.EasingStyle.Linear))
 	task.delay(4, function()
-		if not toast.Parent then return end
-		TweenService:Create(toast, TweenInfo.new(0.16), { BackgroundTransparency = 1 }):Play()
-		for _, child in toast:GetDescendants() do
-			if child:IsA("TextLabel") then
-				TweenService:Create(child, TweenInfo.new(0.16), { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
-			elseif child:IsA("Frame") then
-				TweenService:Create(child, TweenInfo.new(0.16), { BackgroundTransparency = 1 }):Play()
-			elseif child:IsA("UIStroke") then
-				TweenService:Create(child, TweenInfo.new(0.16), { Transparency = 1 }):Play()
-			end
-		end
-		TweenService:Create(toastScale, TweenInfo.new(Theme.Animation.Page), { Scale = 0.94 }):Play()
-		task.delay(0.16, function() toast:Destroy() end)
+		dismissToast()
 	end)
 end
 

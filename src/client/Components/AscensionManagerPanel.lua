@@ -243,8 +243,8 @@ function ManagerPanel.new(parent: Instance, options: any): any
 	root.BackgroundColor3 = Theme.Colors.Panel
 	root.BackgroundTransparency = .03
 	root.BorderSizePixel = 0
-	root.Position = UDim2.new(1, -12, .5, 0)
-	root.Size = UDim2.fromOffset(430, 690)
+	root.Position = UDim2.new(1, -10, .5, 0)
+	root.Size = UDim2.fromOffset(350, 560)
 	root.ZIndex = 140
 	root.Parent = parent
 	makeCorner(root, Theme.Radius.Panel)
@@ -252,44 +252,44 @@ function ManagerPanel.new(parent: Instance, options: any): any
 	self.Root = root
 
 	local pad = Instance.new("UIPadding")
-	pad.PaddingTop = UDim.new(0, 22)
-	pad.PaddingBottom = UDim.new(0, 18)
-	pad.PaddingLeft = UDim.new(0, 24)
-	pad.PaddingRight = UDim.new(0, 24)
+	pad.PaddingTop = UDim.new(0, 16)
+	pad.PaddingBottom = UDim.new(0, 14)
+	pad.PaddingLeft = UDim.new(0, 18)
+	pad.PaddingRight = UDim.new(0, 18)
 	pad.Parent = root
 
 	local header = Instance.new("Frame")
 	header.BackgroundTransparency = 1
-	header.Size = UDim2.new(1, 0, 0, 78)
+	header.Size = UDim2.new(1, 0, 0, 60)
 	header.ZIndex = 141
 	header.Parent = root
 
-	local titleA = makeLabel(header, "MANAGE ", UDim2.new(.55, 0, 0, 34), 26, Theme.Colors.White, Theme.Fonts.Display)
+	local titleA = makeLabel(header, "MANAGE ", UDim2.new(.55, 0, 0, 28), 21, Theme.Colors.White, Theme.Fonts.Display)
 	titleA.Position = UDim2.fromOffset(0, 0)
-	local titleB = makeLabel(header, "MATCH", UDim2.new(.45, 0, 0, 34), 26, Theme.Colors.Accent, Theme.Fonts.Display)
+	local titleB = makeLabel(header, "MATCH", UDim2.new(.45, 0, 0, 28), 21, Theme.Colors.Accent, Theme.Fonts.Display)
 	titleB.Position = UDim2.new(.50, 0, 0, 0)
-	local subtitle = makeLabel(header, "Adjust your team's approach in real time", UDim2.new(1, -48, 0, 24), 12, Theme.Colors.Silver, Theme.Fonts.Body)
-	subtitle.Position = UDim2.fromOffset(0, 34)
-	local close = makeButton(header, "X", UDim2.fromOffset(38, 38), function()
+	local subtitle = makeLabel(header, "Adjust your team's approach in real time", UDim2.new(1, -42, 0, 22), 10, Theme.Colors.Silver, Theme.Fonts.Body)
+	subtitle.Position = UDim2.fromOffset(0, 28)
+	local close = makeButton(header, "X", UDim2.fromOffset(32, 32), function()
 		if self.Options.OnClose then self.Options.OnClose() else self.Root.Visible = false end
 	end)
-	close.Position = UDim2.new(1, -38, 0, 0)
-	close.TextSize = 18
+	close.Position = UDim2.new(1, -32, 0, 0)
+	close.TextSize = 16
 
 	local tabs = Instance.new("Frame")
 	tabs.BackgroundTransparency = 1
-	tabs.Position = UDim2.fromOffset(0, 78)
-	tabs.Size = UDim2.new(1, 0, 0, 42)
+	tabs.Position = UDim2.fromOffset(0, 60)
+	tabs.Size = UDim2.new(1, 0, 0, 34)
 	tabs.ZIndex = 142
 	tabs.Parent = root
 	local tabLayout = Instance.new("UIListLayout")
 	tabLayout.FillDirection = Enum.FillDirection.Horizontal
 	tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	tabLayout.Padding = UDim.new(0, 16)
+	tabLayout.Padding = UDim.new(0, 10)
 	tabLayout.Parent = tabs
 	self.TabButtons = {}
 	for index, tabName in {"Tactics", "Substitutions", "Instructions", "Team"} do
-		local tabButton = makeButton(tabs, tabName, UDim2.new(.25, -12, 0, 34), function() self:SetTab(tabName) end)
+		local tabButton = makeButton(tabs, tabName, UDim2.new(.25, -8, 0, 30), function() self:SetTab(tabName) end)
 		tabButton.LayoutOrder = index
 		tabButton.BackgroundTransparency = 1
 		tabButton.TextSize = 11
@@ -298,8 +298,8 @@ function ManagerPanel.new(parent: Instance, options: any): any
 
 	local body = Instance.new("Frame")
 	body.BackgroundTransparency = 1
-	body.Position = UDim2.fromOffset(0, 124)
-	body.Size = UDim2.new(1, 0, 1, -204)
+	body.Position = UDim2.fromOffset(0, 100)
+	body.Size = UDim2.new(1, 0, 1, -166)
 	body.ClipsDescendants = true
 	body.ZIndex = 142
 	body.Parent = root

@@ -40,6 +40,11 @@ function PageBase.new(name: string, canvasHeight: number?): (Frame, ScrollingFra
 	group.Visible = false
 	group.Active = true
 	group.Selectable = false
+	for _, eventName in {"FirstShown", "Shown", "Hidden", "Refreshed", "Cleanup"} do
+		local event = Instance.new("BindableEvent")
+		event.Name = eventName
+		event.Parent = group
+	end
 
 	local scroll = Instance.new("ScrollingFrame")
 	scroll.Name = "Scroll"
@@ -100,6 +105,13 @@ function PageBase.heading(parent: Instance, kicker: string, titleText: string, s
 	sub.Position = UDim2.fromOffset(0, 59)
 	sub.Size = UDim2.new(1, 0, 0, 20)
 	sub.Parent = block
+	block:SetAttribute("VTRHeadingEntrance", true)
+end
+
+function PageBase.on(page: Instance, eventName: string, callback: () -> ()): RBXScriptConnection?
+	local event = page:FindFirstChild(eventName)
+	if event and event:IsA("BindableEvent") then return event.Event:Connect(callback) end
+	return nil
 end
 
 function PageBase.text(parent: Instance, text: string, position: UDim2, size: UDim2, textSize: number, color: Color3?, font: Enum.Font?): TextLabel
