@@ -358,6 +358,7 @@ function UIController:Start()
 	settingsButton.Activated:Connect(function()
 		if not self.Navigation then return end
 		if self.Navigation.Current == "Settings" then return end
+		if self.EnsurePage and not self.EnsurePage("Settings") then return end
 		self.Navigation:Navigate("Settings")
 		UIStateService:SetLastPage("Settings")
 	end)
@@ -407,6 +408,9 @@ function UIController:Start()
 
 	local navigation = NavigationController.new(breadcrumb)
 	self.Navigation = navigation
+	local ensurePage: (string) -> GuiObject? = function(id: string)
+		return navigation.Pages[id]
+	end
 	local order = {}
 	local localPlayer = Players.LocalPlayer
 	for _, navData in Config.Navigation do
@@ -425,6 +429,7 @@ function UIController:Start()
 				self:_showNotification({Title = "KEEP PLAYING", Message = PlayabilityUnlockConfig.RouteRequirement(id), Kind = "Info"})
 				return
 			end
+			if not ensurePage(id) then return end
 			navigation:Navigate(id)
 			UIStateService:SetLastPage(id)
 		end)
@@ -459,6 +464,7 @@ function UIController:Start()
 				self:_showNotification({Title = "KEEP PLAYING", Message = PlayabilityUnlockConfig.RouteRequirement(route), Kind = "Info"})
 				return
 			end
+			if not ensurePage(route) then return end
 			navigation:Navigate(route)
 			UIStateService:SetLastPage(route)
 		end,
@@ -509,11 +515,17 @@ function UIController:Start()
 		context.Data.UIState.SelectedTabs.Inventory=tab;UIStateService:SetTab("Inventory",tab);context.Navigate("Inventory")
 	end)
 	self.Context = context
-	for id, pageModule in PageModules do
+	ensurePage = function(id: string): GuiObject?
+		local existing = navigation.Pages[id]
+		if existing then return existing end
+		local pageModule = PageModules[id]
+		if not pageModule then return nil end
 		local page = pageModule.new(context)
 		page.Parent = content
 		navigation:RegisterPage(id, page)
+		return page
 	end
+	self.EnsurePage = ensurePage
 	navigation:FinalizeSelectionOrder(order)
 	local lastPage = tostring(data.UIState.LastPage or "Play")
 	lastPage = normalizeRoute(lastPage)
@@ -525,6 +537,7 @@ function UIController:Start()
 	if needsWorldCupOnboarding then
 		lastPage="WorldCup"
 	end
+	ensurePage(lastPage)
 	navigation:Navigate(lastPage)
 	self:_bindDataUpdates()
 	NotificationService.Start(function(payload) self:_showNotification(payload) end)
@@ -547,6 +560,7 @@ function UIController:Start()
 		end)
 	else
 		LoadingScreen.complete(loading, function()
+			task.spawn(function()MatchSetupService:GetWorldCup()end)
 			task.spawn(function()
 				MatchSetupService:ReportPlayability("FirstMenuVisible",{route=tostring(navigation.Current or"Play")})
 				local joinData=Players.LocalPlayer:GetJoinData()
@@ -617,6 +631,7 @@ function UIController:_showNewcomerTutorialIfNeeded(force: boolean?)
 end
 
 function UIController:_replacePage(id: string)
+	if not self.Navigation or not self.Navigation.Pages[id] then return end
 	self.PageReplaceTokens = self.PageReplaceTokens or {}
 	self.PageReplaceTokens[id] = (self.PageReplaceTokens[id] or 0) + 1
 	local token = self.PageReplaceTokens[id]
@@ -680,9 +695,11 @@ function UIController:_syncProgressionNavigation()
 	self.Navigation:FinalizeSelectionOrder(order)
 	if keepCareerVisible then return end
 	if self.Navigation.Current == "Career" and not careerVisible then
+		if self.EnsurePage then self.EnsurePage("Play") end
 		self.Navigation:Navigate("Play")
 		UIStateService:SetLastPage("Play")
 	elseif self.Navigation.Current and not progressionRouteUnlocked(self.Data and self.Data.Progression, self.Navigation.Current) then
+		if self.EnsurePage then self.EnsurePage("Play") end
 		self.Navigation:Navigate("Play")
 		UIStateService:SetLastPage("Play")
 	end

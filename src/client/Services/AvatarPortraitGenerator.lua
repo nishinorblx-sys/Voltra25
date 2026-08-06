@@ -9,9 +9,19 @@ local hairColors={Black="17130F",Blonde="D5B06A",Brown="4A3020",DarkBrown="2B1A1
 local accessoryColors={Black="111111",ClubPrimary="B7FF1A",ClubSecondary="050505",DarkGray="343834",NeonGreen="9FFF00",None="111111",White="F5F7F2"}
 local hairMap={Afro="Afro",BowlFade="Short",Braids="Curly",BuzzCut="BuzzCut",CaesarCut="Short",Cornrows="Curly",CrewCut="Short",CurlyMedium="Curly",CurlyShort="Curly",Fade="Fade",FlatTop="LongTop",HighFade="Fade",Locs="LongTop",LongStraight="LongTop",LongTopFade="LongTop",LowFade="Fade",MediumSweep="SidePart",MiniAfro="Afro",MohawkFade="Spiky",Ponytail="LongTop",Shaved="BuzzCut",ShortLocs="Curly",ShortMessy="Messy",SidePart="SidePart",SlickBack="SidePart",Spiky="Spiky",TempleFade="Fade",TexturedTop="Messy",Undercut="LongTop",WavyShort="Messy"}
 local function portraitId(playerData:any):string return tostring(playerData.playerId or playerData.PlayerId or playerData.Id or playerData.cardInstanceId or playerData.Name or playerData.displayName or "vtr_player") end
+local function portraitKit(playerData:any):any
+	return type(playerData.PortraitKit)=="table"and playerData.PortraitKit or type(playerData.KitData)=="table"and playerData.KitData or{}
+end
+local function colorValue(value:any,fallback:Color3):Color3
+	if typeof(value)=="Color3"then return value end
+	local clean=string.gsub(tostring(value or""),"#","")
+	local ok,result=pcall(Color3.fromHex,clean)
+	return ok and result or fallback
+end
 local function cacheKey(playerData:any):string
 	local appearance=playerData.appearance or {}
-	return portraitId(playerData).."|"..tostring(playerData.portraitSeed or playerData.PortraitSeed or 0).."|"..tostring(appearance.skinTone or "").."|"..tostring(appearance.hairStyle or "").."|"..tostring(appearance.hairColor or "").."|"..tostring(appearance.faceShape or "")
+	local kit=portraitKit(playerData)
+	return portraitId(playerData).."|"..tostring(playerData.portraitSeed or playerData.PortraitSeed or 0).."|"..tostring(appearance.skinTone or "").."|"..tostring(appearance.hairStyle or "").."|"..tostring(appearance.hairColor or "").."|"..tostring(appearance.faceShape or "").."|"..tostring(appearance.cardPose or "").."|"..tostring(kit.Primary or kit.primaryColor or "").."|"..tostring(kit.Secondary or kit.secondaryColor or "").."|"..tostring(kit.Accent or kit.accentColor or "")
 end
 local function cameraFor(size:UDim2?,special:boolean):(number,Vector3,Vector3)
 	local height=size and math.abs(size.Y.Offset) or 0
@@ -127,8 +137,12 @@ local function buildR6Model(playerData: any): Model
 	local source=playerData.appearance;assert(type(source)=="table","CSV appearance missing for "..playerId);local appearance=table.clone(source);appearance.hairStyle=hairMap[appearance.hairStyle]or"BuzzCut"
 	local skin = Color3.fromHex(assert(skinColors[source.skinTone],"Invalid CSV skin tone"))
 	local hair = Color3.fromHex(assert(hairColors[source.hairColor],"Invalid CSV hair color"))
-	local shirt = Color3.fromHex("111111");local sleeves=Color3.fromHex("111111");local trim=Color3.fromHex("B7FF1A")
-	local accessory = Color3.fromHex(accessoryColors[source.accessoryColor]or"111111")
+	local kit=portraitKit(playerData)
+	local shirt=colorValue(kit.Primary or kit.primaryColor or kit.PrimaryColor,Color3.fromHex("111111"))
+	local shorts=colorValue(kit.Secondary or kit.secondaryColor or kit.SecondaryColor,Color3.fromHex("111111"))
+	local sleeves=shirt
+	local trim=colorValue(kit.Accent or kit.accentColor or kit.AccentColor,Color3.fromHex("B7FF1A"))
+	local accessory=source.accessoryColor=="ClubPrimary"and shirt or source.accessoryColor=="ClubSecondary"and shorts or Color3.fromHex(accessoryColors[source.accessoryColor]or"111111")
 
 	local model = Instance.new("Model")
 	model.Name = "R6Footballer_" .. playerId
@@ -138,8 +152,8 @@ local function buildR6Model(playerData: any): Model
 	local head = bodyPart(model, "Head", Vector3.new(2, 1, 1), Vector3.new(0, 1.5, 0), skin)
 	local leftArm = bodyPart(model, "Left Arm", Vector3.new(1, 2, 1), Vector3.new(-1.5, 0, 0), skin)
 	local rightArm = bodyPart(model, "Right Arm", Vector3.new(1, 2, 1), Vector3.new(1.5, 0, 0), skin)
-	local leftLeg = bodyPart(model, "Left Leg", Vector3.new(1, 2, 1), Vector3.new(-0.5, -2, 0), skin)
-	local rightLeg = bodyPart(model, "Right Leg", Vector3.new(1, 2, 1), Vector3.new(0.5, -2, 0), skin)
+	local leftLeg = bodyPart(model, "Left Leg", Vector3.new(1, 2, 1), Vector3.new(-0.5, -2, 0), shorts)
+	local rightLeg = bodyPart(model, "Right Leg", Vector3.new(1, 2, 1), Vector3.new(0.5, -2, 0), shorts)
 	model.PrimaryPart = root
 
 	local humanoid = Instance.new("Humanoid")
@@ -173,20 +187,40 @@ local function buildR6Model(playerData: any): Model
 	elseif appearance.accessoryType=="SportsTape"then hairPart(model,"LeftTape",Vector3.new(1.05,.18,1.05),Vector3.new(-1.5,-.1,0),accessory);hairPart(model,"RightTape",Vector3.new(1.05,.18,1.05),Vector3.new(1.5,-.1,0),accessory)
 	elseif appearance.accessoryType=="Wristband"then hairPart(model,"Wristband",Vector3.new(1.05,.16,1.05),Vector3.new(1.5,-.65,0),accessory)
 	end
-	if source.specialPortrait then
-		local pose=source.cardPose
-		if pose=="ArmsFolded"then leftArm.CFrame=CFrame.new(-.55,.05,-.58)*CFrame.Angles(0,0,math.rad(-62));rightArm.CFrame=CFrame.new(.55,.05,-.62)*CFrame.Angles(0,0,math.rad(62));leftSleeve.CFrame=CFrame.new(-1.18,.58,-.18)*CFrame.Angles(0,0,math.rad(-28));rightSleeve.CFrame=CFrame.new(1.18,.58,-.18)*CFrame.Angles(0,0,math.rad(28))
-		elseif pose=="PowerStance"or pose=="CaptainPose"then leftArm.CFrame=CFrame.new(-1.55,-.05,0)*CFrame.Angles(0,0,math.rad(-12));rightArm.CFrame=CFrame.new(1.55,-.05,0)*CFrame.Angles(0,0,math.rad(12))
-		elseif pose=="Pointing"then rightArm.CFrame=CFrame.new(1.75,.55,-.25)*CFrame.Angles(0,0,math.rad(78));rightSleeve.CFrame=CFrame.new(1.25,.65,-.08)*CFrame.Angles(0,0,math.rad(28))end
+	local pose=source.cardPose
+	if pose=="ArmsFolded"then
+		leftArm.CFrame=CFrame.new(-.55,.05,-.58)*CFrame.Angles(0,0,math.rad(-62));rightArm.CFrame=CFrame.new(.55,.05,-.62)*CFrame.Angles(0,0,math.rad(62));leftSleeve.CFrame=CFrame.new(-1.18,.58,-.18)*CFrame.Angles(0,0,math.rad(-28));rightSleeve.CFrame=CFrame.new(1.18,.58,-.18)*CFrame.Angles(0,0,math.rad(28))
+	elseif pose=="PowerStance"or pose=="CaptainPose"then
+		leftArm.CFrame=CFrame.new(-1.55,-.05,0)*CFrame.Angles(0,0,math.rad(-12));rightArm.CFrame=CFrame.new(1.55,-.05,0)*CFrame.Angles(0,0,math.rad(12))
+	elseif pose=="Pointing"then
+		rightArm.CFrame=CFrame.new(1.75,.55,-.25)*CFrame.Angles(0,0,math.rad(78));rightSleeve.CFrame=CFrame.new(1.25,.65,-.08)*CFrame.Angles(0,0,math.rad(28));leftArm.CFrame=CFrame.new(-1.48,-.08,0)*CFrame.Angles(0,0,math.rad(-7))
+	elseif pose=="ThreeQuarterBust"then
+		leftArm.CFrame=CFrame.new(-1.42,-.04,.08)*CFrame.Angles(0,math.rad(-12),math.rad(-7));rightArm.CFrame=CFrame.new(1.5,.02,-.12)*CFrame.Angles(0,math.rad(-12),math.rad(10))
+	elseif pose=="CalmPortrait"then
+		leftArm.CFrame=CFrame.new(-1.44,-.08,0)*CFrame.Angles(0,0,math.rad(-5));rightArm.CFrame=CFrame.new(1.44,-.08,0)*CFrame.Angles(0,0,math.rad(5))
+	elseif pose=="FrontBust"then
+		leftArm.CFrame=CFrame.new(-1.5,-.02,0)*CFrame.Angles(0,0,math.rad(-8));rightArm.CFrame=CFrame.new(1.5,-.02,0)*CFrame.Angles(0,0,math.rad(8))
 	end
 	return model
 end
 
+local function cachedPortraitModel(playerData:any):Model
+	local key=cacheKey(playerData)
+	if not modelCache[key]then
+		modelCache[key]=buildR6Model(playerData)
+		table.insert(cacheOrder,key)
+		if#cacheOrder>MAX_CACHED_MODELS then
+			local expired=table.remove(cacheOrder,1)
+			if modelCache[expired]then modelCache[expired]:Destroy();modelCache[expired]=nil end
+		end
+	end
+	return modelCache[key]
+end
+
 function AvatarPortraitGenerator.new(parent: Instance, playerData: any, size: UDim2?, circular: boolean?): ViewportFrame
 	local playerId = portraitId(playerData)
-	local key = cacheKey(playerData)
 	assert(type(playerData.portraitSeed)=="number"or type(playerData.PortraitSeed)=="number","CSV portraitSeed missing for "..playerId)
-	if not modelCache[key] then modelCache[key] = buildR6Model(playerData);table.insert(cacheOrder,key);if#cacheOrder>MAX_CACHED_MODELS then local expired=table.remove(cacheOrder,1);if modelCache[expired]then modelCache[expired]:Destroy();modelCache[expired]=nil end end end
+	local portraitModel=cachedPortraitModel(playerData)
 	local special=playerData.appearance and playerData.appearance.specialPortrait==true
 	local viewport = Instance.new("ViewportFrame")
 	viewport.Name = "R6PlayerPortrait"
@@ -209,7 +243,7 @@ function AvatarPortraitGenerator.new(parent: Instance, playerData: any, size: UD
 	stroke.Parent = viewport
 	local world = Instance.new("WorldModel")
 	world.Parent = viewport
-	modelCache[key]:Clone().Parent = world
+	portraitModel:Clone().Parent = world
 	local camera = Instance.new("Camera")
 	local fov,position,target=cameraFor(size,special)
 	camera.FieldOfView = fov
@@ -217,6 +251,14 @@ function AvatarPortraitGenerator.new(parent: Instance, playerData: any, size: UD
 	camera.Parent = viewport
 	viewport.CurrentCamera = camera
 	return viewport
+end
+
+function AvatarPortraitGenerator.ClonePortraitModel(playerData:any):Model
+	local playerId=portraitId(playerData)
+	assert(type(playerData.portraitSeed)=="number"or type(playerData.PortraitSeed)=="number","CSV portraitSeed missing for "..playerId)
+	local model=cachedPortraitModel(playerData):Clone()
+	model.Name="CardPortraitPlayer_"..playerId
+	return model
 end
 
 function AvatarPortraitGenerator.CloneModel(playerData: any): Model

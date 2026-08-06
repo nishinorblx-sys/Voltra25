@@ -1,5 +1,4 @@
 --!strict
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.VTR.Shared.GameplayConfig)
 local BallTrajectory = require(ReplicatedStorage.VTR.Shared.BallTrajectory)
@@ -139,7 +138,7 @@ function Controller.new(ball: BasePart, model: Model)
 		for _, addition in additions do
 			self:_captureOriginal(addition)
 			local state = self.OriginalStateByInstance[addition]
-			if state then self:_hideOriginalState(state) end
+			if state and self.ServerAuthoritativeVisual ~= true then self:_hideOriginalState(state) end
 		end
 	end)
 	return self
@@ -148,6 +147,7 @@ end
 function Controller:_createVisual()
 	self:_restoreOriginal()
 	self.ShotTrail = nil
+	self.LocalDribbleVisual = nil
 	if self.VisualModel then
 		self.VisualModel:Destroy()
 		self.VisualModel = nil
@@ -170,6 +170,45 @@ function Controller:_createVisual()
 			local trail=Instance.new("Trail");trail.Name="VTRShotTrail";trail.Attachment0=top;trail.Attachment1=bottom;trail.Color=ColorSequence.new(Color3.fromHex("F4F5F1"),Color3.fromHex("B7FF1A"));trail.Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,.12),NumberSequenceKeypoint.new(1,1)});trail.Lifetime=.18;trail.LightEmission=.75;trail.FaceCamera=true;trail.Enabled=false;trail.Parent=trailRoot;self.ShotTrail=trail
 		end
 	end
+end
+
+function Controller:_enableLocalDribbleVisual()
+	if self.LocalDribbleVisual and self.LocalDribbleVisual.Parent then return end
+	self:_restoreOriginal()
+	if self.VisualModel then self.VisualModel:Destroy();self.VisualModel=nil end
+	if self.Visual and self.Visual~=self.Ball then self.Visual:Destroy()end
+	local visual=Instance.new("Part")
+	visual.Name="VTRLocalDribbleBall"
+	visual.Shape=self.Ball:IsA("Part")and self.Ball.Shape or Enum.PartType.Ball
+	visual.Size=self.Ball.Size
+	visual.CFrame=self.Ball.CFrame
+	visual.Color=Color3.new(1,1,1)
+	visual.Material=Enum.Material.SmoothPlastic
+	visual.Transparency=0
+	visual.LocalTransparencyModifier=0
+	visual.CastShadow=true
+	isolateVisualPart(visual)
+	visual.Parent=workspace
+	MatchVisualCleanupService.RegisterTemporary(visual)
+	self.LocalDribbleVisual=visual
+	self.Visual=visual
+	self.VisualModel=nil
+	self.ShotTrail=nil
+	self.ServerAuthoritativeVisual=false
+	self.PredictedPosition=self.Ball.Position
+	self.PredictedVelocity=self.Ball.AssemblyLinearVelocity
+	self.LastVisualPosition=self.Ball.Position
+	self:_hideOriginal()
+	self:_refreshRaycastExclusions()
+end
+
+function Controller:_disableLocalDribbleVisual()
+	if self.ServerAuthoritativeVisual==true and not self.LocalDribbleVisual then return end
+	if self.LocalDribbleVisual then self.LocalDribbleVisual:Destroy()end
+	self.LocalDribbleVisual=nil
+	self.Visual=nil
+	self.VisualTarget=self.Ball.Position
+	self:_createVisual()
 end
 
 function Controller:_stampPrediction()
@@ -287,7 +326,15 @@ end
 
 function Controller:Update(dt: number, move: Vector3, sprinting: boolean)
 	local ownerName = tostring(self.Ball:GetAttribute("OwnerModel") or "")
-	local owns = self.Ball:GetAttribute("OwnerUserId") == Players.LocalPlayer.UserId or ownerName == self.Model.Name
+	local owns = ownerName~=""and ownerName==self.Model.Name
+	local root = self.Model:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local motionKind=tostring(self.Ball:GetAttribute("VTRMotionKind") or "")
+	local localDribble=owns and root~=nil and motionKind=="Dribble" and self.Ball.Anchored~=true
+	if localDribble and self.ServerAuthoritativeVisual==true then
+		self:_enableLocalDribbleVisual()
+	elseif not localDribble and self.ServerAuthoritativeVisual~=true then
+		self:_disableLocalDribbleVisual()
+	end
 	if not self.Visual or not self.Visual.Parent then self:_createVisual()end
 	if not self.Visual then return end
 	if self.ServerAuthoritativeVisual == true then
@@ -297,7 +344,6 @@ function Controller:Update(dt: number, move: Vector3, sprinting: boolean)
 		self.PredictedVelocity = velocity
 		self.LastVisualPosition = position
 		if self.ShotTrail and self.ShotTrail.Enabled and not self.TrailHeld then
-			local motionKind = tostring(self.Ball:GetAttribute("VTRMotionKind") or "")
 			if motionKind ~= "Shot" and motionKind ~= "Pass" then self:StopShotTrail() end
 			if motionKind == "Shot" and velocity.Magnitude < 3 then self:StopShotTrail() end
 			local passTrailActive = (tonumber(self.PassTrailUntil) or 0) > os.clock()
@@ -313,11 +359,9 @@ function Controller:Update(dt: number, move: Vector3, sprinting: boolean)
 	elseif self.LockedUntil then
 		self:ClearLock()
 	end
-	local root = self.Model:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local authoritativePosition=self.Ball.Position
 	local authoritativeVelocity=self.Ball.AssemblyLinearVelocity
 	local postGoalActive=(tonumber(self.Ball:GetAttribute("VTRPostGoalPhysicsUntil")) or 0)>os.clock()
-	local motionKind=tostring(self.Ball:GetAttribute("VTRMotionKind") or "")
 	local trajectory=self.ActiveTrajectory
 	if trajectory and tonumber(trajectory.Id)==tonumber(self.Ball:GetAttribute("VTRTrajectoryId")) and self.Ball:GetAttribute("VTRKinematicFlight")==true then
 		local alpha=math.clamp((workspace:GetServerTimeNow()-(tonumber(trajectory.StartServerTime)or workspace:GetServerTimeNow()))/math.max(tonumber(trajectory.Duration)or 1,.05),0,1)
@@ -415,12 +459,10 @@ function Controller:Update(dt: number, move: Vector3, sprinting: boolean)
 			ActionLocked = (tonumber(self.Model:GetAttribute("VTRActionLockedUntil")) or 0) > os.clock(),
 		})
 		local control = targetData.PredictedVisualTarget
-		local alpha = 1 - math.exp(-targetData.CorrectionStrength * dt)
-		target = predictedPosition:Lerp(control, alpha)
+		target=control
 		self.VisualTarget = target
-		if (Vector3.new(authoritativePosition.X,0,authoritativePosition.Z)-Vector3.new(control.X,0,control.Z)).Magnitude < targetData.HardRecoveryDistance then
-			self.PredictedPosition=target
-		end
+		self.PredictedPosition=target
+		self.PredictedVelocity=rootVelocity
 	elseif glidingMotion then
 		local serverTarget = self.Ball:GetAttribute("VTRDribbleServerTarget")
 		if typeof(serverTarget) == "Vector3" then
@@ -476,8 +518,9 @@ function Controller:Destroy()
 	self.Destroyed = true
 	if self.DescendantAddedConnection then self.DescendantAddedConnection:Disconnect();self.DescendantAddedConnection=nil end
 	if self.VisualModel then self.VisualModel:Destroy() elseif self.Visual and self.Visual ~= self.Ball then self.Visual:Destroy() end
+	if self.LocalDribbleVisual and self.LocalDribbleVisual~=self.Visual then self.LocalDribbleVisual:Destroy()end
 	if self.Shadow then self.Shadow:Destroy()end
-	self.VisualModel=nil;self.Visual=nil;self.Shadow=nil;self.ShotTrail=nil
+	self.VisualModel=nil;self.Visual=nil;self.LocalDribbleVisual=nil;self.Shadow=nil;self.ShotTrail=nil
 	self:_restoreOriginal()
 	table.clear(self.OriginalStates)
 	table.clear(self.OriginalStateByInstance)

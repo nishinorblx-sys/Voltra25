@@ -941,7 +941,7 @@ function DynastyPage.new(context: any): Frame
 	local radarValues = squadRadarValues(bestPlayers)
 	local squadState = type(progression.SquadState) == "table" and progression.SquadState or {}
 	local formationName = tostring(progression.Formation or squadState.formation or squadState.Formation or "4-3-3")
-	local leaderboard = fetchLeaderboard(context, ranked)
+	local leaderboard = leaderboardRows(ranked, 5)
 	local clubIdentity = type(progression.ClubMembership) == "table" and progression.ClubMembership or {}
 	local clubName = tostring(clubIdentity.Name or clubIdentity.ClubName or "Voltra FC")
 	local mainW = .735

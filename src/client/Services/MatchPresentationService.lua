@@ -105,6 +105,13 @@ function Service.BeginLoading(title: string, detail: string): any
 	fill.ZIndex = 185
 	fill.Parent = track
 	local handle = {Gui = gui, Overlay = overlay, Stage = stage, Status = status, Fill = fill}
+	local loadingToken=tostring(os.clock())
+	gui:SetAttribute("VTRLoadingDeadlineToken",loadingToken)
+	task.delay(1.75,function()
+		if gui.Parent and gui:GetAttribute("VTRLoadingDeadlineToken")==loadingToken and gui:GetAttribute("VTRRuntimePresentationStarted")~=true then
+			Service.Complete(false)
+		end
+	end)
 	function handle:SetStatus(value: string)
 		if self.Gui.Parent and self.Gui:GetAttribute("VTRRuntimePresentationStarted") ~= true then self.Status.Text = string.upper(value) end
 	end

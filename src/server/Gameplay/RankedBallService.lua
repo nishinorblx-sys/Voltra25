@@ -1095,6 +1095,7 @@ function Service:ResumeFromRestart()
 	self.Ball.CanCollide = true
 	self.Ball.CanTouch = true
 	self.Ball.CanQuery = true
+	self.Ball.Massless = false
 	self.Ball.AssemblyLinearVelocity = Vector3.zero
 	self.Ball.AssemblyAngularVelocity = Vector3.zero
 	pcall(function()

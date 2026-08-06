@@ -11,7 +11,7 @@ end)
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local teleportData = TeleportService:GetLocalPlayerTeleportData()
-local isMatchTeleport = type(teleportData) == "table" and (teleportData.MatchMode == "Ranked1v1" or teleportData.MatchMode == "AICampaignSolo")
+local isMatchTeleport = type(teleportData) == "table" and (teleportData.MatchMode == "Ranked1v1" or teleportData.MatchMode == "AICampaignSolo" or teleportData.MatchMode == "WorldCupSolo" or teleportData.MatchMode == "FiveVFive" or teleportData.WorldCup == true)
 
 local old = playerGui:FindFirstChild("VTRReplicatedFirstCover")
 if old then old:Destroy() end
@@ -99,17 +99,18 @@ end
 
 task.spawn(function()
 	local started = os.clock()
+	local deadline = started + 1.75
 	if isMatchTeleport then
-		while gui.Parent and os.clock() - started < 24 do
+		while gui.Parent and os.clock() < deadline do
 			if playerGui:FindFirstChild("VTRPrematchBroadcast") or playerGui:FindFirstChild("VTRMatchBootCover") then
-				task.wait(.45)
+				task.wait(math.min(.12, math.max(0, deadline - os.clock())))
 				release()
 				return
 			end
 			task.wait(.04)
 		end
 	else
-		while gui.Parent and os.clock() - started < 6 do
+		while gui.Parent and os.clock() < deadline do
 			if playerGui:FindFirstChild("VTR25") or playerGui:FindFirstChild("VTRApp") or playerGui:FindFirstChild("VTRMainMenu") then
 				task.wait(.05)
 				release()

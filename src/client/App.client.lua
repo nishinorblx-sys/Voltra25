@@ -73,7 +73,7 @@ local function showMatchLoadSyncCover()
 	sub.Parent = bg
 	task.spawn(function()
 		local started = os.clock()
-		local timeout = rankedTeleport and 10 or 55
+		local timeout = 1.75
 		while gui.Parent and os.clock() - started < timeout do
 			if playTeleport and os.clock() - started >= 1.2 then
 				break
@@ -87,7 +87,7 @@ local function showMatchLoadSyncCover()
 				break
 			end
 			if prematch then
-				task.wait(.35)
+				task.wait(math.min(.12, math.max(0, timeout - (os.clock() - started))))
 				break
 			end
 			task.wait(.05)
@@ -219,7 +219,6 @@ end)
 
 local teleportData = TeleportService:GetLocalPlayerTeleportData()
 local reservedRankedBoot = type(teleportData) == "table" and (teleportData.MatchMode == "Ranked1v1" or teleportData.MatchMode == "AICampaignSolo" or teleportData.MatchMode == "WorldCupSolo" or teleportData.MatchMode == "FiveVFive" or teleportData.WorldCup == true)
-local isRankedReservedBoot = type(teleportData) == "table" and teleportData.MatchMode == "Ranked1v1"
 
 local function showReservedRankedBoot()
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
@@ -288,15 +287,15 @@ local function showReservedRankedBoot()
 		return Players.LocalPlayer:GetAttribute("VTRInMatch")==true or playerGui:FindFirstChild("VTRPrematchBroadcast")~=nil or playerGui:FindFirstChild("VTRMatchHUD")~=nil
 	end
 	if matchIsVisible()then
-		dismiss(isRankedReservedBoot and .1 or 1.2)
+		dismiss(.1)
 	else
 		Players.LocalPlayer:GetAttributeChangedSignal("VTRInMatch"):Connect(function()
-			if matchIsVisible()then dismiss(isRankedReservedBoot and .1 or 1.2)end
+			if matchIsVisible()then dismiss(.1)end
 		end)
 		task.spawn(function()
 			local started=os.clock()
-			while gui.Parent and os.clock()-started<18 do
-				if matchIsVisible()then dismiss(isRankedReservedBoot and .1 or .8);return end
+			while gui.Parent and os.clock()-started<1.9 do
+				if matchIsVisible()then dismiss(.1);return end
 				task.wait(.2)
 			end
 			dismiss(0)
@@ -309,7 +308,6 @@ if GameplayConfig.AutoStartTestMatch then
 	local GameplayController = require(script.Parent.Controllers.GameplayController)
 	GameplayController.new():Start()
 elseif reservedRankedBoot then
-	showMatchLoadSyncCover()
 	showReservedRankedBoot()
 else
 	local UIController = require(script.Parent.Controllers.UIController)

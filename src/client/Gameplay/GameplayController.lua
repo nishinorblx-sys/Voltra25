@@ -1947,9 +1947,9 @@ function Controller:_activate(data:any)
 				return
 			end
 			local started=os.clock()
-			while not isCancelled() and bootCover.Parent and os.clock()-started<8 do
+			while not isCancelled() and bootCover.Parent and os.clock()-started<1.75 do
 				if player.PlayerGui:FindFirstChild("VTRPrematchBroadcast") then
-					task.wait(.45)
+					task.wait(.12)
 					break
 				end
 				task.wait(.05)

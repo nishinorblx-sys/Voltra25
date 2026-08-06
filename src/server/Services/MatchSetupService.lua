@@ -22,6 +22,12 @@ local Service={};Service.__index=Service
 
 
 local function contains(list:any,value:any):boolean return table.find(list,value)~=nil end
+local function cloneTree(value:any):any
+	if type(value)~="table"then return value end
+	local result={}
+	for key,child in value do result[cloneTree(key)]=cloneTree(child)end
+	return result
+end
 local function packIdFor(id:string?):string return Catalog.Packs[id or""] and (id :: string) or"bronze_pack"end
 local function stadium(id:string):any?for _,item in MatchConfig.Stadiums do if item.Id==id then return item end end;return nil end
 local function kit(team:any,name:string):any?return team and team.kits[name]or nil end
@@ -129,6 +135,13 @@ function Service:_worldCupMatchFixtureFromEnded(state:any,ended:any):any?
 				return candidate
 			end
 		end
+		for _,history in ipairs(state.Knockout.History or{})do
+			if not round or tonumber(history.Round)==round then
+				for _,candidate in ipairs(history.Fixtures or{})do
+					if candidate.Home==fixture.Home and candidate.Away==fixture.Away then return candidate end
+				end
+			end
+		end
 	end
 	return self:_worldCupCanonicalFixture(state,fixture)
 end
@@ -175,10 +188,58 @@ function Service:_worldCupReadEndedScore(ended:any):(number?,number?)
 	return home,away
 end
 
+function Service:_worldCupStoreResultOutbox(player:Player,profile:any,pending:any,resultKey:string,ended:any,homeScore:number,awayScore:number):boolean
+	profile.WorldCupPendingResult={
+		Id=resultKey,
+		HomeScore=homeScore,
+		AwayScore=awayScore,
+		Pending=cloneTree(pending),
+		PenaltyShootoutWinner=ended.PenaltyShootoutWinner,
+		WorldCupPenaltyWinner=ended.WorldCupPenaltyWinner,
+		PenaltyShootout=cloneTree(ended.PenaltyShootout),
+		ExtraTimeStarted=ended.ExtraTimeStarted==true,
+		ExtraTimeCompleted=ended.ExtraTimeCompleted==true,
+		RecordedAt=os.time(),
+	}
+	if self.Profiles.Save then return self.Profiles:Save(player,true)end
+	return true
+end
+
+function Service:_worldCupFinishResultCommit(player:Player,profile:any,state:any,ended:any,homeScore:number?,awayScore:number?):boolean
+	profile.WorldCupPendingMatch=nil
+	profile.WorldCupPendingResult=nil
+	state.PendingMatch=nil
+	state.PendingMatchId=nil
+	ended.WorldCupResultCommittedByUserId[player.UserId]=true
+	ended.WorldCupResultCommitted=true
+	player:SetAttribute("VTRWorldCupPendingId",nil)
+	if homeScore~=nil and awayScore~=nil then
+		player:SetAttribute("VTRLastWorldCupCommittedAt",os.time())
+		player:SetAttribute("VTRLastWorldCupCommittedScore",tostring(homeScore).."-"..tostring(awayScore))
+	end
+	if self._clearWorldCupRuntimeResult then self:_clearWorldCupRuntimeResult(player)end
+	local archiveOk,archiveErr=pcall(function()
+		self:_archiveWorldCup(profile)
+	end)
+	if not archiveOk then warn("[VTR WORLDCUP RESULT] archive failed after commit: "..tostring(archiveErr))end
+	if self.Profiles.Save then self.Profiles:Save(player,true)end
+	if self.Publish then
+		local progressionOk,progressionErr=pcall(function()
+			self.Publish(player,"Progression",self.Progression:GetClientData(player))
+		end)
+		if not progressionOk then warn("[VTR WORLDCUP RESULT] progression publish failed: "..tostring(progressionErr))end
+		local worldCupOk,worldCupErr=pcall(function()
+			self.Publish(player,"WorldCup",profile.WorldCup)
+		end)
+		if not worldCupOk then warn("[VTR WORLDCUP RESULT] world cup publish failed: "..tostring(worldCupErr))end
+	end
+	return true
+end
+
 function Service:_commitWorldCupPlayedMatch(player:Player,ended:any):boolean
 	ended=type(ended)=="table"and ended or{}
 	ended.WorldCupResultCommittedByUserId=type(ended.WorldCupResultCommittedByUserId)=="table"and ended.WorldCupResultCommittedByUserId or{}
-	if ended.WorldCupResultCommittedByUserId[player.UserId]==true then return false end
+	if ended.WorldCupResultCommittedByUserId[player.UserId]==true then return true end
 	local current=self.Profiles:GetProfile(player);if not current or type(current.WorldCup)~="table"then return false end
 	local pending=type(ended.WorldCupPendingMatch)=="table"and ended.WorldCupPendingMatch or type(current.WorldCupPendingMatch)=="table"and current.WorldCupPendingMatch or type(current.WorldCup.PendingMatch)=="table"and current.WorldCup.PendingMatch or nil
 	if pending then ended.WorldCupPendingMatch=pending end
@@ -187,44 +248,48 @@ function Service:_commitWorldCupPlayedMatch(player:Player,ended:any):boolean
 	local fixtureKey=tostring(currentFixture.Home or"").."|"..tostring(currentFixture.Away or"").."|"..tostring(currentFixture.Group or current.WorldCup.UserGroup or"").."|"..tostring(currentFixture.Matchday or currentFixture.Round or current.WorldCup.Stage or"")
 	local resultKey=tostring(pending and pending.Id or fixtureKey)
 	current.WorldCup.ResultLedger=type(current.WorldCup.ResultLedger)=="table"and current.WorldCup.ResultLedger or{}
-	if current.WorldCup.ResultLedger[resultKey]==true or(currentFixture.UserPlayedResultKey==resultKey and currentFixture.Played==true)or currentFixture.Played==true then
-		current.WorldCup.NextFixture=currentFixture
-		if current.WorldCup.Stage=="Group"then
-			self:_worldCupRepairGroupNextFixture(current.WorldCup)
-		else
-			self:_worldCupPrepareNextKnockout(current.WorldCup)
+	local readHomeScore,readAwayScore=self:_worldCupReadEndedScore(ended)
+	local exactCommit=current.WorldCup.ResultLedger[resultKey]==true or(currentFixture.UserPlayedResultKey==resultKey and currentFixture.Played==true)
+	if exactCommit and currentFixture.Played==true then
+		local selectedCountry=tostring((pending and pending.SelectedCountry)or current.WorldCup.SelectedCountry or"")
+		local userResult=nil
+		if readHomeScore~=nil and readAwayScore~=nil then
+			userResult=readHomeScore==readAwayScore and"Draw"or(readHomeScore>readAwayScore and"Win"or"Loss")
 		end
-		current.WorldCupPendingMatch=nil
-		current.WorldCup.PendingMatch=nil
-		current.WorldCup.PendingMatchId=nil
-		ended.WorldCupResultCommittedByUserId[player.UserId]=true
-		ended.WorldCupResultCommitted=true
-		player:SetAttribute("VTRWorldCupPendingId",nil)
-		if self.Profiles.Save then self.Profiles:Save(player,true)end
-		if self.Publish then self.Publish(player,"WorldCup",current.WorldCup)end
+		if userResult and self.Profiles.RecordMatchResult then
+			self.Profiles:RecordMatchResult(player,"WorldCup",resultKey,userResult,{Country=selectedCountry,Opponent=tostring(pending and pending.Opponent or""),Stage=tostring(pending and pending.Stage or current.WorldCup.Stage),Score=tostring(readHomeScore).."-"..tostring(readAwayScore)})
+		end
+		return self:_worldCupFinishResultCommit(player,current,current.WorldCup,ended,readHomeScore,readAwayScore)
+	end
+	if readHomeScore==nil or readAwayScore==nil then return false end
+	self:_worldCupStoreResultOutbox(player,current,pending,resultKey,ended,readHomeScore,readAwayScore)
+	if currentFixture.Played==true then
+		warn("[VTR WORLDCUP RESULT] refusing to overwrite a different played fixture",player.Name,resultKey,tostring(currentFixture.UserPlayedResultKey))
 		return false
 	end
-	local selectedCountry=tostring((pending and pending.SelectedCountry)or current.WorldCup.SelectedCountry or"")
-	local readHomeScore,readAwayScore=self:_worldCupReadEndedScore(ended)
-	if readHomeScore==nil or readAwayScore==nil then return false end
-	current.WorldCup.NextFixture=currentFixture
+	local workingState=cloneTree(current.WorldCup)
+	workingState.ResultLedger=type(workingState.ResultLedger)=="table"and workingState.ResultLedger or{}
+	local workingFixture=self:_worldCupMatchFixtureFromEnded(workingState,ended)
+	if type(workingFixture)~="table"then return false end
+	workingState.NextFixture=workingFixture
+	local selectedCountry=tostring((pending and pending.SelectedCountry)or workingState.SelectedCountry or"")
 	local userGoalsFor,userGoalsAgainst=readHomeScore,readAwayScore
 	local homeScore,awayScore=readHomeScore,readAwayScore
 	if pending and pending.RuntimeHomeIsSelected~=false then
-		if currentFixture.Home==selectedCountry then
+		if workingFixture.Home==selectedCountry then
 			homeScore=userGoalsFor
 			awayScore=userGoalsAgainst
 		else
 			homeScore=userGoalsAgainst
 			awayScore=userGoalsFor
 		end
-	elseif currentFixture.Home~=selectedCountry then
+	elseif workingFixture.Home~=selectedCountry then
 		homeScore=readAwayScore
 		awayScore=readHomeScore
 	end
-	if current.WorldCup.Stage=="Knockout" and homeScore==awayScore then
+	if workingState.Stage=="Knockout" and homeScore==awayScore then
 		local runtimeWinner=tostring(ended.PenaltyShootoutWinner or ended.WorldCupPenaltyWinner or "")
-		local opponent=tostring(pending and pending.Opponent or(currentFixture.Home==selectedCountry and currentFixture.Away or currentFixture.Home))
+		local opponent=tostring(pending and pending.Opponent or(workingFixture.Home==selectedCountry and workingFixture.Away or workingFixture.Home))
 		local winnerCountry=nil
 		if runtimeWinner=="Home"or runtimeWinner=="Away"then
 			local runtimeHomeCountry=(pending and pending.RuntimeHomeIsSelected==false)and opponent or selectedCountry
@@ -240,59 +305,42 @@ function Service:_commitWorldCupPlayedMatch(player:Player,ended:any):boolean
 			end
 		end
 		if not winnerCountry or winnerCountry==""then
-			local resolution=self:_worldCupResolveKnockoutTie(current.WorldCup,currentFixture,homeScore,awayScore)
+			local resolution=self:_worldCupResolveKnockoutTie(workingState,workingFixture,homeScore,awayScore)
 			winnerCountry=resolution and resolution.Winner
-			currentFixture.ExtraTime=resolution and resolution.ExtraTime or true
-			currentFixture.Penalties=resolution and resolution.Penalties or false
-			currentFixture.Shootout=resolution and resolution.Shootout or nil
+			workingFixture.ExtraTime=resolution and resolution.ExtraTime or true
+			workingFixture.Penalties=resolution and resolution.Penalties or false
+			workingFixture.Shootout=resolution and resolution.Shootout or nil
 		else
-			currentFixture.ExtraTime=ended.ExtraTimeStarted==true or ended.ExtraTimeCompleted==true or currentFixture.ExtraTime==true
-			currentFixture.Penalties=true
-			currentFixture.Shootout=ended.PenaltyShootout
+			workingFixture.ExtraTime=ended.ExtraTimeStarted==true or ended.ExtraTimeCompleted==true or workingFixture.ExtraTime==true
+			workingFixture.Penalties=true
+			workingFixture.Shootout=cloneTree(ended.PenaltyShootout)
 		end
-		if winnerCountry==currentFixture.Home then
+		if winnerCountry==workingFixture.Home then
 			homeScore+=1
-		elseif winnerCountry==currentFixture.Away then
+		elseif winnerCountry==workingFixture.Away then
 			awayScore+=1
 		end
-		currentFixture.Winner=winnerCountry
+		workingFixture.Winner=winnerCountry
 	end
-	currentFixture.UserPlayedResultKey=resultKey
-	current.WorldCup.ResultLedger[resultKey]=true
-	current.WorldCup.PlayedMatches=(tonumber(current.WorldCup.PlayedMatches)or 0)+1
-	current.WorldCup.UserGoalsFor=(tonumber(current.WorldCup.UserGoalsFor)or 0)+userGoalsFor
-	current.WorldCup.UserGoalsAgainst=(tonumber(current.WorldCup.UserGoalsAgainst)or 0)+userGoalsAgainst
-	local userResult=(homeScore==awayScore and"Draw")or(currentFixture.Home==selectedCountry and(homeScore>awayScore and"Win"or"Loss")or(awayScore>homeScore and"Win"or"Loss"))
-	if self.Profiles.RecordMatchResult then
-		self.Profiles:RecordMatchResult(player,"WorldCup",resultKey,userResult,{Country=selectedCountry,Opponent=tostring(pending and pending.Opponent or""),Stage=current.WorldCup.Stage,Score=tostring(userGoalsFor).."-"..tostring(userGoalsAgainst)})
-	end
-	self:_worldCupAdvanceAfterMatch(current.WorldCup,homeScore,awayScore)
-	current.WorldCupPendingMatch=nil
-	current.WorldCup.PendingMatch=nil
-	current.WorldCup.PendingMatchId=nil
-	if self.Profiles.Save then self.Profiles:Save(player,true)end
-	player:SetAttribute("VTRLastWorldCupCommittedAt",os.time())
-	player:SetAttribute("VTRLastWorldCupCommittedScore",tostring(readHomeScore).."-"..tostring(readAwayScore))
-	player:SetAttribute("VTRWorldCupPendingId",nil)
-	if self._clearWorldCupRuntimeResult then self:_clearWorldCupRuntimeResult(player)end
-	ended.WorldCupResultCommittedByUserId[player.UserId]=true
-	ended.WorldCupResultCommitted=true
-	local archiveOk,archiveErr=pcall(function()
-		self:_archiveWorldCup(current)
+	workingFixture.UserPlayedResultKey=resultKey
+	workingState.ResultLedger[resultKey]=true
+	workingState.PlayedMatches=(tonumber(workingState.PlayedMatches)or 0)+1
+	workingState.UserGoalsFor=(tonumber(workingState.UserGoalsFor)or 0)+userGoalsFor
+	workingState.UserGoalsAgainst=(tonumber(workingState.UserGoalsAgainst)or 0)+userGoalsAgainst
+	local userResult=(homeScore==awayScore and"Draw")or(workingFixture.Home==selectedCountry and(homeScore>awayScore and"Win"or"Loss")or(awayScore>homeScore and"Win"or"Loss"))
+	local advanceOk,advanceErr=pcall(function()
+		self:_worldCupAdvanceAfterMatch(workingState,homeScore,awayScore)
 	end)
-	if not archiveOk then warn("[VTR WORLDCUP RESULT] archive failed after commit: "..tostring(archiveErr))end
-	if self.Profiles.Save then self.Profiles:Save(player,true)end
-	if self.Publish then
-		local progressionOk,progressionErr=pcall(function()
-			self.Publish(player,"Progression",self.Progression:GetClientData(player))
-		end)
-		if not progressionOk then warn("[VTR WORLDCUP RESULT] progression publish failed: "..tostring(progressionErr))end
-		local worldCupOk,worldCupErr=pcall(function()
-			self.Publish(player,"WorldCup",current.WorldCup)
-		end)
-		if not worldCupOk then warn("[VTR WORLDCUP RESULT] world cup publish failed: "..tostring(worldCupErr))end
+	if not advanceOk then
+		warn("[VTR WORLDCUP RESULT] tournament advance failed",player.Name,resultKey,tostring(advanceErr))
+		return false
 	end
-	return true
+	current.WorldCup=workingState
+	if self.Profiles.RecordMatchResult then
+		self.Profiles:RecordMatchResult(player,"WorldCup",resultKey,userResult,{Country=selectedCountry,Opponent=tostring(pending and pending.Opponent or""),Stage=tostring(pending and pending.Stage or workingState.Stage),Score=tostring(userGoalsFor).."-"..tostring(userGoalsAgainst)})
+	end
+	if self.Profiles.Save and not self.Profiles:Save(player,true)then return false end
+	return self:_worldCupFinishResultCommit(player,current,workingState,ended,readHomeScore,readAwayScore)
 end
 
 function Service:_grantWorldCupMatchReward(player:Player,ended:any):any?
@@ -326,18 +374,25 @@ function Service:_clearWorldCupRuntimeResult(player:Player)
 end
 
 function Service:_consumeWorldCupRuntimeResult(player:Player,profile:any?):boolean
-	if player:GetAttribute("VTRWorldCupResultPending")~=true then return false end
 	local current=profile or self.Profiles:GetProfile(player)
 	if not current or type(current.WorldCup)~="table"then return false end
-	local homeScore=tonumber(player:GetAttribute("VTRWorldCupResultHomeScore"))
-	local awayScore=tonumber(player:GetAttribute("VTRWorldCupResultAwayScore"))
+	local runtimePending=player:GetAttribute("VTRWorldCupResultPending")==true
+	local outbox=type(current.WorldCupPendingResult)=="table"and current.WorldCupPendingResult or nil
+	if not runtimePending and not outbox then return false end
+	local homeScore=runtimePending and tonumber(player:GetAttribute("VTRWorldCupResultHomeScore"))or tonumber(outbox and outbox.HomeScore)
+	local awayScore=runtimePending and tonumber(player:GetAttribute("VTRWorldCupResultAwayScore"))or tonumber(outbox and outbox.AwayScore)
 	if homeScore==nil or awayScore==nil then return false end
-	local pending=type(current.WorldCupPendingMatch)=="table"and current.WorldCupPendingMatch or type(current.WorldCup.PendingMatch)=="table"and current.WorldCup.PendingMatch or nil
+	local pending=outbox and type(outbox.Pending)=="table"and outbox.Pending or type(current.WorldCupPendingMatch)=="table"and current.WorldCupPendingMatch or type(current.WorldCup.PendingMatch)=="table"and current.WorldCup.PendingMatch or nil
 	local ended={
 		HomeScore=homeScore,
 		AwayScore=awayScore,
 		WorldCupPendingMatch=pending,
 		WorldCupFixtureSnapshot=pending or current.WorldCup.NextFixture,
+		PenaltyShootoutWinner=outbox and outbox.PenaltyShootoutWinner or nil,
+		WorldCupPenaltyWinner=outbox and outbox.WorldCupPenaltyWinner or nil,
+		PenaltyShootout=outbox and cloneTree(outbox.PenaltyShootout)or nil,
+		ExtraTimeStarted=outbox and outbox.ExtraTimeStarted==true or false,
+		ExtraTimeCompleted=outbox and outbox.ExtraTimeCompleted==true or false,
 	}
 	local committed=self:_commitWorldCupPlayedMatch(player,ended)
 	if committed or ended.WorldCupResultCommitted==true then
@@ -352,9 +407,11 @@ function Service:_scheduleWorldCupResultRetry(player:Player,reason:string?)
 	for _,delaySeconds in ipairs(delays)do
 		task.delay(delaySeconds,function()
 			if not player or player.Parent~=Players then return end
-			if player:GetAttribute("VTRWorldCupResultPending")~=true then return end
+			local profile=self.Profiles:GetProfile(player)
+			local persistedPending=profile and type(profile.WorldCupPendingResult)=="table"
+			if player:GetAttribute("VTRWorldCupResultPending")~=true and not persistedPending then return end
 			local ok,committed=pcall(function()
-				return self:_consumeWorldCupRuntimeResult(player)
+				return self:_consumeWorldCupRuntimeResult(player,profile)
 			end)
 			if not ok then
 				warn("[VTR WORLDCUP RESULT] retry failed",player.Name,tostring(reason or"unknown"),tostring(committed))

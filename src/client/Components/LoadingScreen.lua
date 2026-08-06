@@ -74,6 +74,11 @@ function LoadingScreen.new(parent: Instance, statusText: string?): Frame
 			return function() if tween then tween:Cancel() end end
 		end)
 	end
+	task.delay(1.7, function()
+		if group.Parent and group:GetAttribute("VTRLoadingCompleting") ~= true then
+			LoadingScreen.complete(group)
+		end
+	end)
 	return group
 end
 
@@ -87,6 +92,11 @@ function LoadingScreen.complete(group: Frame, callback: (() -> ())?)
 		if callback then callback() end
 		return
 	end
+	if group:GetAttribute("VTRLoadingCompleting") == true then
+		if callback then task.delay(.25, callback) end
+		return
+	end
+	group:SetAttribute("VTRLoadingCompleting", true)
 	UIMotionService.CancelAll(group)
 	UIMotionService.Tween(group, "exit", {BackgroundTransparency = 1}, "Page", function()
 		if group.Parent then group:Destroy() end

@@ -1150,6 +1150,10 @@ function Service:Start(player: Player, kind: string, restartTeam: string, locati
 			taker,kickoffPartner = KickoffPositionService.Position(self.Teams, self.Formation, self.World.PitchCFrame, restartTeam, self.Half)
 		end
 	end
+	if kind == "Kickoff" then
+		taker:SetAttribute("VTRSetPieceTaker", true)
+		taker:SetAttribute("VTRSetPieceKind", "Kickoff")
+	end
 	local takerRoot = taker:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local ballRadius=math.max(.35,self.World.Ball.Size.Y*.5)
 	local restartLocal=self.World.PitchCFrame:PointToObjectSpace(location)
@@ -1241,6 +1245,7 @@ function Service:Start(player: Player, kind: string, restartTeam: string, locati
 			self.World.Ball.Anchored = false
 			pcall(function() self.World.Ball:SetNetworkOwner(nil) end)
 		end
+		local kickoffPassReleased = playKickoff
 		if playKickoff then
 			if self.Possession.Reset then self.Possession:Reset()end
 			BallFactoryService.MoveTo(self.World.Ball, CFrame.new(ballPosition))
@@ -1257,7 +1262,22 @@ function Service:Start(player: Player, kind: string, restartTeam: string, locati
 				end
 			end
 		else
-			self.Possession:ForcePickup(taker)
+			local picked = self.Possession:ForcePickup(taker)
+			if not picked then
+				local currentTakerRoot = root(taker)
+				debugKickoff(
+					"kickoff pickup failed",
+					"taker",
+					taker.Name,
+					"stunnedUntil",
+					taker:GetAttribute("VTRStunnedUntil"),
+					"cannotRecoverUntil",
+					taker:GetAttribute("VTRCannotRecoverBallUntil"),
+					"distance",
+					currentTakerRoot and (currentTakerRoot.Position - self.World.Ball.Position).Magnitude or -1
+				)
+				return
+			end
 		end
 		if kind=="FreeKick" and self.RestartMode=="LongFreeKick" and userControlled~=true then
 			local takerRoot=root(taker)
@@ -1309,6 +1329,7 @@ function Service:Start(player: Player, kind: string, restartTeam: string, locati
 					local released=self.BallService:Kick(taker,"Pass",target-takerRoot.Position,.16,kickoffPartner,"Ground",offset.Magnitude,target)
 					debugKickoff("auto pass result", "released", released, "owner", self.Possession:GetOwner() and self.Possession:GetOwner().Name or "nil", "ballSpeed", math.floor(self.World.Ball.AssemblyLinearVelocity.Magnitude*10)/10)
 					if released then
+						kickoffPassReleased = true
 						taker:SetAttribute("VTRNoAutoPassUntil",nil)
 						kickoffPartner:SetAttribute("VTRNoAutoPassUntil",nil)
 						kickoffPartner:SetAttribute("VTRKickoffReturnUntil",os.clock()+1.35)
@@ -1326,7 +1347,7 @@ function Service:Start(player: Player, kind: string, restartTeam: string, locati
 			debugKickoff("release restart taker complete", "owner", self.Possession:GetOwner() and self.Possession:GetOwner().Name or "nil")
 		end
 		onReady()
-		if kind=="Kickoff" and kickoffPartner and kickoffPartner.Parent and self.OnboardingNoAutoKickoff~=true and userControlled==true and player and player.Parent then
+		if kind=="Kickoff" and kickoffPassReleased and kickoffPartner and kickoffPartner.Parent and self.OnboardingNoAutoKickoff~=true and userControlled==true and player and player.Parent then
 			task.defer(function()
 				if kickoffPartner.Parent then
 					self.TeamControl:SetActive(player,kickoffPartner,"KickoffReceiver")

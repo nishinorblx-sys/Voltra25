@@ -9,6 +9,11 @@ local VoltraMatchTeleport=require(script:FindFirstAncestor("VTRClient").Componen
 local remote=RemoteResolver.WaitForFunction(NetworkConfig.MatchFunction)
 local Service={}
 local lockedUntil:{[string]:number}={}
+local worldCupCache:any=nil
+local worldCupCacheAt=0
+local worldCupLoading=false
+local worldCupReady=Instance.new("BindableEvent")
+local WORLD_CUP_CACHE_SECONDS=5
 local loadingActions={
 	StartMatch=true,
 	WatchMatch=true,
@@ -87,22 +92,42 @@ function Service:StartShootingPractice():any
 		return request("StartShootingPractice",{AIMatchTeleport=true})
 	end)
 end
-function Service:GetWorldCup():any return request("GetWorldCup")end
+local function invalidateWorldCupCache()
+	worldCupCache=nil
+	worldCupCacheAt=0
+end
+function Service:GetWorldCup(force:boolean?):any
+	if force~=true and worldCupCache and os.clock()-worldCupCacheAt<WORLD_CUP_CACHE_SECONDS then return worldCupCache end
+	if worldCupLoading then
+		worldCupReady.Event:Wait()
+		if force~=true and worldCupCache then return worldCupCache end
+	end
+	worldCupLoading=true
+	local response=request("GetWorldCup")
+	if type(response)=="table"and response.Success~=false then
+		worldCupCache=response
+		worldCupCacheAt=os.clock()
+	end
+	worldCupLoading=false
+	worldCupReady:Fire()
+	return response
+end
 function Service:ReportPlayability(eventName:string,properties:any?):any return request("PlayabilityTelemetry",{Event=eventName,Scope=game.JobId,Properties=properties})end
-function Service:PrepareWorldCupTutorial():any return request("PrepareWorldCupTutorial")end
-function Service:BeginWorldCup(country:string,onboarding:boolean?):any return request("BeginWorldCup",{Country=country,Onboarding=onboarding==true})end
-function Service:ResetWorldCup():any return request("ResetWorldCup")end
-function Service:EndWorldCup():any return request("EndWorldCup")end
-function Service:ClaimWorldCupRewards():any return request("ClaimWorldCupRewards")end
-function Service:ClaimWorldCupQuest(questId:string):any return request("ClaimWorldCupQuest",{QuestId=questId})end
+function Service:PrepareWorldCupTutorial():any invalidateWorldCupCache();return request("PrepareWorldCupTutorial")end
+function Service:BeginWorldCup(country:string,onboarding:boolean?):any invalidateWorldCupCache();return request("BeginWorldCup",{Country=country,Onboarding=onboarding==true})end
+function Service:ResetWorldCup():any invalidateWorldCupCache();return request("ResetWorldCup")end
+function Service:EndWorldCup():any invalidateWorldCupCache();return request("EndWorldCup")end
+function Service:ClaimWorldCupRewards():any invalidateWorldCupCache();return request("ClaimWorldCupRewards")end
+function Service:ClaimWorldCupQuest(questId:string):any invalidateWorldCupCache();return request("ClaimWorldCupQuest",{QuestId=questId})end
 function Service:StartWorldCupMatch(onboarding:boolean?):any
+	invalidateWorldCupCache()
 	task.spawn(function()request("PlayabilityTelemetry",{Event="TeleportRequested",Scope=game.JobId,Properties={mode="WorldCup"}})end)
 	return VoltraMatchTeleport.Run("World Cup Match",function()
 		return request("StartWorldCupMatch",{AIMatchTeleport=true,Onboarding=onboarding==true})
 	end)
 end
-function Service:SimulateWorldCupMatch():any return request("SimulateWorldCupMatch")end
-function Service:SimulateRestOfWorldCup():any return request("SimulateRestOfWorldCup")end
+function Service:SimulateWorldCupMatch():any invalidateWorldCupCache();return request("SimulateWorldCupMatch")end
+function Service:SimulateRestOfWorldCup():any invalidateWorldCupCache();return request("SimulateRestOfWorldCup")end
 local function deviceType():string
 	if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then return"Touch"end
 	if UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled then return"Gamepad"end

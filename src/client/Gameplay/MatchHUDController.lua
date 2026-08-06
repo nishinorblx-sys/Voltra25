@@ -177,7 +177,7 @@ local function addPortraitKitDetails(clone: Model, kit: any?)
 	detail("PortraitSideRailRight", .025, .72, .475, -.05, primaryRail)
 end
 
-local function renderModelPortrait(viewport: ViewportFrame?, model: Model?, kit: any?)
+local function renderModelPortrait(viewport: ViewportFrame?, model: Model?, kit: any?, lineupEntry: any?)
 	if not viewport then return end
 	viewport.CurrentCamera = nil
 	for _, child in viewport:GetChildren() do
@@ -186,13 +186,28 @@ local function renderModelPortrait(viewport: ViewportFrame?, model: Model?, kit:
 	viewport.Visible = false
 	if not model then return end
 
-	local wasArchivable = model.Archivable
-	local ok, result = pcall(function()
+	local generatedPortrait = false
+	local result: any = nil
+	if type(lineupEntry) == "table" and type(lineupEntry.appearance) == "table" and AvatarPortraitGenerator.ClonePortraitModel then
+		local ok, generated = pcall(function()
+			local portraitData = table.clone(lineupEntry)
+			portraitData.PortraitKit = kit
+			return AvatarPortraitGenerator.ClonePortraitModel(portraitData)
+		end)
+		if ok and typeof(generated) == "Instance" and generated:IsA("Model") then
+			result = generated
+			generatedPortrait = true
+		end
+	end
+	if not result then
+		local wasArchivable = model.Archivable
 		model.Archivable = true
-		return model:Clone()
-	end)
-	model.Archivable = wasArchivable
-	if not ok or typeof(result) ~= "Instance" or not result:IsA("Model") then return end
+		local ok, clone = pcall(function() return model:Clone() end)
+		model.Archivable = wasArchivable
+		if not ok then return end
+		result = clone
+	end
+	if typeof(result) ~= "Instance" or not result:IsA("Model") then return end
 	local clone = result :: Model
 	for _, descendant in clone:GetDescendants() do
 		if descendant:IsA("Script") or descendant:IsA("LocalScript") then
@@ -203,7 +218,7 @@ local function renderModelPortrait(viewport: ViewportFrame?, model: Model?, kit:
 			descendant.CanTouch = false
 			descendant.CanQuery = false
 			descendant.CastShadow = false
-		elseif descendant:IsA("Motor6D") then
+		elseif descendant:IsA("Motor6D") and not generatedPortrait then
 			descendant.Transform = CFrame.identity
 		elseif descendant:IsA("ParticleEmitter") or descendant:IsA("Trail") or descendant:IsA("Beam") then
 			descendant.Enabled = false
@@ -216,7 +231,7 @@ local function renderModelPortrait(viewport: ViewportFrame?, model: Model?, kit:
 	world.Parent = viewport
 	clone.Parent = world
 	local humanoid = clone:FindFirstChildOfClass("Humanoid")
-	if humanoid then
+	if humanoid and not generatedPortrait then
 		local animator = humanoid:FindFirstChildOfClass("Animator") or Instance.new("Animator")
 		animator.Parent = humanoid
 		local animation = Instance.new("Animation")
@@ -279,11 +294,26 @@ local function playSideName(lineup: any, fallback: string): string
 	return string.upper(fallback)
 end
 
-local function playSideMode(homeLineup: any, awayLineup: any): string
+local function playSideMode(homeLineup: any, awayLineup: any, configuredSize: number?): string
+	local explicitSize=tonumber(configuredSize)
+	if explicitSize then
+		local size=math.clamp(math.floor(explicitSize),1,5)
+		return tostring(size).."V"..tostring(size)
+	end
 	local homeCount = math.max(1, #playerEntries(homeLineup))
 	local awayCount = math.max(1, #playerEntries(awayLineup))
 	local size = math.max(homeCount, awayCount)
 	return tostring(size) .. "V" .. tostring(size)
+end
+
+local function scoreboardModeTitle(data: any, playMode: boolean): string
+	local setup = type(data.Setup) == "table" and data.Setup or {}
+	if playMode then return playSideMode(data.HomeLineup, data.AwayLineup, setup.TeamSize or data.TeamSize) .. " MATCH" end
+	if data.Ranked == true or setup.Ranked == true then return "RANKED MATCH" end
+	if setup.WorldCup == true or data.WorldCup == true then return "WORLD CUP MATCH" end
+	if setup.CampaignAscension == true then return "ASCENSION MATCH" end
+	if data.PracticeMode == true then return "PRACTICE MATCH" end
+	return "FRIENDLY MATCH"
 end
 
 local function avatarThumbnail(userId: number): string
@@ -586,7 +616,7 @@ function Controller.new(data: any)
 	corner(titlePlate, 5)
 	local titleStroke = limeStroke(titlePlate, 1, .5)
 	titleStroke.Color = Color3.fromHex("F5F7F2")
-	local titleText = label(titlePlate, "Ranked Match", UDim2.fromOffset(0, 2), UDim2.new(1, 0, 1, -4), 8)
+	local titleText = label(titlePlate, scoreboardModeTitle(data, playMode), UDim2.fromOffset(0, 2), UDim2.new(1, 0, 1, -4), 8)
 	titleText.TextXAlignment = Enum.TextXAlignment.Center
 	titleText.TextColor3 = Color3.fromHex("F8FFFA")
 	titleText.Font = Theme.Fonts.Strong
@@ -841,7 +871,12 @@ function Controller.new(data: any)
 	local clock = label(clockPanel, "00:00", UDim2.fromOffset(0, 1), UDim2.new(1, 0, 1, -2), 18)
 	clock.TextXAlignment = Enum.TextXAlignment.Center
 	clock.TextColor3 = Theme.Colors.Electric
+	clock.TextScaled = true
 	clock.ZIndex = 13
+	local clockTextConstraint = Instance.new("UITextSizeConstraint")
+	clockTextConstraint.MinTextSize = 10
+	clockTextConstraint.MaxTextSize = 18
+	clockTextConstraint.Parent = clock
 	local homeScoreNotch=Instance.new("Frame")
 	homeScoreNotch.Name="HomeScoreNotch"
 	homeScoreNotch.BackgroundColor3=homeWingAccent
@@ -871,7 +906,7 @@ function Controller.new(data: any)
 		playTitle.TextXAlignment = Enum.TextXAlignment.Center
 		playTitle.TextColor3 = Theme.Colors.Electric
 		playTitle.ZIndex = board.ZIndex + 5
-		playModeLabel = label(board, playSideMode(data.HomeLineup, data.AwayLineup), UDim2.new(.5, -28, 0, 70), UDim2.fromOffset(56, 11), 7)
+		playModeLabel = label(board, playSideMode(data.HomeLineup, data.AwayLineup, data.Setup and data.Setup.TeamSize or data.TeamSize), UDim2.new(.5, -28, 0, 70), UDim2.fromOffset(56, 11), 7)
 		playModeLabel.TextXAlignment = Enum.TextXAlignment.Center
 		playModeLabel.TextColor3 = Theme.Colors.Silver
 		playModeLabel.ZIndex = board.ZIndex + 5
@@ -922,7 +957,7 @@ function Controller.new(data: any)
 		awayScoreLabel.TextSize = touchDevice and 25 or 27
 		awayScoreLabel.ZIndex = board.ZIndex + 6
 	end
-	local shotModePanel=panel(gui,UDim2.new(1,-28,1,-28),UDim2.fromOffset(172,60))
+	local shotModePanel=panel(gui,UDim2.new(1,-28,1,-28),UDim2.fromOffset(178,94))
 	shotModePanel.Name="ShotModePanel"
 	shotModePanel.AnchorPoint=Vector2.new(1,1)
 	shotModePanel.BackgroundColor3=Color3.fromHex("050706")
@@ -956,8 +991,8 @@ function Controller.new(data: any)
 		row.BackgroundColor3=Theme.Colors.Black
 		row.BackgroundTransparency=.28
 		row.BorderSizePixel=0
-		row.Position=UDim2.fromOffset(10,28)
-		row.Size=UDim2.new(1,-20,0,22)
+		row.Position=UDim2.fromOffset(10,25+(index-1)*21)
+		row.Size=UDim2.new(1,-20,0,18)
 		row.Text=spec[2]
 		row.TextColor3=Theme.Colors.Silver
 		row.TextSize=9
@@ -968,16 +1003,18 @@ function Controller.new(data: any)
 		corner(row,4)
 		local rowStroke=limeStroke(row,1,.72)
 		rowStroke.Color=Color3.fromHex("F8FFFA")
-		row.Visible=index==1
+		row.Visible=true
 		shotModeRows[spec[1]]=row
 	end
 	if touchDevice and not touchFirstSession then
-		shotModePanel.Size=UDim2.fromOffset(132,30)
-		shotModeTitle.Position=UDim2.fromOffset(10,6)
-		shotModeTitle.Size=UDim2.new(1,-20,1,-12)
-		shotModeTitle.Text="NORMAL SHOT"
-		shotModeTitle.TextColor3=Theme.Colors.Electric
-		for _,row in shotModeRows do row.Visible=false end
+		shotModePanel.Size=UDim2.fromOffset(148,84)
+		shotModeTitle.Position=UDim2.fromOffset(10,5)
+		shotModeTitle.Size=UDim2.new(1,-20,0,13)
+		for index,row in {shotModeRows.Normal,shotModeRows.Finesse,shotModeRows.LowDriven} do
+			row.Position=UDim2.fromOffset(8,20+(index-1)*19)
+			row.Size=UDim2.new(1,-16,0,16)
+			row.TextSize=8
+		end
 	end
 	local scorerPanel = Instance.new("Frame")
 	scorerPanel.Name = "KickoffScorerPanel"
@@ -1254,6 +1291,7 @@ function Controller.new(data: any)
 		ScoreMain = main,
 		ClockPanel = clockPanel,
 		ClockAccent = clockAccent,
+		ClockTrackStroke = clockTrackStroke,
 		ActivePanel = activePanel,
 		PlayerCardRail = playerCardRail,
 		ScorerPanel = scorerPanel,
@@ -1297,7 +1335,7 @@ function Controller.new(data: any)
 		TouchDevice=touchDevice,
 		WatchMode=data.WatchMode==true,
 		TouchFirstSession=touchFirstSession==true,
-		TouchCompactShotMode=touchDevice,
+		TouchCompactShotMode=false,
 		ActiveName = activeName,
 		ActiveState = activeState,
 		ActiveBadge=activeBadge,
@@ -1376,6 +1414,7 @@ function Controller:ApplyDeviceProfile(settings:any?)
 	self.SprintLabel.Size=UDim2.fromOffset(48,8)
 	self.SprintBar.Position=UDim2.fromOffset(88,76)
 	self.SprintBar.Size=UDim2.new(1,-100,0,6)
+	self.ShotModePanel.Position=UDim2.new(1,-18,1,-176)
 	self.ShotModePanel.Visible=not self.WatchMode
 	self.TargetPanel.Visible=false
 	self.SuppressTargetPanel=true
@@ -1634,13 +1673,10 @@ end
 
 function Controller:SetShotMode(mode:string?)
 	mode=mode=="Finesse"and"Finesse"or mode=="LowDriven"and"LowDriven"or"Normal"
-	if self.TouchCompactShotMode and self.ShotModeTitle then
-		self.ShotModeTitle.Text=string.upper(mode=="LowDriven"and"LOW DRIVEN"or mode).." SHOT"
-	end
 	for key,row in self.ShotModeRows or{}do
 		local active=key==mode
-		row.Visible=active
-		row.BackgroundTransparency=active and .02 or .28
+		row.Visible=true
+		row.BackgroundTransparency=active and .02 or .62
 		row.BackgroundColor3=active and Color3.fromHex("111C09") or Theme.Colors.Black
 		row.TextColor3=active and Theme.Colors.Electric or Theme.Colors.Silver
 		local itemStroke=row:FindFirstChildOfClass("UIStroke")
@@ -1648,6 +1684,48 @@ function Controller:SetShotMode(mode:string?)
 			itemStroke.Color=active and Theme.Colors.Electric or Color3.fromHex("F8FFFA")
 			itemStroke.Transparency=active and .08 or .72
 		end
+	end
+end
+
+function Controller:SetAddedTimeClock(active:boolean)
+	active=active==true
+	if self.AddedTimeClockActive==active then return end
+	self.AddedTimeClockActive=active
+	if not self.Clock then return end
+	local panel=self.ClockPanel
+	local strokeItem=self.ClockTrackStroke
+	local red=Color3.fromHex("FF3647")
+	if active then
+		if panel and not self.AddedTimeClockScale then
+			local scale=Instance.new("UIScale")
+			scale.Name="AddedTimeClockScale"
+			scale.Parent=panel
+			self.AddedTimeClockScale=scale
+		end
+		if strokeItem then
+			strokeItem.Color=red
+			strokeItem.Transparency=.04
+		end
+		local token={}
+		self.AddedTimeClockToken=token
+		task.spawn(function()
+			while self.AddedTimeClockToken==token and self.Gui and self.Gui.Parent and self.Clock and self.Clock.Parent do
+				local wave=math.sin(os.clock()*7.4)*.5+.5
+				if self.AddedTimeClockScale then self.AddedTimeClockScale.Scale=1+wave*.055 end
+				self.Clock.TextColor3=red:Lerp(Color3.fromHex("FF9AA3"),wave*.34)
+				self.Clock.TextTransparency=.02+wave*.07
+				RunService.RenderStepped:Wait()
+			end
+		end)
+	else
+		self.AddedTimeClockToken=nil
+		if self.AddedTimeClockScale then self.AddedTimeClockScale.Scale=1 end
+		if strokeItem then
+			strokeItem.Color=Theme.Colors.Electric
+			strokeItem.Transparency=.18
+		end
+		self.Clock.TextTransparency=0
+		self.Clock.TextColor3=Theme.Colors.Electric
 	end
 end
 
@@ -1660,6 +1738,7 @@ function Controller:SetGoldenGoalClock(active:boolean)
 	local panel=self.ClockPanel
 	local accent=self.ClockAccent
 	if active then
+		self:SetAddedTimeClock(false)
 		if panel and not self.GoldenGoalClockScale then
 			local scale=Instance.new("UIScale")
 			scale.Name="GoldenGoalClockScale"
@@ -1686,44 +1765,30 @@ function Controller:SetGoldenGoalClock(active:boolean)
 		if self.GoldenGoalClockScale then self.GoldenGoalClockScale.Scale=1 end
 		if panel then panel.Rotation=0 end
 		if accent then accent.BackgroundColor3=Theme.Colors.Electric end
-		self.Clock.TextColor3=Color3.fromHex("F8FFFA")
+		self.Clock.TextColor3=Theme.Colors.Electric
 	end
 end
 
 function Controller:SetClock(seconds: number, home: number?, away: number?, addedMinutes: number?, inAddedTime: boolean?, addedElapsed: number?, goldenGoal:boolean?, goldenGoalElapsed:number?)
 	local value = math.max(0, tonumber(seconds) or 0)
-	local halfBase = value >= 2700 and 45 or 0
 	local minute = math.floor(value / 60)
 	local second = math.floor(value % 60)
 	if goldenGoal==true then
+		self:SetAddedTimeClock(false)
 		self:SetGoldenGoalClock(true)
 		local extra=math.max(0,math.floor(tonumber(goldenGoalElapsed)or 0))
 		self.Clock.Text=string.format("0:00 +%d:%02d",math.floor(extra/60),extra%60)
 	elseif inAddedTime then
 		self:SetGoldenGoalClock(false)
-		local base = value >= 5400 and 90 or 45
-		local added = math.max(1, math.ceil((tonumber(addedElapsed) or 0) / 60))
-		self.Clock.Text = string.format("%d+%d", base, added)
+		self:SetAddedTimeClock(true)
+		local elapsed=math.max(0,tonumber(addedElapsed)or 0)
+		local added=math.max(1,math.floor(tonumber(addedMinutes)or 0))
+		if addedMinutes==nil then added=math.max(1,math.ceil(elapsed/60))end
+		self.Clock.Text=string.format("%02d:%02d(+%d)",minute,second,added)
 	else
+		self:SetAddedTimeClock(false)
 		self:SetGoldenGoalClock(false)
 		self.Clock.Text = string.format("%02d:%02d", minute, second)
-	end
-	if not self.AddedTimeLabel and self.ClockPanel then
-		local added = label(self.ClockPanel, "", UDim2.new(1, -42, 0, 0), UDim2.fromOffset(40, 18), 9)
-		added.Name = "AddedTimeLabel"
-		added.TextXAlignment = Enum.TextXAlignment.Center
-		added.TextColor3 = Theme.Colors.Black
-		added.BackgroundColor3 = Theme.Colors.Electric
-		added.BackgroundTransparency = .06
-		added.Visible = false
-		added.ZIndex = self.Clock.ZIndex + 2
-		corner(added, 3)
-		self.AddedTimeLabel = added
-	end
-	local addedTotal = tonumber(addedMinutes) or 0
-	if self.AddedTimeLabel then
-		self.AddedTimeLabel.Visible = addedTotal > 0
-		self.AddedTimeLabel.Text = "+" .. tostring(addedTotal)
 	end
 	if home ~= nil then self.HomeScoreLabel.Text = tostring(home) end
 	if away ~= nil then self.AwayScoreLabel.Text = tostring(away) end
@@ -1740,7 +1805,7 @@ end
 
 function Controller:SetActivePlayer(name: string, position: string, model: Model?)
 	self.ActiveModel = model
-	renderModelPortrait(self.ActivePortrait,model,self.ActiveKitData)
+	renderModelPortrait(self.ActivePortrait,model,self.ActiveKitData,self:_lineupEntryForModel(model))
 	self.ActiveName.Text = string.upper(name)
 	self.ActiveName.TextSize = self.TouchDevice and 10 or 13
 	local number = model and tonumber(model:GetAttribute("ShirtNumber")) or 0

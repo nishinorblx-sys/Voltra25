@@ -308,7 +308,7 @@ local function renderBracket(parent:Instance,state:any)
 	parent.BackgroundColor3=Color3.fromHex("030503")
 	parent.BackgroundTransparency=.01
 	if not state or not state.Knockout then
-		local empty=text(parent,"BRACKET UNLOCKS AFTER GROUP STAGE",UDim2.fromOffset(12,82),UDim2.new(1,-24,0,34),16,Theme.Colors.Muted,Theme.Fonts.Display)
+		local empty=text(parent,"BRACKET UNLOCKS AFTER GROUP STAGE",UDim2.fromOffset(12,184),UDim2.new(1,-24,0,34),16,Theme.Colors.Muted,Theme.Fonts.Display)
 		empty.TextXAlignment=Enum.TextXAlignment.Center
 		return
 	end
@@ -326,73 +326,78 @@ local function renderBracket(parent:Instance,state:any)
 		if not hg or not ag or hg==ag then return nil end
 		return hg>ag and tostring(fixture.Home)or tostring(fixture.Away)
 	end
-	local bgGlow=Instance.new("Frame");bgGlow.Name="KnockoutGlow";bgGlow.BackgroundColor3=Theme.Colors.Electric;bgGlow.BackgroundTransparency=.9;bgGlow.BorderSizePixel=0;bgGlow.AnchorPoint=Vector2.new(.5,.5);bgGlow.Position=UDim2.fromScale(.5,.55);bgGlow.Size=UDim2.fromScale(.28,.5);bgGlow.ZIndex=0;bgGlow.Parent=parent
+	local viewport=Instance.new("ScrollingFrame");viewport.Name="BracketViewport";viewport.BackgroundTransparency=1;viewport.BorderSizePixel=0;viewport.Position=UDim2.fromOffset(10,8);viewport.Size=UDim2.new(1,-20,1,-16);viewport.CanvasSize=UDim2.fromOffset(1440,378);viewport.ScrollBarThickness=4;viewport.ScrollBarImageColor3=Theme.Colors.Electric;viewport.ScrollingDirection=Enum.ScrollingDirection.X;viewport.Parent=parent
+	local canvas=Instance.new("Frame");canvas.Name="BracketCanvas";canvas.BackgroundTransparency=1;canvas.BorderSizePixel=0;canvas.Size=UDim2.fromOffset(1440,378);canvas.Parent=viewport
+	local function resizeCanvas()
+		local width=math.max(1440,viewport.AbsoluteSize.X)
+		canvas.Size=UDim2.fromOffset(width,378)
+		viewport.CanvasSize=UDim2.fromOffset(width,378)
+	end
+	resizeCanvas()
+	viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(resizeCanvas)
+	local bgGlow=Instance.new("Frame");bgGlow.Name="KnockoutGlow";bgGlow.BackgroundColor3=Theme.Colors.Electric;bgGlow.BackgroundTransparency=.92;bgGlow.BorderSizePixel=0;bgGlow.AnchorPoint=Vector2.new(.5,.5);bgGlow.Position=UDim2.new(.5,0,0,205);bgGlow.Size=UDim2.new(.22,0,0,300);bgGlow.ZIndex=0;bgGlow.Parent=canvas;corner(bgGlow,8)
 	local glowGradient=Instance.new("UIGradient");glowGradient.Color=ColorSequence.new(Color3.fromHex("1F3304"),Color3.fromHex("020302"));glowGradient.Rotation=90;glowGradient.Parent=bgGlow
-	local topLine=Instance.new("Frame");topLine.BackgroundColor3=Theme.Colors.Electric;topLine.BackgroundTransparency=.72;topLine.BorderSizePixel=0;topLine.Position=UDim2.fromScale(.015,.035);topLine.Size=UDim2.new(.97,0,0,1);topLine.Parent=parent
+	local topLine=Instance.new("Frame");topLine.BackgroundColor3=Theme.Colors.Electric;topLine.BackgroundTransparency=.7;topLine.BorderSizePixel=0;topLine.Position=UDim2.new(.01,0,0,5);topLine.Size=UDim2.new(.98,0,0,1);topLine.Parent=canvas
 	local labels={
-		{"ROUND OF 16",.04,Theme.Colors.Electric},{"QUARTER FINAL",.18,Theme.Colors.Silver},{"SEMI FINAL",.325,Theme.Colors.Silver},
-		{"FINAL",.47,Theme.Colors.Electric},{"SEMI FINAL",.61,Theme.Colors.Silver},{"QUARTER FINAL",.735,Theme.Colors.Silver},{"ROUND OF 16",.89,Theme.Colors.Electric},
+		{"ROUND OF 16",.01,.125,Theme.Colors.Electric},{"QUARTER FINAL",.17,.115,Theme.Colors.Silver},{"SEMI FINAL",.33,.10,Theme.Colors.Silver},
+		{"FINAL",.44,.12,Theme.Colors.Electric},{"SEMI FINAL",.57,.10,Theme.Colors.Silver},{"QUARTER FINAL",.715,.115,Theme.Colors.Silver},{"ROUND OF 16",.865,.125,Theme.Colors.Electric},
 	}
 	for _,item in ipairs(labels)do
-		local label=text(parent,item[1],UDim2.new(item[2],0,0,38),UDim2.fromScale(.12,.04),8,item[3],Theme.Fonts.Strong)
+		local label=text(canvas,item[1],UDim2.new(item[2],0,0,16),UDim2.new(item[3],0,0,18),8,item[4],Theme.Fonts.Strong)
 		label.TextXAlignment=Enum.TextXAlignment.Center
 		label.TextWrapped=false
 	end
-	local cupIcon=Instance.new("ImageLabel");cupIcon.Name="WorldCupIcon";cupIcon.BackgroundTransparency=1;cupIcon.Image=WORLD_CUP_ICON;cupIcon.AnchorPoint=Vector2.new(.5,.5);cupIcon.Position=UDim2.fromScale(.5,.3);cupIcon.Size=UDim2.fromOffset(96,96);cupIcon.ZIndex=5;cupIcon.Parent=parent
-	text(parent,"FINAL",UDim2.new(.5,-90,0,184),UDim2.fromOffset(180,36),26,Theme.Colors.Electric,Theme.Fonts.Display).TextXAlignment=Enum.TextXAlignment.Center
+	local cupIcon=Instance.new("ImageLabel");cupIcon.Name="WorldCupIcon";cupIcon.BackgroundTransparency=1;cupIcon.Image=WORLD_CUP_ICON;cupIcon.AnchorPoint=Vector2.new(.5,0);cupIcon.Position=UDim2.new(.5,0,0,45);cupIcon.Size=UDim2.fromOffset(52,52);cupIcon.ZIndex=5;cupIcon.Parent=canvas
+	local finalTitle=text(canvas,"WORLD CUP FINAL",UDim2.new(.425,0,0,105),UDim2.new(.15,0,0,28),15,Theme.Colors.Electric,Theme.Fonts.Display);finalTitle.TextXAlignment=Enum.TextXAlignment.Center
 	local function currentFixture(fixture:any):boolean
 		return nextFixture and fixture and fixture.Home==nextFixture.Home and fixture.Away==nextFixture.Away or false
 	end
 	local function blankTeam(row:Frame,y:number,leftSlot:boolean)
-		local crest=Instance.new("ImageLabel");crest.BackgroundTransparency=.75;crest.BackgroundColor3=Theme.Colors.Raised;crest.Image=WORLD_CUP_ICON;crest.ImageTransparency=.72;crest.Position=UDim2.new(leftSlot and 0 or 1,leftSlot and 12 or -34,0,y+4);crest.Size=UDim2.fromOffset(22,22);crest.ZIndex=row.ZIndex+1;crest.Parent=row;corner(crest,4)
+		local slot=Instance.new("Frame");slot.BackgroundColor3=Theme.Colors.Raised;slot.BackgroundTransparency=.18;slot.BorderSizePixel=0;slot.Position=UDim2.new(leftSlot and 0 or 1,leftSlot and 14 or -34,0,y+3);slot.Size=UDim2.fromOffset(20,16);slot.ZIndex=row.ZIndex+1;slot.Parent=row;corner(slot,3)
 	end
 	local function renderMatch(fixture:any?,x:number,y:number,w:number,h:number,side:string,finalBox:boolean?):any
 		local current=currentFixture(fixture)
-		local box=Instance.new("Frame");box.Name="KnockoutMatch";box.BackgroundColor3=Color3.fromHex("080A08");box.BackgroundTransparency=current and .02 or .08;box.BorderSizePixel=0;box.Position=UDim2.new(x,0,y,0);box.Size=UDim2.new(w,0,0,h);box.ZIndex=4;box.Parent=parent;corner(box,6)
+		local box=Instance.new("Frame");box.Name="KnockoutMatch";box.BackgroundColor3=Color3.fromHex("080A08");box.BackgroundTransparency=current and .01 or .06;box.BorderSizePixel=0;box.Position=UDim2.new(x,0,0,y);box.Size=UDim2.new(w,0,0,h);box.ZIndex=4;box.Parent=canvas;corner(box,5)
 		local stroke=Instance.new("UIStroke");stroke.Color=current and QUALIFY_ORANGE or finalBox and Theme.Colors.Electric or Color3.fromHex("5B6357");stroke.Thickness=current and 2 or 1;stroke.Transparency=current and 0 or finalBox and .08 or .28;stroke.Parent=box
-		local grad=Instance.new("UIGradient");grad.Color=ColorSequence.new(Color3.fromHex("151815"),Color3.fromHex("040504"));grad.Rotation=90;grad.Parent=box
-		if current and side=="left"then
-			local pointer=Instance.new("TextLabel");pointer.BackgroundTransparency=1;pointer.Text="▶";pointer.TextColor3=QUALIFY_ORANGE;pointer.TextSize=14;pointer.Font=Theme.Fonts.Display;pointer.Position=UDim2.fromOffset(-16,0);pointer.Size=UDim2.fromOffset(14,h);pointer.ZIndex=box.ZIndex+2;pointer.Parent=box
+		local grad=Instance.new("UIGradient");grad.Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.fromHex("181C18")),ColorSequenceKeypoint.new(.55,Color3.fromHex("090C09")),ColorSequenceKeypoint.new(1,Color3.fromHex("030403"))});grad.Rotation=90;grad.Parent=box
+		if current then
+			local marker=Instance.new("Frame");marker.Name="CurrentFixtureMarker";marker.BackgroundColor3=QUALIFY_ORANGE;marker.BorderSizePixel=0;marker.Position=side=="right"and UDim2.new(1,-3,0,8)or UDim2.fromOffset(0,8);marker.Size=UDim2.fromOffset(3,h-16);marker.ZIndex=box.ZIndex+2;marker.Parent=box;corner(marker,2)
 		end
 		local winner=fixture and winnerOf(fixture)or nil
 		local teams={{fixture and tostring(fixture.Home or"TBD")or"TBD",fixture and tonumber(fixture.HomeGoals)or nil},{fixture and tostring(fixture.Away or"TBD")or"TBD",fixture and tonumber(fixture.AwayGoals)or nil}}
 		for index,entry in ipairs(teams)do
 			local country=entry[1]
 			local score=entry[2]
-			local rowY=index==1 and 8 or 38
+			local rowY=index==1 and 7 or math.floor(h/2)+3
 			if country~="TBD"then
-				local f=flag(box,country,UDim2.fromOffset(14,rowY+1),UDim2.fromOffset(27,18));f.ZIndex=box.ZIndex+1
+				local f=flag(box,country,UDim2.fromOffset(14,rowY+1),UDim2.fromOffset(24,16));f.ZIndex=box.ZIndex+1
 			else
 				blankTeam(box,rowY,true)
 			end
 			local isWinner=winner==country
-			local color=country==selected and Theme.Colors.Electric or isWinner and Theme.Colors.White or Theme.Colors.Silver
-			local name=text(box,country=="TBD"and"-"or wcCode(country),UDim2.fromOffset(50,rowY),UDim2.new(1,-88,0,20),8,color,Theme.Fonts.Strong);name.TextWrapped=false;name.TextTruncate=Enum.TextTruncate.AtEnd;name.ZIndex=box.ZIndex+1
+			local color=country==selected and Theme.Colors.Electric or isWinner and Theme.Colors.White or country=="TBD"and Theme.Colors.Muted or Theme.Colors.Silver
+			local name=text(box,country=="TBD"and"TBD"or wcCode(country),UDim2.fromOffset(46,rowY),UDim2.new(1,-82,0,18),8,color,Theme.Fonts.Strong);name.TextWrapped=false;name.TextTruncate=Enum.TextTruncate.AtEnd;name.ZIndex=box.ZIndex+1
 			local scoreLabel=text(box,score and tostring(score)or"-",UDim2.new(1,-30,0,rowY),UDim2.fromOffset(20,20),8,color,Theme.Fonts.Display);scoreLabel.TextXAlignment=Enum.TextXAlignment.Center;scoreLabel.ZIndex=box.ZIndex+1
 		end
-		if finalBox and (not fixture)then
-			blankTeam(box,18,true);blankTeam(box,18,false)
-			local dash=text(box,"-  :  -",UDim2.fromScale(.36,.35),UDim2.fromScale(.28,.28),22,Theme.Colors.Electric,Theme.Fonts.Display);dash.TextXAlignment=Enum.TextXAlignment.Center;dash.ZIndex=box.ZIndex+1
-		end
-		return{x=x,y=y,w=w,h=h,side=side}
+		return{x=x,y=y,w=w,h=h,center=y+h/2,side=side}
 	end
 	local function connector(x1:number,y1:number,x2:number,y2:number)
-		local item=Instance.new("Frame");item.BackgroundColor3=Theme.Colors.Electric;item.BackgroundTransparency=.18;item.BorderSizePixel=0;item.ZIndex=2;item.Parent=parent
-		if math.abs(x2-x1)>=math.abs(y2-y1)then
-			item.Position=UDim2.new(math.min(x1,x2),0,y1,0);item.Size=UDim2.new(math.abs(x2-x1),0,0,2)
+		local item=Instance.new("Frame");item.BackgroundColor3=Theme.Colors.Electric;item.BackgroundTransparency=.2;item.BorderSizePixel=0;item.ZIndex=2;item.Parent=canvas
+		if y1==y2 then
+			item.Position=UDim2.new(math.min(x1,x2),0,0,y1);item.Size=UDim2.new(math.abs(x2-x1),0,0,2)
 		else
-			item.Position=UDim2.new(x1,0,math.min(y1,y2),0);item.Size=UDim2.new(0,2,math.abs(y2-y1),0)
+			item.Position=UDim2.new(x1,-1,0,math.min(y1,y2));item.Size=UDim2.fromOffset(2,math.abs(y2-y1))
 		end
 	end
 	local function joinToNext(a:any,b:any,next:any,left:boolean)
 		if not a or not b or not next then return end
 		local startX=left and (a.x+a.w)or a.x
 		local bX=left and (b.x+b.w)or b.x
-		local ay=a.y+.08
-		local by=b.y+.08
+		local ay=a.center
+		local by=b.center
 		local nx=left and next.x or(next.x+next.w)
-		local ny=next.y+.08
-		local mid=left and math.min(nx-.012,startX+.018)or math.max(nx+.012,startX-.018)
+		local ny=next.center
+		local mid=(startX+nx)/2
 		connector(startX,ay,mid,ay);connector(bX,by,mid,by);connector(mid,ay,mid,by);connector(mid,ny,nx,ny)
 	end
 	local r16=rounds[1]or{}
@@ -400,23 +405,23 @@ local function renderBracket(parent:Instance,state:any)
 	local sf=rounds[3]or{}
 	local finalFixture=(rounds[4]or{})[1]
 	local boxes={}
-	boxes.l16={renderMatch(r16[1],.012,.12,.128,60,"left"),renderMatch(r16[2],.012,.315,.128,60,"left"),renderMatch(r16[3],.012,.51,.128,60,"left"),renderMatch(r16[4],.012,.705,.128,60,"left")}
-	boxes.r16={renderMatch(r16[5],.86,.12,.128,60,"right"),renderMatch(r16[6],.86,.315,.128,60,"right"),renderMatch(r16[7],.86,.51,.128,60,"right"),renderMatch(r16[8],.86,.705,.128,60,"right")}
-	boxes.lqf={renderMatch(qf[1],.165,.235,.115,58,"left"),renderMatch(qf[2],.165,.625,.115,58,"left")}
-	boxes.rqf={renderMatch(qf[3],.72,.235,.115,58,"right"),renderMatch(qf[4],.72,.625,.115,58,"right")}
-	boxes.lsf=renderMatch(sf[1],.33,.43,.112,58,"left")
-	boxes.rsf=renderMatch(sf[2],.558,.43,.112,58,"right")
-	local final=renderMatch(finalFixture,.40,.675,.20,74,"center",true)
+	boxes.l16={renderMatch(r16[1],.01,50,.125,58,"left"),renderMatch(r16[2],.01,132,.125,58,"left"),renderMatch(r16[3],.01,214,.125,58,"left"),renderMatch(r16[4],.01,296,.125,58,"left")}
+	boxes.r16={renderMatch(r16[5],.865,50,.125,58,"right"),renderMatch(r16[6],.865,132,.125,58,"right"),renderMatch(r16[7],.865,214,.125,58,"right"),renderMatch(r16[8],.865,296,.125,58,"right")}
+	boxes.lqf={renderMatch(qf[1],.17,91,.115,58,"left"),renderMatch(qf[2],.17,255,.115,58,"left")}
+	boxes.rqf={renderMatch(qf[3],.715,91,.115,58,"right"),renderMatch(qf[4],.715,255,.115,58,"right")}
+	boxes.lsf=renderMatch(sf[1],.33,173,.10,64,"left")
+	boxes.rsf=renderMatch(sf[2],.57,173,.10,64,"right")
+	local final=renderMatch(finalFixture,.44,169,.12,72,"center",true)
 	joinToNext(boxes.l16[1],boxes.l16[2],boxes.lqf[1],true);joinToNext(boxes.l16[3],boxes.l16[4],boxes.lqf[2],true)
 	joinToNext(boxes.r16[1],boxes.r16[2],boxes.rqf[1],false);joinToNext(boxes.r16[3],boxes.r16[4],boxes.rqf[2],false)
 	joinToNext(boxes.lqf[1],boxes.lqf[2],boxes.lsf,true);joinToNext(boxes.rqf[1],boxes.rqf[2],boxes.rsf,false)
-	joinToNext(boxes.lsf,boxes.lsf,final,true);joinToNext(boxes.rsf,boxes.rsf,final,false)
+	connector(boxes.lsf.x+boxes.lsf.w,boxes.lsf.center,final.x,final.center);connector(boxes.rsf.x,boxes.rsf.center,final.x+final.w,final.center)
 	if state.WorldCupWinner then
-		local winner=text(parent,"WINNER  /  "..string.upper(tostring(state.WorldCupWinner)),UDim2.new(.5,-150,1,-30),UDim2.fromOffset(300,18),10,Theme.Colors.Electric,Theme.Fonts.Display)
+		local winner=text(canvas,"WINNER  /  "..string.upper(tostring(state.WorldCupWinner)),UDim2.new(.39,0,0,310),UDim2.new(.22,0,0,18),10,Theme.Colors.Electric,Theme.Fonts.Display)
 		winner.TextXAlignment=Enum.TextXAlignment.Center
 	end
 	if state and(state.Stage=="Champion"or state.Stage=="Eliminated")then
-		local status=text(parent,state.Stage=="Champion"and"WORLD CUP CHAMPIONS"or"ELIMINATED",UDim2.new(.5,-160,1,-42),UDim2.fromOffset(320,32),18,state.Stage=="Champion"and Theme.Colors.Electric or Theme.Colors.Danger,Theme.Fonts.Display)
+		local status=text(canvas,state.Stage=="Champion"and"WORLD CUP CHAMPIONS"or"ELIMINATED",UDim2.new(.39,0,0,270),UDim2.new(.22,0,0,28),16,state.Stage=="Champion"and Theme.Colors.Electric or Theme.Colors.Danger,Theme.Fonts.Display)
 		status.TextXAlignment=Enum.TextXAlignment.Center
 	end
 end
@@ -1769,7 +1774,8 @@ function Page.new(context:any):Frame
 		end
 		nationList.CanvasPosition=Vector2.new(0,0)
 	end
-	for index,country in ipairs(WorldCupConfig.Countries)do
+	local function createCountryButton(index:number,country:string)
+		if countryButtons[country]or not group.Parent then return end
 		local b=Instance.new("TextButton");b.BorderSizePixel=0;b.AutoButtonColor=not state;b.BackgroundColor3=country==selected and Theme.Colors.Electric or Theme.Colors.Raised;b.TextColor3=country==selected and Theme.Colors.Black or Theme.Colors.White;b.Text="";b.LayoutOrder=index;b.Parent=nationList;corner(b,6);countryButtons[country]=b
 		flag(b,country,UDim2.fromOffset(8,10),UDim2.fromOffset(48,34))
 		local countryLabel=text(b,string.upper(country),UDim2.fromOffset(64,0),UDim2.new(1,-112,1,0),10,country==selected and Theme.Colors.Black or Theme.Colors.White,Theme.Fonts.Strong)
@@ -1790,6 +1796,22 @@ function Page.new(context:any):Frame
 	searchBox:GetPropertyChangedSignal("Text"):Connect(applyCountrySearch)
 	updateCountryTrophies()
 	applyCountrySearch()
+	local countryBuildStarted=false
+	local function startCountryBuild()
+		if countryBuildStarted then return end
+		countryBuildStarted=true
+		local initialCountryCount=math.min(24,#WorldCupConfig.Countries)
+		for index=1,initialCountryCount do createCountryButton(index,WorldCupConfig.Countries[index])end
+		updateCountryTrophies();applyCountrySearch()
+		task.spawn(function()
+			for index=initialCountryCount+1,#WorldCupConfig.Countries do
+				if not group.Parent then return end
+				createCountryButton(index,WorldCupConfig.Countries[index])
+				if index%12==0 then applyCountrySearch();task.wait()end
+			end
+			if group.Parent then updateCountryTrophies();applyCountrySearch()end
+		end)
+	end
 	local function setSelectorMode(activeState:any?)
 		local active=type(activeState)=="table"
 		searchBox.Visible=not active
@@ -1797,6 +1819,7 @@ function Page.new(context:any):Frame
 		if active then
 			renderWorldCupTicker(selector,activeState)
 		else
+			startCountryBuild()
 			local old=selector:FindFirstChild("TournamentTickerOverlay")
 			if old then old:Destroy()end
 		end
@@ -1916,7 +1939,7 @@ function Page.new(context:any):Frame
 			local label=button:FindFirstChildWhichIsA("TextLabel")
 			if label then label.TextColor3=chosen and Theme.Colors.Black or Theme.Colors.White end
 		end
-		local refreshed=MatchSetupService:GetWorldCup()
+		local refreshed=MatchSetupService:GetWorldCup(true)
 		local refreshedQuests=refreshed and refreshed.Data and refreshed.Data.Quests
 		local refreshedTitleCounts=refreshed and refreshed.Data and refreshed.Data.TitleCounts
 		if type(refreshedTitleCounts)=="table"then titleCounts=refreshedTitleCounts;updateCountryTrophies()end
@@ -1924,7 +1947,7 @@ function Page.new(context:any):Frame
 		maybeShowTournamentComplete(newState)
 	end
 	refreshWorldCupFromServer=function()
-		local refreshed=MatchSetupService:GetWorldCup()
+		local refreshed=MatchSetupService:GetWorldCup(true)
 		if not refreshed or not refreshed.Success or type(refreshed.Data)~="table"then return end
 		local refreshedState=refreshed.Data.State
 		if type(refreshed.Data.History)=="table"then history=refreshed.Data.History end
