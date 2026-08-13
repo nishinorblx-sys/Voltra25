@@ -1229,6 +1229,7 @@ function Service:_stepKinematicFlight(dt: number): boolean
 end
 
 function Service:Kick(model: Model, kind: string, direction: Vector3, charge: number?, receiver: Model?, passType: string?, passDistance: number?, targetPoint:Vector3?): boolean
+	if self.Ball:GetAttribute("VTRKickoffAwaitingPass")==true and kind~="Pass"then return false end
 	if self.Possession:GetOwner() ~= model or not self:_allowed(model, kind) then
 		return false
 	end
@@ -1246,6 +1247,7 @@ function Service:Kick(model: Model, kind: string, direction: Vector3, charge: nu
 		amount = math.clamp(VTRShotPowerModel.ScaleInputPower(rawShotPower), 0, 1)
 	end
 	if kind == "Pass" then
+		self.Ball:SetAttribute("VTRKickoffAwaitingPass",nil)
 		local passing = math.clamp(tonumber(model:GetAttribute("PAS")) or 60, 1, 99)
 		local weakFoot = math.clamp(tonumber(model:GetAttribute("WeakFoot")) or 3, 1, 5)
 		local balance = math.clamp(tonumber(model:GetAttribute("Balance")) or 65, 1, 99)

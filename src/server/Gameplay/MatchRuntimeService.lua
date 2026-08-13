@@ -150,13 +150,21 @@ local function allParticipantsReady(session:any,field:string):boolean
 	local ready=session[field]
 	if type(ready)~="table"then return false end
 	local count=0
-	for _,participant in session.Players or{session.Player}do
+	for _,participant in session.ExpectedParticipants or session.Players or{session.Player}do
 		if participant.Parent==Players then
 			count+=1
 			if ready[participant]~=true then return false end
 		end
 	end
-	return count>0
+	local expected=session.ExpectedParticipants
+	return count>0 and(type(expected)~="table"or count==#expected)
+end
+
+local function rankedStatePayload(session:any,player:Player,reason:string):any
+	local world=session.World
+	local clock=session.Clock and session.Clock:Payload()or{}
+	local active=session.TeamControl and session.TeamControl:GetActive(player)or nil
+	return{Type="RankedLiveState",Reason=reason,Ranked=true,MatchSessionId=world.Folder.Name,World=world.Folder,WorldName=world.Folder.Name,Ball=world.Ball,BallId=world.Ball:GetAttribute("VTRMatchBallId"),ControlledSide=session.PlayerSides[player],ActivePlayer=active,Home=session.MatchStartPayloads[player]and session.MatchStartPayloads[player].Home,Away=session.MatchStartPayloads[player]and session.MatchStartPayloads[player].Away,TeamModels=session.Teams,PitchCFrame=world.PitchCFrame,PitchWidth=world.Width,PitchLength=world.Length,Phase=session.Phase,HomeScore=world.HomeScore.Value,AwayScore=world.AwayScore.Value,Clock=clock}
 end
 local function presentationStopped(session:any):boolean
 	return session.Ended==true or session.PrematchSkipped==true or session.PresentationFinished==true
@@ -1239,17 +1247,7 @@ function Service:StartMatch(player:Player,setup:any,opponent:Player?,opponentSet
 	local ballServiceFactory=rankedMatch and RankedBallService or BallService
 	world.Ball:SetAttribute("VTRBallServiceKind",ballServiceKind)
 	local stats=StatsService.new(models,world.PitchCFrame,world.Width,world.Length);local possession=PossessionService.new(world.Ball,self.State);local animations=MatchAnimationService.new(models);local ballService=ballServiceFactory.new(world.Ball,possession,self.State,stats,models,animations);local teamControl=TeamControlService.new(self.State,teams,world.Ball,possession,ballService,world.PitchCFrame,world.Width,world.Length,animations);local duration=math.max(60,tonumber(finalSetup.RealSeconds)or tonumber(format.RealSeconds)or 300);local clockOptions=finalSetup.SinglePeriod==true and{SinglePeriod=true,GameDurationSeconds=tonumber(finalSetup.ClockGameSeconds)or 900,NoAddedTime=finalSetup.NoAddedTime==true}or nil;local practiceMode=finalSetup.ShootingPractice==true
-	local session={Player=player,Players=players,SidePlayers={Home=player,Away=opponent},PlayerSides={[player]="Home"},PlayerState={},StepOwner=player,Ranked=rankedMatch,BallServiceKind=ballServiceKind,ShootingPractice=practiceMode,Setup=finalSetup,World=world,Teams=teams,Kits=kits,Formation=formation,Models=models,Stats=stats,Possession=possession,BallService=ballService,Animations=animations,TeamControl=teamControl,Grounding=BallGroundingService.new(world.Ball,world.PitchCFrame,models),Clock=MatchClockService.new(duration,clockOptions),StaminaService=StaminaService.new(),Remaining=duration,Duration=duration,MatchFormat=finalSetup.MatchFormat,Format=format,PresentationProfile=finalSetup.PresentationProfile,Presentation=presentation,NoPrematch=noPrematch,ClientReady={},PresentationReady={},MatchStartPayloads={},HalfTimeTriggered=false,Phase=practiceMode and"SHOOTING PRACTICE"or"PRE MATCH",Running=false,Ended=false,Accumulator=0,StaminaAccumulator=0,StartedAt=os.clock(),LastPositions={},MovementSpeeds={},BenchData={Home=home.Bench or{},Away=away.Bench or{}},UsedBench={Home={},Away={}},PauseSecondsByPlayer={},PauseRequester=nil,PauseResumeVotes={},PauseQueueVotes={},PauseGrantIndex=0,PauseTimerAccumulator=0,PrematchSkipUnlockAt=os.clock()+(noPrematch and 0 or math.max(0,tonumber(presentation.SkipLock)or 0)),Connections={postGoalAnchorGuard}}
-	if rankedMatch and finalSetup.FiveVFive~=true then
-		table.insert(session.Connections,Workspace.DescendantAdded:Connect(function(instance)
-			task.defer(function()
-				if session.Ended or not world.Folder.Parent then return end
-				local snapshots=BallFactoryService.QuarantinePitchCandidate(instance,world.Ball,world.PitchCFrame,world.Width,world.Length)
-				world.StaticBallSnapshots=world.StaticBallSnapshots or{}
-				for _,snapshot in snapshots do table.insert(world.StaticBallSnapshots,snapshot)end
-			end)
-		end))
-	end
+	local session={Player=player,Players=players,ExpectedParticipants=rankedMatch and{player,opponent}or players,SidePlayers={Home=player,Away=opponent},PlayerSides={[player]="Home"},PlayerState={},StepOwner=player,Ranked=rankedMatch,BallServiceKind=ballServiceKind,ShootingPractice=practiceMode,Setup=finalSetup,World=world,Teams=teams,Kits=kits,Formation=formation,Models=models,Stats=stats,Possession=possession,BallService=ballService,Animations=animations,TeamControl=teamControl,Grounding=BallGroundingService.new(world.Ball,world.PitchCFrame,models),Clock=MatchClockService.new(duration,clockOptions),StaminaService=StaminaService.new(),Remaining=duration,Duration=duration,MatchFormat=finalSetup.MatchFormat,Format=format,PresentationProfile=finalSetup.PresentationProfile,Presentation=presentation,NoPrematch=noPrematch,ClientReady={},PresentationReady={},MatchStartPayloads={},HalfTimeTriggered=false,Phase=practiceMode and"SHOOTING PRACTICE"or"PRE MATCH",Running=false,Ended=false,Accumulator=0,StaminaAccumulator=0,StartedAt=os.clock(),LastPositions={},MovementSpeeds={},BenchData={Home=home.Bench or{},Away=away.Bench or{}},UsedBench={Home={},Away={}},PauseSecondsByPlayer={},PauseRequester=nil,PauseResumeVotes={},PauseQueueVotes={},PauseGrantIndex=0,PauseTimerAccumulator=0,PrematchSkipUnlockAt=os.clock()+(noPrematch and 0 or math.max(0,tonumber(presentation.SkipLock)or 0)),Connections={postGoalAnchorGuard}}
 	syncSessionBall(session)
 	teamControl.PlayMode=finalSetup.FiveVFive==true
 	teamControl.RankedMode=rankedMatch==true
@@ -1264,6 +1262,7 @@ function Service:StartMatch(player:Player,setup:any,opponent:Player?,opponentSet
 	for _,model in models do session.StaminaService:Reset(model)end
 	if opponent then session.PlayerSides[opponent]="Away"end
 	for _,participant in players do local hum=humanoids[participant];session.PlayerState[participant]={Stamina=Config.Stamina.Maximum,Endurance=Config.Stamina.Maximum,SprintRequested=false,SprintActual=false,SprintLastSignalAt=0,PreviousSpeed=hum.WalkSpeed,PreviousJump=hum.JumpPower,ReturnCFrame=parkedReturnCFrames[participant] or CFrame.new(0,8,0)};session.PauseSecondsByPlayer[participant]=60;hum.WalkSpeed=0;hum.JumpPower=0;participant:SetAttribute("VTRInMatch",true);self.Sessions[participant]=session end
+	if rankedMatch then assert(self.Sessions[player]==session and self.Sessions[opponent]==session,"Ranked participants must share one session")end
 	for _,model in models do local modelRoot=model:FindFirstChild("HumanoidRootPart")::BasePart?;if modelRoot then session.LastPositions[model]=modelRoot.Position end end
 	if finalSetup.WorldCupTutorial==true then world.Ball:SetAttribute("VTRTutorialPhysics",true)end
 	local homeTactics=sanitizeRuntimeTactics(finalSetup.HomeTactics or finalSetup.TeamTactics)
@@ -2348,11 +2347,9 @@ end
 function Service:_beginClientReadiness(session:any)
 	if session.ReadinessStarted then return end
 	session.ReadinessStarted=true
-	task.spawn(function()
-		local timeout=math.max(2,tonumber(session.Presentation and session.Presentation.ReadinessTimeout)or 6)
-		local deadline=os.clock()+timeout
-		while not session.Ended and not allParticipantsReady(session,"ClientReady")and os.clock()<deadline do task.wait(.05)end
-		if session.Ended or self.Sessions[session.Player]~=session then return end
+	local function continueStart(force:boolean?)
+		if session.ReadinessContinued or session.Ended or(force~=true and not allParticipantsReady(session,"ClientReady"))then return end
+		session.ReadinessContinued=true
 		session.ReadinessCompletedAt=os.clock()
 		if session.WorldCupTutorial==true then
 			self:_startWorldCupTutorial(session)
@@ -2373,6 +2370,23 @@ function Service:_beginClientReadiness(session:any)
 			end
 			self:_startPrematchPresentation(session)
 		end
+	end
+	session.ContinueAfterClientReady=continueStart
+	task.spawn(function()
+		local timeout=math.max(2,tonumber(session.Presentation and session.Presentation.ReadinessTimeout)or 6)
+		local deadline=os.clock()+timeout
+		while not session.Ended and not allParticipantsReady(session,"ClientReady")and os.clock()<deadline do task.wait(.05)end
+		if session.Ended or self.Sessions[session.Player]~=session then return end
+		if session.Ranked==true and not allParticipantsReady(session,"ClientReady")then
+			for _,participant in session.ExpectedParticipants do
+				if participant.Parent==Players and session.ClientReady[participant]~=true then
+					local payload=session.MatchStartPayloads[participant]
+					if payload then self.State:FireClient(participant,payload)end
+				end
+			end
+			return
+		end
+		continueStart(session.Ranked~=true)
 	end)
 end
 
@@ -3235,7 +3249,9 @@ function Service:_startSetPiece(session:any,kind:string,restartTeam:string,locat
 	if session.Goalkeepers and session.Goalkeepers.SetHalf then session.Goalkeepers:SetHalf(currentHalf)end
 	session.SetPieceAutoSeq=(session.SetPieceAutoSeq or 0)+1
 	local setPieceAutoSeq=session.SetPieceAutoSeq
-	session.SetPieces:Start(setPiecePlayer,kind,restartTeam,location,function()
+	local function releaseSetPiece()
+		if session.SetPieceReleasedSeq==setPieceAutoSeq then return end
+		session.SetPieceReleasedSeq=setPieceAutoSeq
 		if session.Ended then return end
 		if kind=="Kickoff"then debugKickoff("ready callback","team",restartTeam,"owner",session.Possession:GetOwner()and session.Possession:GetOwner().Name or"nil","ballSpeed",math.floor(session.World.Ball.AssemblyLinearVelocity.Magnitude*10)/10)end
 		if kind=="FreeKick"or kind=="Penalty"then self:_resumeFinalChanceAfterSetPiece(session)end
@@ -3246,7 +3262,15 @@ function Service:_startSetPiece(session:any,kind:string,restartTeam:string,locat
 			task.defer(function()self:_beginWorldCupOnboardingPossession(session)end)
 		end
 		if kind=="Kickoff"then debugKickoff("phase broadcast","phase",session.Phase,"running",session.Running,"externalPhaseCleared",true)end
-	end,sideController~=nil,forcedTaker)
+	end
+	if session.Ranked==true and kind=="Kickoff"then
+		for _,participant in session.ExpectedParticipants or session.Players do
+			if participant~=setPiecePlayer and participant.Parent==Players then
+				self.State:FireClient(participant,{Type="SetPiece",Kind="Kickoff",ActualKind="Kickoff",Team=restartTeam,Location=location,Duration=.35,UserControlled=false,WatchOnly=true})
+			end
+		end
+	end
+	session.SetPieces:Start(setPiecePlayer,kind,restartTeam,location,releaseSetPiece,sideController~=nil,forcedTaker)
 	if kind=="Penalty"then
 		session.PenaltyActionLockedUntil=os.clock()+2
 	end
@@ -5547,6 +5571,15 @@ function Service:_action(player:Player,payload:any)
 		self:_track(session,player,"playability_lifecycle_cleanup",{lifecycleBeforeCount=before,lifecycleAfterCount=after,cleanupResidual=after>0})
 		return
 	end
+	if payload.Type=="RequestMatchState"then
+		if session.Ranked~=true then return end
+		local sessionId=tostring(session.World and session.World.Folder and session.World.Folder.Name or"")
+		if tostring(payload.MatchSessionId or"")~=sessionId then return end
+		session.ClientReady[player]=true
+		self.State:FireClient(player,rankedStatePayload(session,player,"ClientRequest"))
+		if allParticipantsReady(session,"ClientReady")and type(session.ContinueAfterClientReady)=="function"then session.ContinueAfterClientReady()end
+		return
+	end
 	if payload.Type=="ClientReady"then
 		if tostring(payload.MatchSessionId or"")~=tostring(session.World and session.World.Folder.Name or"")then return end
 		if session.FiveVFive==true or session.Phase=="PRE MATCH"or session.ShootingPractice==true or session.WorldCupTutorial==true then
@@ -5562,6 +5595,7 @@ function Service:_action(player:Player,payload:any)
 			end
 			self:_track(session,player,"playability_client_ready",{fullScreenPresentationLayers=math.clamp(math.floor(tonumber(payload.PresentationLayerCount)or 0),0,4)})
 		end
+		if session.Ranked==true and allParticipantsReady(session,"ClientReady")and type(session.ContinueAfterClientReady)=="function"then session.ContinueAfterClientReady()end
 		if session.FiveVFive == true
 			and session.Phase == "PRE MATCH"
 			and os.clock() >= (tonumber(session.PlayStartupEarliestAt) or math.huge)
@@ -5598,7 +5632,6 @@ function Service:_action(player:Player,payload:any)
 			self.State:FireClient(player,{Type="Clock",GameSeconds=clockPayload.GameSeconds or 0,Half=clockPayload.Half or 1,AddedMinutes=clockPayload.AddedMinutes or 0,InAddedTime=clockPayload.InAddedTime==true,AddedElapsed=clockPayload.AddedElapsed or 0,Home=session.World.HomeScore.Value,Away=session.World.AwayScore.Value,Stamina=state and state.Stamina or Config.Stamina.Maximum,Endurance=state and state.Stamina or Config.Stamina.Maximum,SprintActual=state and state.SprintActual==true,SprintLocked=false})
 		end
 		syncRankedLive()
-		if session.Ranked==true then task.delay(.35,syncRankedLive)end
 		return
 	end
 	if payload.Type=="PresentationReady"then
@@ -6102,7 +6135,7 @@ function Service:_action(player:Player,payload:any)
 		end
 		return
 	end
-	if not session.Running and not session.Paused and (session.Phase=="FreeKick"or session.Phase=="Penalty"or session.Phase=="GoalKick"or session.Phase=="ThrowIn") then
+	if not session.Running and not session.Paused and (session.Phase=="Kickoff"or session.Phase=="FreeKick"or session.Phase=="Penalty"or session.Phase=="GoalKick"or session.Phase=="ThrowIn") then
 		local releaseAction=payload.Type=="Pass"or payload.Type=="Shot"or payload.Type=="Clearance"or payload.Type=="PenaltyGuess"
 		if releaseAction then
 			local restartTeam=session.SetPieces and session.SetPieces.RestartTeam
@@ -6110,6 +6143,10 @@ function Service:_action(player:Player,payload:any)
 			local penaltyKeeperAction=session.Phase=="Penalty" and (payload.Type=="PenaltyGuess" or payload.Type=="Shot") and restartTeam and playerSide~=restartTeam
 			if restartTeam and playerSide~=restartTeam and not penaltyKeeperAction then
 				self.State:FireClient(player,{Type="Info",Message="Opponent set piece. Waiting for their decision.",Important=true})
+				return
+			end
+			if session.Phase=="Kickoff"and payload.Type~="Pass"then
+				self.State:FireClient(player,{Type="Info",Message="PASS TO TAKE KICKOFF",Important=true})
 				return
 			end
 			if session.Phase=="Penalty" and payload.Type=="PenaltyGuess" then
@@ -7121,20 +7158,22 @@ function Service:EndMatch(player:Player,showResult:boolean):boolean
 		if session.OnCompleted then task.defer(function()local ok,err=pcall(session.OnCompleted,session);if not ok then warn("[VTR MATCH RESULT] OnCompleted failed: "..tostring(err))end end)end
 		task.delay(POST_MATCH_WORLD_CLEANUP_DELAY,function()
 			for _,participant in session.Players or{player}do
+				if self.Sessions[participant]~=session then continue end
 				local character=participant.Character;local state=session.PlayerState and session.PlayerState[participant]
 				if character then local accountRoot=character:FindFirstChild("HumanoidRootPart")::BasePart?;if accountRoot then accountRoot.Anchored=false end;character:SetAttribute("VTRParked",nil);character:SetAttribute("VTRCinematicParked",nil);character:SetAttribute("VTRSession",nil);character:SetAttribute("VTRSprinting",nil);character:PivotTo(safeReturnCFrame(state));local humanoid=character:FindFirstChildOfClass("Humanoid");if humanoid then humanoid.WalkSpeed=state and state.PreviousSpeed or 16;humanoid.JumpPower=state and state.PreviousJump or 50;humanoid.AutoRotate=true;humanoid.PlatformStand=false;humanoid.Sit=false;humanoid.Health=math.max(1,humanoid.MaxHealth);humanoid.PlatformStand=false;humanoid.Sit=false;humanoid.Health=math.max(1,humanoid.MaxHealth) end end
 				CharacterVisibilityService.ShowPlayer(participant,"PlayQueue");CharacterVisibilityService.ShowPlayer(participant,"PlayLobby");CharacterVisibilityService.ShowPlayer(participant,"PlayMatch")
-				session.TeamControl:Destroy(participant);self.Sessions[participant]=nil;if participant.Parent==Players then participant:SetAttribute("VTRInMatch",false)end
+				session.TeamControl:Destroy(participant);if self.Sessions[participant]==session then self.Sessions[participant]=nil end;if participant.Parent==Players and self.Sessions[participant]==nil then participant:SetAttribute("VTRInMatch",false)end
 			end
 			if session.LinkDebug then session.LinkDebug:Destroy()end;if session.AI then session.AI:Destroy()end;if session.Animations then session.Animations:Destroy()end;if session.OfficialAnimations then session.OfficialAnimations:Destroy()end;restoreStandVisuals(session.World);if session.World and session.World.Folder and session.World.Folder.Parent then session.World.Folder:Destroy()end
 		end)
 		return true
 	end
 	for _,participant in session.Players or{player}do
+		if self.Sessions[participant]~=session then continue end
 		local character=participant.Character;local state=session.PlayerState and session.PlayerState[participant]
 		if character then local accountRoot=character:FindFirstChild("HumanoidRootPart")::BasePart?;if accountRoot then accountRoot.Anchored=false end;character:SetAttribute("VTRParked",nil);character:SetAttribute("VTRCinematicParked",nil);character:SetAttribute("VTRSession",nil);character:SetAttribute("VTRSprinting",nil);character:PivotTo(safeReturnCFrame(state));local humanoid=character:FindFirstChildOfClass("Humanoid");if humanoid then humanoid.WalkSpeed=state and state.PreviousSpeed or 16;humanoid.JumpPower=state and state.PreviousJump or 50;humanoid.AutoRotate=true;humanoid.PlatformStand=false;humanoid.Sit=false;humanoid.Health=math.max(1,humanoid.MaxHealth);humanoid.PlatformStand=false;humanoid.Sit=false;humanoid.Health=math.max(1,humanoid.MaxHealth) end end
 		CharacterVisibilityService.ShowPlayer(participant,"PlayQueue");CharacterVisibilityService.ShowPlayer(participant,"PlayLobby");CharacterVisibilityService.ShowPlayer(participant,"PlayMatch")
-		session.TeamControl:Destroy(participant);self.Sessions[participant]=nil;participant:SetAttribute("VTRInMatch",false)
+		session.TeamControl:Destroy(participant);if self.Sessions[participant]==session then self.Sessions[participant]=nil end;if self.Sessions[participant]==nil then participant:SetAttribute("VTRInMatch",false)end
 	end
 	if session.LinkDebug then session.LinkDebug:Destroy()end;if session.AI then session.AI:Destroy()end;if session.Animations then session.Animations:Destroy()end;if session.OfficialAnimations then session.OfficialAnimations:Destroy()end;restoreStandVisuals(session.World);if session.World.Folder.Parent then session.World.Folder:Destroy()end
 	return true

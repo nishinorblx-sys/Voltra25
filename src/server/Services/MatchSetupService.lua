@@ -206,6 +206,10 @@ function Service:_worldCupStoreResultOutbox(player:Player,profile:any,pending:an
 end
 
 function Service:_worldCupFinishResultCommit(player:Player,profile:any,state:any,ended:any,homeScore:number?,awayScore:number?):boolean
+	local pendingMatch=profile.WorldCupPendingMatch
+	local pendingResult=profile.WorldCupPendingResult
+	local statePending=state.PendingMatch
+	local statePendingId=state.PendingMatchId
 	profile.WorldCupPendingMatch=nil
 	profile.WorldCupPendingResult=nil
 	state.PendingMatch=nil
@@ -217,12 +221,21 @@ function Service:_worldCupFinishResultCommit(player:Player,profile:any,state:any
 		player:SetAttribute("VTRLastWorldCupCommittedAt",os.time())
 		player:SetAttribute("VTRLastWorldCupCommittedScore",tostring(homeScore).."-"..tostring(awayScore))
 	end
-	if self._clearWorldCupRuntimeResult then self:_clearWorldCupRuntimeResult(player)end
 	local archiveOk,archiveErr=pcall(function()
 		self:_archiveWorldCup(profile)
 	end)
 	if not archiveOk then warn("[VTR WORLDCUP RESULT] archive failed after commit: "..tostring(archiveErr))end
-	if self.Profiles.Save then self.Profiles:Save(player,true)end
+	if self.Profiles.Save and not self.Profiles:Save(player,true)then
+		profile.WorldCup=state
+		profile.WorldCupPendingMatch=pendingMatch
+		profile.WorldCupPendingResult=pendingResult
+		state.PendingMatch=statePending
+		state.PendingMatchId=statePendingId
+		ended.WorldCupResultCommittedByUserId[player.UserId]=nil
+		ended.WorldCupResultCommitted=nil
+		return false
+	end
+	if self._clearWorldCupRuntimeResult then self:_clearWorldCupRuntimeResult(player)end
 	if self.Publish then
 		local progressionOk,progressionErr=pcall(function()
 			self.Publish(player,"Progression",self.Progression:GetClientData(player))
@@ -403,23 +416,20 @@ end
 
 function Service:_scheduleWorldCupResultRetry(player:Player,reason:string?)
 	if not player or player.Parent~=Players then return end
-	local delays={.75,2,5,10}
-	for _,delaySeconds in ipairs(delays)do
-		task.delay(delaySeconds,function()
-			if not player or player.Parent~=Players then return end
-			local profile=self.Profiles:GetProfile(player)
-			local persistedPending=profile and type(profile.WorldCupPendingResult)=="table"
-			if player:GetAttribute("VTRWorldCupResultPending")~=true and not persistedPending then return end
-			local ok,committed=pcall(function()
-				return self:_consumeWorldCupRuntimeResult(player,profile)
-			end)
-			if not ok then
-				warn("[VTR WORLDCUP RESULT] retry failed",player.Name,tostring(reason or"unknown"),tostring(committed))
-			elseif committed==true then
-				warn("[VTR WORLDCUP RESULT] retry committed pending result",player.Name,tostring(reason or"unknown"))
-			end
+	task.delay(1.5,function()
+		if not player or player.Parent~=Players then return end
+		local profile=self.Profiles:GetProfile(player)
+		local persistedPending=profile and type(profile.WorldCupPendingResult)=="table"
+		if player:GetAttribute("VTRWorldCupResultPending")~=true and not persistedPending then return end
+		local ok,committed=pcall(function()
+			return self:_consumeWorldCupRuntimeResult(player,profile)
 		end)
-	end
+		if not ok then
+			warn("[VTR WORLDCUP RESULT] retry failed",player.Name,tostring(reason or"unknown"),tostring(committed))
+		elseif committed==true then
+			warn("[VTR WORLDCUP RESULT] retry committed pending result",player.Name,tostring(reason or"unknown"))
+		end
+	end)
 end
 
 function Service:_commitCampaignWin(player:Player,teamId:string,tierIndex:number,replay:boolean?):any?

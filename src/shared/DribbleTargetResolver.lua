@@ -24,7 +24,7 @@ function Resolver.Resolve(input: any): any
 	baseDistance += (1 - control) * (sprinting and 0.46 or 0.24)
 	baseDistance += math.clamp(velocity.Magnitude * (sprinting and 0.052 or 0.028), 0, sprinting and 1.85 or 0.65)
 	local phase = math.clamp(tonumber(input.TouchPhase) or 0, 0, 1)
-	local pulse = math.sin(phase * math.pi) * (sprinting and 0.42 or 0.24)
+	local pulse = math.sin(phase * math.pi) * (sprinting and 1.15 or 0.48)
 	if actionLocked then pulse = 0 end
 	local turnPenalty = math.clamp((1 - turnDot) * 0.42, 0, 0.72)
 	local distance = math.max(radius * 1.28, baseDistance + pulse - turnPenalty)

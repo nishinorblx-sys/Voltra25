@@ -1153,6 +1153,8 @@ function Service:Start(player: Player, kind: string, restartTeam: string, locati
 	if kind == "Kickoff" then
 		taker:SetAttribute("VTRSetPieceTaker", true)
 		taker:SetAttribute("VTRSetPieceKind", "Kickoff")
+		self.RestartTaker=taker
+		self.RestartTeam=restartTeam
 	end
 	local takerRoot = taker:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local ballRadius=math.max(.35,self.World.Ball.Size.Y*.5)
@@ -1278,6 +1280,11 @@ function Service:Start(player: Player, kind: string, restartTeam: string, locati
 				)
 				return
 			end
+		end
+		if kind=="Kickoff" and self.World.Ball:GetAttribute("VTRRankedMatch")==true then
+			self.World.Ball:SetAttribute("VTRKickoffAwaitingPass",true)
+			if player and player.Parent then self.Remote:FireClient(player,{Type="KickoffReady",Taker=taker,Ball=self.World.Ball,Team=restartTeam})end
+			return
 		end
 		if kind=="FreeKick" and self.RestartMode=="LongFreeKick" and userControlled~=true then
 			local takerRoot=root(taker)

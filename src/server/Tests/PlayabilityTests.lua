@@ -2150,8 +2150,10 @@ function Tests.Run(): any
 		expectEqual(miss.Outcome, "TackleMiss", "Standing miss became a successful outcome")
 		local clean = Tackle.Resolve({Slide = false, StartPosition = Vector3.zero, EndPosition = Vector3.zero, BallPosition = Vector3.new(0, 0, 1), OwnerPosition = Vector3.new(0, 0, 1.4), Facing = Vector3.zAxis, OwnerFacing = Vector3.zAxis, Tackle = 99, Dribbling = 1, Strength = 99, OwnerBalance = 1, Stamina = 100, Exposure = 1})
 		expectEqual(clean.Outcome, "TackleWonPossession", "Clean standing tackle did not resolve once as a win")
-		local behind = Tackle.Resolve({Slide = false, RangeMultiplier = 4, StartPosition = Vector3.zero, EndPosition = Vector3.zero, BallPosition = Vector3.new(0, 0, -10), OwnerPosition = Vector3.new(0, 0, -10), Facing = Vector3.zAxis, OwnerFacing = -Vector3.zAxis, Tackle = 99, Dribbling = 1, Strength = 99, OwnerBalance = 1, Stamina = 100, Exposure = 1})
+		local behind = Tackle.Resolve({Slide = false, StartPosition = Vector3.zero, EndPosition = Vector3.zero, BallPosition = Vector3.new(0, 0, -4.5), OwnerPosition = Vector3.new(0, 0, -4.5), Facing = -Vector3.zAxis, OwnerFacing = -Vector3.zAxis, Tackle = 99, Dribbling = 1, Strength = 99, OwnerBalance = 1, Stamina = 100, Exposure = 1})
 		expect(behind.Outcome ~= "TackleMiss", "Standing tackle still required the carrier to be in front")
+		local impossible = Tackle.Resolve({Slide = false, RangeMultiplier = 4, StartPosition = Vector3.zero, EndPosition = Vector3.zero, BallPosition = Vector3.new(0, 0, 9), OwnerPosition = Vector3.new(0, 0, 9), Facing = Vector3.zAxis, OwnerFacing = Vector3.zAxis, Tackle = 99, Dribbling = 1, Strength = 99, OwnerBalance = 1, Stamina = 100, Exposure = 1})
+		expectEqual(impossible.Outcome, "TackleMiss", "Range multiplier allowed an impossible standing tackle")
 		local slide = Tackle.Resolve({Slide = true, StartPosition = Vector3.new(-6, 0, 0), EndPosition = Vector3.new(6, 0, 0), BallPosition = Vector3.zero, OwnerPosition = Vector3.new(0, 0, 1), Facing = -Vector3.xAxis, OwnerFacing = Vector3.zAxis, Tackle = 90, Dribbling = 20, Strength = 90, OwnerBalance = 30, Stamina = 100, Exposure = 1})
 		expect(slide.Outcome ~= "TackleMiss", "Slide path ignored contact between start and end")
 		local crossing = Tackle.Resolve({Slide = false, StartPosition = Vector3.new(-5, 0, 0), EndPosition = Vector3.new(5, 0, 0), BallStartPosition = Vector3.new(0, 0, -5), BallPosition = Vector3.new(0, 0, 5), OwnerStartPosition = Vector3.new(0, 0, -4), OwnerPosition = Vector3.new(0, 0, 6), Facing = Vector3.xAxis, OwnerFacing = Vector3.zAxis, Tackle = 90, Dribbling = 20, Strength = 90, OwnerBalance = 30, Stamina = 100, Exposure = 1})
@@ -2623,9 +2625,12 @@ function Tests.Run(): any
 
 	test("shared dribble target remains inside its legal envelope", function()
 		local result = DribbleTarget.Resolve({RootPosition = Vector3.new(10, 4, 20), RootLookVector = Vector3.zAxis, MoveVector = Vector3.new(1, 0, 1), HorizontalVelocity = Vector3.new(12, 0, 12), Sprinting = true, CloseControl = false, BallControl = 82, TurnDot = .7, TouchPhase = .35, BallRadius = 1, VerticalOffset = 2.45, ActionLocked = false})
+		local caught = DribbleTarget.Resolve({RootPosition = Vector3.new(10, 4, 20), RootLookVector = Vector3.zAxis, MoveVector = Vector3.new(1, 0, 1), HorizontalVelocity = Vector3.new(12, 0, 12), Sprinting = true, CloseControl = false, BallControl = 82, TurnDot = .7, TouchPhase = 0, BallRadius = 1, VerticalOffset = 2.45, ActionLocked = false})
 		expectEqual(result.Target, result.PredictedVisualTarget, "Client and server dribble targets diverged")
 		local horizontal = Vector3.new(result.Target.X - 10, 0, result.Target.Z - 20).Magnitude
-		expect(horizontal <= result.LegalEnvelope and result.HardRecoveryDistance <= 10, "Dribble target escaped legal correction envelope")
+		local caughtHorizontal = Vector3.new(caught.Target.X - 10, 0, caught.Target.Z - 20).Magnitude
+		expect(horizontal > caughtHorizontal + .5, "Sprint touch cycle did not push the ball into running space")
+		expect(horizontal <= result.LegalEnvelope and result.HardRecoveryDistance <= 13, "Dribble target escaped legal correction envelope")
 	end)
 
 	test("ball visual destruction restores exact original state", function()

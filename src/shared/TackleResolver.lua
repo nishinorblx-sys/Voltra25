@@ -23,8 +23,9 @@ end
 
 function Resolver.Resolve(input: any): any
 	local slide = input.Slide == true
-	local rangeMultiplier = math.clamp(tonumber(input.RangeMultiplier) or 1, 1, 4)
-	local reach = ((slide and GameplayConfig.Ball.SlideTackleRange or GameplayConfig.Ball.StandingTackleRange) + (slide and 0.9 or 1.35)) * rangeMultiplier
+	local rangeMultiplier = math.clamp(tonumber(input.RangeMultiplier) or 1, 0.85, 1.15)
+	local configuredReach = slide and GameplayConfig.Ball.SlideTackleRange or GameplayConfig.Ball.StandingTackleRange
+	local reach = math.min(configuredReach, slide and 7.25 or 5.5) * rangeMultiplier
 	local start = typeof(input.StartPosition) == "Vector3" and input.StartPosition or Vector3.zero
 	local finish = typeof(input.EndPosition) == "Vector3" and input.EndPosition or start
 	local ballPosition = typeof(input.BallPosition) == "Vector3" and input.BallPosition or finish
@@ -37,11 +38,12 @@ function Resolver.Resolve(input: any): any
 	local extendedFinish=finish+(slide and(facing.Magnitude>.01 and facing.Unit or Vector3.zAxis)*2.2 or Vector3.zero)
 	local ballContactDistance=synchronizedSweepDistance(start,extendedFinish,ballStart,ballPosition)
 	local bodyDistance=synchronizedSweepDistance(start,finish,ownerStart,ownerPosition)
+	local contactDistance=math.min(ballContactDistance,bodyDistance+(slide and 1.9 or 1.45))
 	local ownerFacing = typeof(input.OwnerFacing) == "Vector3" and flat(input.OwnerFacing) or Vector3.zAxis
 	local toTackler = flat(finish - ownerPosition)
 	local approachDot = ownerFacing.Magnitude > 0.01 and toTackler.Magnitude > 0.01 and ownerFacing.Unit:Dot(toTackler.Unit) or 0
 	local approach = approachDot < -0.35 and "Behind" or approachDot > 0.35 and "Front" or "Side"
-	if ballContactDistance > reach or (slide and facingDot < -0.32) then
+	if contactDistance > reach or bodyDistance>reach+(slide and 1.1 or .7) or (slide and facingDot < -0.32) then
 		return {Outcome = "TackleMiss", Quality = 0, Approach = approach, BallDistance = ballContactDistance, GeometryBand = "Outside"}
 	end
 	local tackle = math.clamp((tonumber(input.Tackle) or 55) / 100, 0.1, 0.99)
@@ -50,7 +52,7 @@ function Resolver.Resolve(input: any): any
 	local balance = math.clamp((tonumber(input.OwnerBalance) or 60) / 100, 0.1, 0.99)
 	local stamina = math.clamp((tonumber(input.Stamina) or 100) / 100, 0, 1)
 	local exposure = math.clamp(tonumber(input.Exposure) or 0.45, 0, 1)
-	local timing = math.clamp(1 - ballContactDistance / reach, 0, 1)
+	local timing = math.clamp(1 - contactDistance / reach, 0, 1)
 	local directionalQuality = slide and math.max(0, facingDot) or 1
 	local quality = timing * 0.34 + directionalQuality * 0.17 + tackle * 0.23 + strength * 0.1 + stamina * 0.08 + exposure * 0.18 - dribbling * 0.13 - balance * 0.08
 	if input.ActiveSkill == true then quality -= 0.25 end
