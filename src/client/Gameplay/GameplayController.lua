@@ -840,12 +840,9 @@ end
 function Controller:_stickGoalShotPayload(root:BasePart,kind:string?,charge:number?):any?
 	if not self.Camera or not self.Camera.PitchCFrame then return nil end
 	local vector=self.Input and self.Input:MobileAimVector(kind or"Shot")or nil
+	if not vector or vector.Magnitude<=.08 then return nil end
 	local goalSign=self:_practiceGoalSign()
-	local current=nil
-	if vector and vector.Magnitude>.08 then
-		current=vector
-	end
-	local position=goalPointFromStick(self.Camera.PitchCFrame,self.Camera.Width or 76,self.Camera.Length or 742,goalSign,current,self.GamepadShotAimPoint or self.PracticeAimPoint)
+	local position=goalPointFromStick(self.Camera.PitchCFrame,self.Camera.Width or 76,self.Camera.Length or 742,goalSign,vector,self.GamepadShotAimPoint or self.PracticeAimPoint)
 	self.GamepadShotAimPoint=position
 	if self.PracticeMode then
 		self.PracticeAimPoint=position
@@ -855,6 +852,34 @@ function Controller:_stickGoalShotPayload(root:BasePart,kind:string?,charge:numb
 	local direction=offset.Magnitude>.01 and offset.Unit or self.Camera:Aim("Shot")
 	if self.GoalTarget then self.GoalTarget:Lock(position)end
 	return{Direction=direction,Position=position,GoalTarget=true,TargetModel=nil}
+end
+
+function Controller:_directionalStickShotPayload(root:BasePart,kind:string?,charge:number?):any?
+	local camera=workspace.CurrentCamera
+	local direction=nil
+	local vector=self.Input and self.Input.Move and self.Input:Move()or Vector2.zero
+	if camera and vector.Magnitude>.08 then
+		local look=Vector3.new(camera.CFrame.LookVector.X,0,camera.CFrame.LookVector.Z)
+		local right=Vector3.new(camera.CFrame.RightVector.X,0,camera.CFrame.RightVector.Z)
+		if look.Magnitude<.01 then look=Vector3.new(0,0,-1)end
+		if right.Magnitude<.01 then right=Vector3.new(1,0,0)end
+		local world=right.Unit*vector.X+look.Unit*vector.Y
+		if world.Magnitude>.01 then direction=world.Unit end
+	end
+	if not direction then
+		local forward=Vector3.new(root.CFrame.LookVector.X,0,root.CFrame.LookVector.Z)
+		if forward.Magnitude>.01 then
+			direction=forward.Unit
+		elseif self.Camera and self.Camera.Aim then
+			direction=self.Camera:Aim(kind or"Shot")
+		else
+			direction=Vector3.new(0,0,-1)
+		end
+	end
+	local amount=math.clamp(charge or 0,0,1)
+	local position=root.Position+direction*(90+amount*80)
+	if self.GoalTarget then self.GoalTarget:Unlock()end
+	return{Direction=direction,Position=position,GoalTarget=false,TargetModel=nil}
 end
 
 function Controller:_mobileAimPayload(kind:string?,charge:number?,root:BasePart):any?
@@ -891,7 +916,8 @@ function Controller:_mobileAimPayload(kind:string?,charge:number?,root:BasePart)
 	if UserInputService.TouchEnabled and (kind=="Shot"or kind=="GamepadShot") then
 		local wallPayload=self:_mobileWallAimPayload(root,kind,charge)
 		if wallPayload then return wallPayload end
-		return self:_stickGoalShotPayload(root,kind,charge)
+		local stickPayload=self:_stickGoalShotPayload(root,kind,charge)
+		return stickPayload or self:_directionalStickShotPayload(root,kind,charge)
 	end
 	if not vector or vector.Magnitude<=0.08 then return nil end
 	if kind=="Pass"then
@@ -950,27 +976,8 @@ function Controller:_aimPayload(kind:string?,shotCharge:number?):any
 	if root and (kind=="Shot"or kind=="GamepadShot") and self:_useStickShotAim() then
 		local stickPayload=self:_stickGoalShotPayload(root,kind,shotCharge)
 		if stickPayload then return stickPayload end
-	end
-	if root and kind=="GamepadShot"then
-		local pitch=self.Camera and self.Camera.PitchCFrame
-		local length=self.Camera and self.Camera.Length or 742
-		if pitch then
-			local half=tonumber(workspace:GetAttribute("VTRMatchHalf"))or 1
-			local team=tostring(self.ActiveModel and self.ActiveModel:GetAttribute("VTRTeam")or"Home")
-			local playSign=self.ActiveModel and self.ActiveModel:GetAttribute("VTRFiveVFive")==true and tonumber(workspace:GetAttribute(team=="Away"and"VTRPlayAwayAimGoalSign"or"VTRPlayHomeAimGoalSign"))or nil
-			local attackSign=playSign and(playSign>=0 and 1 or-1)or(team=="Home"and(half>=2 and 1 or-1)or(half>=2 and-1 or 1))
-			local goalCenter=pitch:PointToWorldSpace(Vector3.new(0,3,attackSign*length*.5))
-			local goalDirection=Vector3.new(goalCenter.X-root.Position.X,0,goalCenter.Z-root.Position.Z)
-			local runner=Vector3.new(root.AssemblyLinearVelocity.X,0,root.AssemblyLinearVelocity.Z)
-			if runner.Magnitude<1 then runner=Vector3.new(root.CFrame.LookVector.X,0,root.CFrame.LookVector.Z)end
-			local side=runner.Magnitude>.05 and runner.Unit:Dot(pitch.RightVector)>=0 and 1 or -1
-			local high=goalDirection.Magnitude>.05 and runner.Magnitude>.05 and runner.Unit:Dot(goalDirection.Unit)>0.55
-			local target=pitch:PointToWorldSpace(Vector3.new(side*11,high and 6.2 or 2.45,attackSign*length*.5))
-			local offset=Vector3.new(target.X-root.Position.X,0,target.Z-root.Position.Z)
-			local direction=offset.Magnitude>.01 and offset.Unit or self.Camera:Aim("Shot")
-			local goalTarget=offset.Magnitude<=200
-			if goalTarget and self.GoalTarget then self.GoalTarget:Lock(target)end
-			return{Direction=direction,Position=target,GoalTarget=goalTarget,TargetModel=nil}
+		if tostring(UserInputService:GetLastInputType()):find("Gamepad")~=nil then
+			return self:_directionalStickShotPayload(root,kind,shotCharge)
 		end
 	end
 	local position=self.MouseAim:GetAimWorldPosition();local switchTarget=kind=="Switch"and self:_reticleSwitchTarget(position)or nil
@@ -2331,6 +2338,13 @@ function Controller:_update(dt:number)
 			aimPosition=stickPreview.Position
 			aimingAtGoal=true
 			shotOnTarget=true
+		end
+	elseif root and (previewKind=="Shot"or previewKind=="GamepadShot") and tostring(UserInputService:GetLastInputType()):find("Gamepad")~=nil then
+		local stickPreview=self:_stickGoalShotPayload(root,previewKind,charge)or self:_directionalStickShotPayload(root,previewKind,charge)
+		if stickPreview then
+			aimPosition=stickPreview.Position
+			aimingAtGoal=stickPreview.GoalTarget==true
+			shotOnTarget=stickPreview.GoalTarget==true
 		end
 	end
 	if (self.PracticeMode or self.TutorialShootingMode==true) and root and hasBall and not aimingAtGoal then

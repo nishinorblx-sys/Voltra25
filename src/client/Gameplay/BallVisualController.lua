@@ -7,6 +7,8 @@ local MatchVisualCleanupService = require(script.Parent.Parent.Services.MatchVis
 
 local Controller = {}
 Controller.__index = Controller
+local POSSESSION_VISUAL_ATTRIBUTE = "VTRCopiedPossessionBallVisual"
+local CLIENT_FALLBACK_VISUAL_ATTRIBUTE = "VTRClientFallbackBallVisual"
 
 local function ballModel(ball: BasePart): Model?
 	local parent = ball.Parent
@@ -19,6 +21,87 @@ end
 
 local function isEnabledVisual(instance: Instance): boolean
 	return instance:IsA("Trail") or instance:IsA("Beam") or instance:IsA("ParticleEmitter") or instance:IsA("Smoke") or instance:IsA("Fire") or instance:IsA("Sparkles") or instance:IsA("SurfaceGui") or instance:IsA("BillboardGui")
+end
+
+local function isSurfaceVisual(instance: Instance): boolean
+	return instance:IsA("Decal")
+		or instance:IsA("Texture")
+		or instance:IsA("SurfaceAppearance")
+		or instance:IsA("SpecialMesh")
+end
+
+local function templateVisualRoot(): BasePart?
+	local template = ReplicatedStorage:FindFirstChild("BallTemplate")
+	if template and template:IsA("BasePart") then
+		return template
+	end
+	if template and template:IsA("Model") then
+		return template.PrimaryPart or template:FindFirstChildWhichIsA("BasePart", true)
+	end
+	return nil
+end
+
+local function countSurfaceVisuals(root: BasePart, ignoredAttribute: string?): number
+	local count = 0
+	for _, child in root:GetChildren() do
+		if isSurfaceVisual(child) and (not ignoredAttribute or child:GetAttribute(ignoredAttribute) ~= true) then
+			count += 1
+		end
+	end
+	return count
+end
+
+local function clearCopiedSurfaceVisuals(target: BasePart, attribute: string)
+	for _, child in target:GetChildren() do
+		if isSurfaceVisual(child) and child:GetAttribute(attribute) == true then
+			child:Destroy()
+		end
+	end
+end
+
+local function copySurfaceVisuals(source: BasePart, target: BasePart, attribute: string): number
+	clearCopiedSurfaceVisuals(target, attribute)
+	local copied = 0
+	for _, child in source:GetChildren() do
+		if isSurfaceVisual(child) then
+			local visual = child:Clone()
+			visual:SetAttribute(attribute, true)
+			visual.Parent = target
+			copied += 1
+		end
+	end
+	return copied
+end
+
+local function ensureClientBallFallbackVisuals(ball: BasePart)
+	if countSurfaceVisuals(ball, CLIENT_FALLBACK_VISUAL_ATTRIBUTE) > 0 then
+		clearCopiedSurfaceVisuals(ball, CLIENT_FALLBACK_VISUAL_ATTRIBUTE)
+		return
+	end
+	if countSurfaceVisuals(ball, nil) > 0 then
+		return
+	end
+	local templateRoot = templateVisualRoot()
+	if templateRoot then
+		copySurfaceVisuals(templateRoot, ball, CLIENT_FALLBACK_VISUAL_ATTRIBUTE)
+	end
+end
+
+local function copyBallSurfaceVisuals(source: BasePart, target: BasePart)
+	clearCopiedSurfaceVisuals(target, POSSESSION_VISUAL_ATTRIBUTE)
+	target.Color = source.Color
+	target.Material = source.Material
+	target.Transparency = source.Transparency
+	if target:IsA("Part") and source:IsA("Part") then
+		target.Shape = source.Shape
+	end
+	local copied = copySurfaceVisuals(source, target, POSSESSION_VISUAL_ATTRIBUTE)
+	if copied == 0 then
+		local templateRoot = templateVisualRoot()
+		if templateRoot then
+			copySurfaceVisuals(templateRoot, target, POSSESSION_VISUAL_ATTRIBUTE)
+		end
+	end
 end
 
 local function isolateVisualPart(part: BasePart)
@@ -140,6 +223,13 @@ function Controller.new(ball: BasePart, model: Model)
 			local state = self.OriginalStateByInstance[addition]
 			if state and self.ServerAuthoritativeVisual ~= true then self:_hideOriginalState(state) end
 		end
+		if isSurfaceVisual(descendant) and descendant:GetAttribute(CLIENT_FALLBACK_VISUAL_ATTRIBUTE) ~= true and descendant:GetAttribute(POSSESSION_VISUAL_ATTRIBUTE) ~= true then
+			clearCopiedSurfaceVisuals(self.Ball, CLIENT_FALLBACK_VISUAL_ATTRIBUTE)
+			if self.LocalDribbleVisual then
+				copyBallSurfaceVisuals(self.Ball, self.LocalDribbleVisual)
+				self:_hideOriginal()
+			end
+		end
 	end)
 	return self
 end
@@ -158,6 +248,7 @@ function Controller:_createVisual()
 	self.ServerAuthoritativeVisual = true
 	self.Visual = self.Ball
 	self.VisualModel = nil
+	ensureClientBallFallbackVisuals(self.Ball)
 	self:_refreshRaycastExclusions()
 	local trailRoot=self.Visual
 	if trailRoot then
@@ -173,8 +264,14 @@ function Controller:_createVisual()
 end
 
 function Controller:_enableLocalDribbleVisual()
-	if self.LocalDribbleVisual and self.LocalDribbleVisual.Parent then return end
+	if self.LocalDribbleVisual and self.LocalDribbleVisual.Parent then
+		ensureClientBallFallbackVisuals(self.Ball)
+		copyBallSurfaceVisuals(self.Ball, self.LocalDribbleVisual)
+		self:_hideOriginal()
+		return
+	end
 	self:_restoreOriginal()
+	ensureClientBallFallbackVisuals(self.Ball)
 	if self.VisualModel then self.VisualModel:Destroy();self.VisualModel=nil end
 	if self.Visual and self.Visual~=self.Ball then self.Visual:Destroy()end
 	local visual=Instance.new("Part")
@@ -182,11 +279,12 @@ function Controller:_enableLocalDribbleVisual()
 	visual.Shape=self.Ball:IsA("Part")and self.Ball.Shape or Enum.PartType.Ball
 	visual.Size=self.Ball.Size
 	visual.CFrame=self.Ball.CFrame
-	visual.Color=Color3.new(1,1,1)
-	visual.Material=Enum.Material.SmoothPlastic
-	visual.Transparency=0
+	visual.Color=self.Ball.Color
+	visual.Material=self.Ball.Material
+	visual.Transparency=self.Ball.Transparency
 	visual.LocalTransparencyModifier=0
 	visual.CastShadow=true
+	copyBallSurfaceVisuals(self.Ball, visual)
 	isolateVisualPart(visual)
 	visual.Parent=workspace
 	MatchVisualCleanupService.RegisterTemporary(visual)

@@ -34,20 +34,60 @@ local function isDescendantOfAny(instance: Instance, containers: {Instance}): bo
 	return false
 end
 
-local function collectTeamModels(teamModels: any): {Instance}
+local function replayTeam(model: Instance?): string?
+	if not model or not model:IsA("Model") then return nil end
+	local team = tostring(model:GetAttribute("VTRTeam") or "")
+	return (team == "Home" or team == "Away") and team or nil
+end
+
+local function isReplayFootballer(model: Instance?): boolean
+	return replayTeam(model) ~= nil and model:FindFirstChild("HumanoidRootPart") ~= nil and model:FindFirstChildOfClass("Humanoid") ~= nil
+end
+
+local function footballerAncestor(instance: Instance?): Model?
+	local current: Instance? = instance
+	while current and current ~= workspace do
+		if current:IsA("Model") and isReplayFootballer(current) then
+			return current
+		end
+		current = current.Parent
+	end
+	return nil
+end
+
+local function addReplayModel(active: {Instance}, seen: {[Instance]: boolean}, model: Instance?): boolean
+	if typeof(model) ~= "Instance" or not model:IsA("Model") or not model.Parent or seen[model] then return false end
+	if not isReplayFootballer(model) then return false end
+	seen[model] = true
+	table.insert(active, model)
+	return true
+end
+
+local function collectTeamModels(teamModels: any, world: Instance?): ({Instance}, {[string]: number})
 	local active: {Instance} = {}
+	local seen: {[Instance]: boolean} = {}
+	local counts = {Home = 0, Away = 0}
 	for _, sideModels in teamModels or {} do
 		for _, model in sideModels do
-			if typeof(model) == "Instance" and model:IsA("Model") then
-				table.insert(active, model)
+			if addReplayModel(active, seen, model) then
+				local team = replayTeam(model)
+				if team then counts[team] += 1 end
 			end
 		end
 	end
-	return active
+	if world then
+		for _, descendant in world:GetDescendants() do
+			if descendant:IsA("Model") and addReplayModel(active, seen, descendant) then
+				local team = replayTeam(descendant)
+				if team then counts[team] += 1 end
+			end
+		end
+	end
+	return active, counts
 end
 
 local function addStaticPart(static: {Instance}, seen: {[Instance]: boolean}, part: BasePart, activeModels: {Instance}, ball: BasePart?)
-	if seen[part] or part == ball or isDescendantOfAny(part, activeModels) then return end
+	if seen[part] or part == ball or isDescendantOfAny(part, activeModels) or footballerAncestor(part) then return end
 	seen[part] = true
 	table.insert(static, part)
 end
@@ -88,8 +128,20 @@ function Controller.new(data: any, ball: BasePart)
 	self.ReplayMaximumSeconds = math.max(self.ReplaySeconds, tonumber(self.Format.ReplayMaximumSeconds) or 6)
 	self.ShotSlowWindow = math.min(.45, self.ReplaySeconds * .12)
 	self.Ball = ball
-	self.World = workspace:FindFirstChild(tostring(data.WorldName or ""))
-	self.ActiveModels = collectTeamModels(data.TeamModels)
+	self.WorldName = tostring(data.WorldName or "")
+	self.World = workspace:FindFirstChild(self.WorldName)
+	self.PitchCFrame = data.PitchCFrame
+	self.PitchWidth = data.PitchWidth
+	self.PitchLength = data.PitchLength
+	self.TeamModels = data.TeamModels
+	self.ExpectedTeamCounts = {
+		Home = math.max(tonumber(data.HomeLineup and #data.HomeLineup) or 0, tonumber(data.TeamModels and data.TeamModels.Home and #data.TeamModels.Home) or 0),
+		Away = math.max(tonumber(data.AwayLineup and #data.AwayLineup) or 0, tonumber(data.TeamModels and data.TeamModels.Away and #data.TeamModels.Away) or 0),
+	}
+	self.ActiveModels = {}
+	self.ActiveModelSeen = {}
+	self.TeamModelCounts = {Home = 0, Away = 0}
+	self:_refreshActiveModels(true)
 	local ballContainer = ball.Parent and ball.Parent:IsA("Model") and ball.Parent or ball
 	table.insert(self.ActiveModels, ballContainer)
 	if workspace.CurrentCamera then
@@ -101,19 +153,54 @@ function Controller.new(data: any, ball: BasePart)
 	return self
 end
 
+function Controller:_refreshActiveModels(force: boolean?): boolean
+	if not self.World and self.WorldName ~= "" then
+		self.World = workspace:FindFirstChild(self.WorldName)
+	end
+	local found, counts = collectTeamModels(self.TeamModels, self.World)
+	local changed = false
+	for _, model in found do
+		if force or not self.ActiveModelSeen[model] then
+			self.ActiveModelSeen[model] = true
+			if not table.find(self.ActiveModels, model) then
+				table.insert(self.ActiveModels, model)
+				changed = true
+			end
+		end
+	end
+	self.TeamModelCounts = counts
+	return changed
+end
+
 function Controller:_startRecording()
 	if self.Replay then
 		self.Replay:Destroy()
 	end
+	if self.ModelRefreshConnection then
+		self.ModelRefreshConnection:Disconnect()
+		self.ModelRefreshConnection = nil
+	end
+	self:_refreshActiveModels(true)
+	self.StaticModels = collectStaticParts(self.World, self.ActiveModels, self.Ball, self.PitchCFrame, self.PitchWidth, self.PitchLength)
 	self.Replay = Replay.New({
 		FrameFrequency = 3,
 		Rounding = 3,
 		MaxReplayTime = math.max(6, self.ReplayMaximumSeconds + 2),
 	}, self.ActiveModels, self.StaticModels)
 	self.Replay:StartRecording()
+	local refreshAccumulator = 0
+	self.ModelRefreshConnection = RunService.Heartbeat:Connect(function(dt)
+		refreshAccumulator += dt
+		if refreshAccumulator < .35 then return end
+		refreshAccumulator = 0
+		if self.Replay and self.Replay.Recording then
+			self:_refreshActiveModels()
+		end
+	end)
 end
 
 function Controller:MarkSetPieceStarted(kind: string?)
+	self:_refreshActiveModels()
 	if not kind or not SET_PIECE_KINDS[kind] then return end
 	local replay = self.Replay
 	if not replay or not replay.Recording then return end
@@ -122,6 +209,7 @@ function Controller:MarkSetPieceStarted(kind: string?)
 end
 
 function Controller:MarkShot(actor: Model?)
+	self:_refreshActiveModels()
 	local replay = self.Replay
 	if not replay or not replay.Recording then return end
 	self.LastShotReplayTime = replay.ReplayTime
@@ -129,6 +217,7 @@ function Controller:MarkShot(actor: Model?)
 end
 
 function Controller:SealGoalClip()
+	self:_refreshActiveModels()
 	local replay = self.Replay
 	if not replay or not replay.Recording or replay.ReplayFrameCount < 2 then return end
 	replay:StopRecording()
@@ -461,6 +550,10 @@ end
 
 function Controller:Destroy()
 	self.Destroyed = true
+	if self.ModelRefreshConnection then
+		self.ModelRefreshConnection:Disconnect()
+		self.ModelRefreshConnection = nil
+	end
 	if self.Replay then
 		self.Replay:Destroy()
 		self.Replay = nil

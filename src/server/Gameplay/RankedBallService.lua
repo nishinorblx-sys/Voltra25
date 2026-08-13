@@ -18,6 +18,7 @@ local BallCurveService = require(script.Parent.BallCurveService)
 local PassArrivalPlanner = require(script.Parent.PassArrivalPlanner)
 local PassInterceptService = require(script.Parent.PassInterceptService)
 local FreeKickTrajectory = require(ReplicatedStorage.VTR.Shared.FreeKickTrajectory)
+local FinesseShotTrajectory = require(ReplicatedStorage.VTR.Shared.FinesseShotTrajectory)
 local AIPassingDecisionService = require(script.Parent.AIPassingDecisionService)
 local BallTrajectory = require(ReplicatedStorage.VTR.Shared.BallTrajectory)
 local BallContactResolver = require(ReplicatedStorage.VTR.Shared.BallContactResolver)
@@ -871,7 +872,7 @@ function Service:_resolveTargetedShot(model: Model, intendedTarget: Vector3, cha
 	}
 end
 
-function Service:_shotVelocity(model: Model, direction: Vector3, charge: number, targetPoint:Vector3?): Vector3
+function Service:_shotVelocity(model: Model, direction: Vector3, charge: number, targetPoint:Vector3?, preferredSpeedScale:number?): Vector3
 	local modelRoot = self:_root(model)
 	local team = model:GetAttribute("VTRTeam")
 	local pressure = self:_pressure(model)
@@ -881,6 +882,7 @@ function Service:_shotVelocity(model: Model, direction: Vector3, charge: number,
 	local weakFoot = math.clamp(tonumber(model:GetAttribute("WeakFoot")) or 3, 1, 5)
 	local powerScale = VTRShotPowerModel.SpeedScale(charge) * shotPowerScaleFor(model, shooting)
 	local shotSpeed = (Config.Ball.ShotMinSpeed + (Config.Ball.ShotMaxSpeed - Config.Ball.ShotMinSpeed) * powerScale) * (0.92 + shooting / 950)
+	shotSpeed *= math.clamp(preferredSpeedScale or 1, .45, 1.75)
 	if targetPoint then
 		if model:GetAttribute("VTRSetPieceTaker")==true and tostring(model:GetAttribute("VTRSetPieceKind") or "")=="FreeKick" then
 			local origin=self.Ball.Position
@@ -1240,6 +1242,7 @@ function Service:Kick(model: Model, kind: string, direction: Vector3, charge: nu
 	local amount = math.clamp(charge or 0, 0, 1)
 	local rawShotPower = amount
 	local velocity: Vector3
+	local preserveSolvedVelocity = false
 	local shotVariant="Normal"
 	local practiceShotPowerScale=kind=="Shot"and math.clamp(tonumber(model:GetAttribute("VTRPracticeShotPower"))or 1,.55,1.55)or 1
 	if kind=="Shot"then
@@ -1357,16 +1360,22 @@ function Service:Kick(model: Model, kind: string, direction: Vector3, charge: nu
 			end
 		end
 		local shotDirection = executedTarget and modelRoot and (executedTarget - modelRoot.Position) or direction
-		velocity = self:_shotVelocity(model, shotDirection, amount,executedTarget)
 		local shotSpeedScale=math.clamp(tonumber(model:GetAttribute("VTRPracticeShotSpeed"))or 1,.45,1.75)
 		local liftScale=math.clamp(tonumber(model:GetAttribute("VTRPracticeShotLift"))or 1,.45,1.75)
 		local curveScale=math.clamp(tonumber(model:GetAttribute("VTRPracticeShotCurve"))or 1,.45,1.75)
 		local powerVelocityScale=math.clamp(1+(practiceShotPowerScale-1)*.65,.7,1.36)
-		if powerVelocityScale~=1 then velocity*=powerVelocityScale end
-		if shotSpeedScale~=1 then velocity*=shotSpeedScale end
-		if liftScale~=1 then velocity+=Vector3.yAxis*((liftScale-1)*22*math.clamp(amount,.2,1))end
-		if curveScale~=1 then local shotFlat=flat(shotDirection);local lateralAxis=shotFlat.Magnitude>.05 and Vector3.new(-shotFlat.Z,0,shotFlat.X).Unit or Vector3.xAxis;velocity+=lateralAxis*((curveScale-1)*28*math.clamp(amount,.2,1))end
-		if finesseShot then
+		local targetedFinesse=finesseShot and executedTarget~=nil and not directFreeKick and shotType~="Penalty"
+		local finesseCurveStat=shotStat(model,"Curve","SHO",60)
+		local finesseCurveAlpha=math.clamp((finesseCurveStat-1)/98,0,1)
+		local finessePreferredScale=targetedFinesse and math.clamp(powerVelocityScale*shotSpeedScale*(.9+finesseCurveAlpha*.08)*(1-(liftScale-1)*.08),.58,1.42) or nil
+		velocity = self:_shotVelocity(model, shotDirection, amount,executedTarget,finessePreferredScale)
+		if not targetedFinesse then
+			if powerVelocityScale~=1 then velocity*=powerVelocityScale end
+			if shotSpeedScale~=1 then velocity*=shotSpeedScale end
+			if liftScale~=1 then velocity+=Vector3.yAxis*((liftScale-1)*22*math.clamp(amount,.2,1))end
+			if curveScale~=1 then local shotFlat=flat(shotDirection);local lateralAxis=shotFlat.Magnitude>.05 and Vector3.new(-shotFlat.Z,0,shotFlat.X).Unit or Vector3.xAxis;velocity+=lateralAxis*((curveScale-1)*28*math.clamp(amount,.2,1))end
+		end
+		if finesseShot and not targetedFinesse then
 			local curveStat=shotStat(model,"Curve","SHO",60)
 			local curveAlpha=math.clamp((curveStat-1)/98,0,1)
 			local horizontal=Vector3.new(velocity.X,0,velocity.Z)
@@ -1420,12 +1429,35 @@ function Service:Kick(model: Model, kind: string, direction: Vector3, charge: nu
 			end
 		end
 		model:SetAttribute("VTRFinesseShot",finesseShot or nil)
-		if not freeKickTrajectory and not lowDrivenShot then
+		if targetedFinesse and not lowDrivenShot and executedTarget then
+			local shotActionId=tostring(os.clock())..":"..model.Name
+			self.Ball:SetAttribute("VTRShotActionId",shotActionId)
+			local plan=FinesseShotTrajectory.BuildPlan({
+				Origin=self.Ball.Position,
+				Target=executedTarget,
+				BaseVelocity=velocity,
+				MaxBallSpeed=Physics.MAX_BALL_SPEED,
+				CurveStat=finesseCurveStat,
+				Charge=amount,
+				FootSign=FinesseShotTrajectory.ResolveFootSign(model:GetAttribute("VTRShotFoot"),model:GetAttribute("PreferredFoot")),
+				PracticeCurve=tonumber(model:GetAttribute("VTRPracticeFinesseCurve")) or 0,
+				PracticeShotCurve=curveScale,
+				TargetTolerance=1.25,
+				ActionId=shotActionId,
+				ServiceKind="Ranked",
+			})
+			if plan then
+				self.Curve:StartFinessePlan(plan)
+				preserveSolvedVelocity=true
+			else
+				self.Curve:Stop()
+			end
+		elseif not freeKickTrajectory and not lowDrivenShot then
 			velocity+=self.Curve:StartShot(model,shotDirection,flightTime,executedTarget)
 		else
 			self.Curve:Stop()
 		end
-		if velocity.Magnitude > Physics.MAX_BALL_SPEED then velocity = velocity.Unit * Physics.MAX_BALL_SPEED end
+		if velocity.Magnitude > Physics.MAX_BALL_SPEED and not preserveSolvedVelocity then velocity = velocity.Unit * Physics.MAX_BALL_SPEED end
 		model:SetAttribute("VTRFreeKickTrajectoryActive",nil)
 		model:SetAttribute("VTRFreeKickEffectiveGravity",nil)
 		model:SetAttribute("VTRFinesseShot",nil)
@@ -1487,7 +1519,7 @@ function Service:Kick(model: Model, kind: string, direction: Vector3, charge: nu
 	else
 		return false
 	end
-	if velocity.Magnitude > Physics.MAX_BALL_SPEED then
+	if velocity.Magnitude > Physics.MAX_BALL_SPEED and not preserveSolvedVelocity then
 		velocity = velocity.Unit * Physics.MAX_BALL_SPEED
 	end
 	self:_touch(model)
@@ -1840,7 +1872,17 @@ function Service:_applyLoosePhysics(dt: number)
 	local angularDecay = math.exp(-Physics.ANGULAR_DAMPING * dt)
 	self.Ball.AssemblyAngularVelocity *= angularDecay
 	if self.Ball.AssemblyLinearVelocity.Magnitude > Physics.MAX_BALL_SPEED then
-		self.Ball.AssemblyLinearVelocity = self.Ball.AssemblyLinearVelocity.Unit * Physics.MAX_BALL_SPEED
+		local activeCurve=self.Curve and self.Curve.Active
+		local plan=activeCurve and activeCurve.Kind=="TargetedFinesse" and activeCurve.Plan or nil
+		if plan and FinesseShotTrajectory.ValidatePlan(plan) then
+			local current=self.Ball.AssemblyLinearVelocity
+			local lateral=current:Dot(plan.Outward)
+			local without=current-plan.Outward*lateral
+			local budget=math.sqrt(math.max(Physics.MAX_BALL_SPEED*Physics.MAX_BALL_SPEED-without.Magnitude*without.Magnitude,0))
+			self.Ball.AssemblyLinearVelocity=without+plan.Outward*math.clamp(lateral,-budget,budget)
+		else
+			self.Ball.AssemblyLinearVelocity = self.Ball.AssemblyLinearVelocity.Unit * Physics.MAX_BALL_SPEED
+		end
 	end
 end
 

@@ -1,0 +1,66 @@
+{
+  "ClassName": "Part",
+  "Properties": {
+    "Name": "BallTemplate",
+    "Shape": "Ball",
+    "Size": [2.35, 2.35, 2.35],
+    "Color": [245, 247, 242],
+    "Material": "SmoothPlastic",
+    "Anchored": true,
+    "CanCollide": false,
+    "CanTouch": false,
+    "CanQuery": false,
+    "Massless": false,
+    "Transparency": 0
+  },
+  "Children": [
+    {
+      "ClassName": "Decal",
+      "Properties": {
+        "Name": "SoccerBallFront",
+        "Face": "Front",
+        "Texture": "rbxassetid://447114306"
+      }
+    },
+    {
+      "ClassName": "Decal",
+      "Properties": {
+        "Name": "SoccerBallBack",
+        "Face": "Back",
+        "Texture": "rbxassetid://447114306"
+      }
+    },
+    {
+      "ClassName": "Decal",
+      "Properties": {
+        "Name": "SoccerBallLeft",
+        "Face": "Left",
+        "Texture": "rbxassetid://447114306"
+      }
+    },
+    {
+      "ClassName": "Decal",
+      "Properties": {
+        "Name": "SoccerBallRight",
+        "Face": "Right",
+        "Texture": "rbxassetid://447114306"
+      }
+    },
+    {
+      "ClassName": "Decal",
+      "Properties": {
+        "Name": "SoccerBallTop",
+        "Face": "Top",
+        "Texture": "rbxassetid://447114306"
+      }
+    },
+    {
+      "ClassName": "Decal",
+      "Properties": {
+        "Name": "SoccerBallBottom",
+        "Face": "Bottom",
+        "Texture": "rbxassetid://447114306"
+      }
+    }
+  ]
+}

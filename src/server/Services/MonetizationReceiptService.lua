@@ -103,6 +103,11 @@ local function syncOwnedAttributes(player: Player, profile: any)
 	for _, stadium in Catalog.Stadiums do
 		player:SetAttribute("VTROwnedStadium_" .. stadium.Id, has(profile.StoreOwnership.Stadiums, stadium.Id))
 	end
+	for _, pass in MonetizationConfig.GamePasses do
+		local owned = has(profile.StoreOwnership.GamePasses, pass.Id)
+		player:SetAttribute("VTRGamePass_" .. pass.Id, owned)
+		if pass.Id == "world_cup_2x_speed" then player:SetAttribute("VTRWorldCup2xSpeedPass", owned) end
+	end
 end
 
 function Service.new(profiles: any, inventory: any, progression: any, publish: (Player, string, any) -> ())
@@ -135,15 +140,28 @@ function Service:_grantStarCard(player: Player, profile: any)
 end
 
 function Service:_grantDailyDeal(player: Player, profile: any)
-	local roll = math.random(1, 100)
-	if roll <= 35 then
-		profile.Currency.Coins = math.min(EconomyConfig.MaximumCoins, profile.Currency.Coins + 12000)
-	elseif roll <= 58 then
-		profile.Currency.VoltraPoints = math.min(EconomyConfig.MaximumVoltraPoints, profile.Currency.VoltraPoints + 250)
-	elseif roll <= 82 then
-		if self.Inventory then self.Inventory:AddPack(player, "gold_pack", Catalog.Packs.gold_pack.Name, "DailyDeal", 1) end
-	else
-		grantCosmetic(profile, "goal_fx_smoke")
+	local totalWeight = 0
+	for _, reward in MonetizationConfig.DailyDealRewards do
+		totalWeight += math.max(0, tonumber(reward.Weight) or 0)
+	end
+	local roll = math.random() * math.max(totalWeight, 1)
+	local cursor = 0
+	for _, reward in MonetizationConfig.DailyDealRewards do
+		cursor += math.max(0, tonumber(reward.Weight) or 0)
+		if roll <= cursor then
+			if reward.Type == "Coins" then
+				profile.Currency.Coins = math.min(EconomyConfig.MaximumCoins, profile.Currency.Coins + math.max(0, tonumber(reward.Amount) or 0))
+			elseif reward.Type == "VoltraPoints" then
+				profile.Currency.VoltraPoints = math.min(EconomyConfig.MaximumVoltraPoints, profile.Currency.VoltraPoints + math.max(0, tonumber(reward.Amount) or 0))
+			elseif reward.Type == "Pack" then
+				local packId = tostring(reward.Item or "")
+				local pack = Catalog.Packs[packId]
+				if pack and self.Inventory then self.Inventory:AddPack(player, packId, pack.Name, "DailyDeal", 1) end
+			elseif reward.Type == "Cosmetic" then
+				grantCosmetic(profile, tostring(reward.Item or ""))
+			end
+			return
+		end
 	end
 end
 
@@ -174,10 +192,16 @@ function Service:_grantProduct(player: Player, profile: any, product: any)
 		end
 	elseif product.Kind == "CelebrationPack" then
 		local pool = product.Pool or {}
-		if #pool > 0 then
-			local awarded = tostring(pool[math.random(1, #pool)])
+		local available = {}
+		for _, id in pool do
+			if not has(profile.StoreOwnership.Cosmetics, tostring(id)) then
+				table.insert(available, tostring(id))
+			end
+		end
+		if #available > 0 then
+			local awarded = tostring(available[math.random(1, #available)])
 			grantCosmetic(profile, awarded)
-			celebrationPackRemote():FireClient(player, {PackId = product.Id, PackName = product.Name, Pool = pool, Awarded = awarded})
+			celebrationPackRemote():FireClient(player, {PackId = product.Id, PackName = product.Name, Pool = pool, Awarded = awarded, Remaining = math.max(0, #available - 1)})
 		end
 	elseif product.Kind == "DailyDeal" then
 		self:_grantDailyDeal(player, profile)
@@ -193,6 +217,7 @@ function Service:_grantGamePass(player: Player, profile: any, pass: any)
 	addUnique(profile.StoreOwnership.GamePasses, pass.Id)
 	player:SetAttribute("VTRGamePass_" .. pass.Id, true)
 	if pass.Id == "vip_pass" then player:SetAttribute("VTRVIP", true) end
+	if pass.Id == "world_cup_2x_speed" then player:SetAttribute("VTRWorldCup2xSpeedPass", true) end
 	for _, id in pass.Unlocks or {} do
 		if findCosmetic(id) then
 			grantCosmetic(profile, id)

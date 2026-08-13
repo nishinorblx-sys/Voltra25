@@ -14,7 +14,8 @@ function CurrencyBar.new(currencies: {any}): Frame
 	local frame = Instance.new("Frame")
 	frame.Name = "CurrencyBar"
 	frame.BackgroundTransparency = 1
-	frame.Size = UDim2.fromOffset(210, 44)
+	frame.AutomaticSize = Enum.AutomaticSize.X
+	frame.Size = UDim2.fromOffset(0, 44)
 	local layout = Instance.new("UIListLayout")
 	layout.FillDirection = Enum.FillDirection.Horizontal
 	layout.HorizontalAlignment = Enum.HorizontalAlignment.Right
@@ -53,6 +54,11 @@ function CurrencyBar.new(currencies: {any}): Frame
 		label.TextColor3 = currency.Color or Theme.Colors.Silver
 		label.TextSize = 11
 		label.Font = Theme.Fonts.Strong
+		label.TextScaled = true
+		local constraint = Instance.new("UITextSizeConstraint")
+		constraint.MinTextSize = 9
+		constraint.MaxTextSize = 12
+		constraint.Parent = label
 		label.Parent = holder
 		label:SetAttribute("VTRCurrencyPrefix", prefix ~= "" and (prefix .. "  ") or "")
 		AnimatedNumber.play(label, tonumber(currency.Value) or 0, {Prefix = label:GetAttribute("VTRCurrencyPrefix")})

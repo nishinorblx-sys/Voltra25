@@ -67,6 +67,7 @@ function Button.new(props: Props): TextButton
 	instance.Text = string.upper(props.Text)
 	instance.TextSize = 12
 	instance.Font = Theme.Fonts.Strong
+	instance.TextWrapped = true
 	instance.Selectable = true
 	instance:SetAttribute("VTRPrimary", props.Variant == "Primary")
 	instance:SetAttribute("VTRDanger", props.Variant == "Danger")
@@ -89,6 +90,13 @@ function Button.new(props: Props): TextButton
 	local scale = Instance.new("UIScale")
 	scale.Name = "ButtonMotionScale"
 	scale.Parent = instance
+	local textConstraint = Instance.new("UITextSizeConstraint")
+	textConstraint.MinTextSize = 9
+	textConstraint.MaxTextSize = 13
+	textConstraint.Parent = instance
+	local sizeConstraint = Instance.new("UISizeConstraint")
+	sizeConstraint.MinSize = Vector2.new(props.Variant == "Compact" and 32 or 40, props.Variant == "Compact" and 28 or 36)
+	sizeConstraint.Parent = instance
 
 	local hovered = false
 	local focused = false

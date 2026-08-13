@@ -1281,11 +1281,6 @@ function Service:Start(player: Player, kind: string, restartTeam: string, locati
 				return
 			end
 		end
-		if kind=="Kickoff" and self.World.Ball:GetAttribute("VTRRankedMatch")==true then
-			self.World.Ball:SetAttribute("VTRKickoffAwaitingPass",true)
-			if player and player.Parent then self.Remote:FireClient(player,{Type="KickoffReady",Taker=taker,Ball=self.World.Ball,Team=restartTeam})end
-			return
-		end
 		if kind=="FreeKick" and self.RestartMode=="LongFreeKick" and userControlled~=true then
 			local takerRoot=root(taker)
 			local best:Model?=nil;local bestScore=-math.huge
@@ -1334,6 +1329,44 @@ function Service:Start(player: Player, kind: string, restartTeam: string, locati
 					if partnerRoot then partnerRoot.Anchored=false end
 					primeSetPieceReceiver(taker,kickoffPartner,target,"Ground",.08,.9)
 					local released=self.BallService:Kick(taker,"Pass",target-takerRoot.Position,.16,kickoffPartner,"Ground",offset.Magnitude,target)
+					if not released and kind=="Kickoff" and self.World.Ball:GetAttribute("VTRRankedMatch")==true then
+						self.Possession:ForcePickup(taker)
+						if self.BallService and self.BallService.Last then self.BallService.Last[taker]={}end
+						released=self.BallService:Kick(taker,"Pass",target-takerRoot.Position,.18,kickoffPartner,"Ground",offset.Magnitude,target)
+					end
+					if not released and kind=="Kickoff" and self.World.Ball:GetAttribute("VTRRankedMatch")==true then
+						local velocity=offset.Unit*math.clamp(offset.Magnitude*2.8,42,62)+Vector3.yAxis*1.8
+						self.World.Ball.Anchored=false
+						self.World.Ball.CanCollide=true
+						self.World.Ball.CanTouch=true
+						self.World.Ball.CanQuery=true
+						pcall(function()self.World.Ball:SetNetworkOwner(nil)end)
+						self.World.Ball.AssemblyLinearVelocity=velocity
+						self.World.Ball.AssemblyAngularVelocity=Vector3.new(offset.Unit.Z,0,-offset.Unit.X)*9
+						self.World.Ball:SetAttribute("VTRMotionKind","Pass")
+						self.World.Ball:SetAttribute("VTRPassStartedAt",os.clock())
+						self.World.Ball:SetAttribute("VTRPassTeam",restartTeam)
+						self.World.Ball:SetAttribute("VTRPassReceiver",kickoffPartner.Name)
+						self.World.Ball:SetAttribute("VTRPassTarget",target)
+						if self.BallService then
+							self.BallService.MotionKind="Pass"
+							self.BallService.MotionStarted=os.clock()
+							self.BallService.LastPassTeam=restartTeam
+							self.BallService.LastPasser=taker
+							self.BallService.LastPassOrigin=takerRoot.Position
+							self.BallService.ExpectedReceiver=kickoffPartner
+							self.BallService.PassTargetPoint=target
+							self.BallService.PassSequence=(tonumber(self.BallService.PassSequence)or 0)+1
+							if self.BallService.Stats then self.BallService.Stats:RecordPassAttempt(taker)end
+							if self.BallService.PassReception then
+								self.BallService.PassReception:OnPassLaunched({PassId=self.BallService.PassSequence,TrajectoryId=0,Passer=taker,Receiver=kickoffPartner,PassFamily="Ground",InitialReceivePoint=target,InitialVelocity=velocity,PassDistance=offset.Magnitude,InitialETA=offset.Magnitude/math.max(Vector3.new(velocity.X,0,velocity.Z).Magnitude,1),Duration=offset.Magnitude/math.max(Vector3.new(velocity.X,0,velocity.Z).Magnitude,1),Confidence=.9})
+							end
+						end
+						self.Possession:Release(velocity,.82)
+						self.Remote:FireAllClients({Type="Pass",Actor=taker,ActorUserId=tonumber(taker:GetAttribute("VTRUserId")),ActorControlledByUser=taker:GetAttribute("controlledByUser")==true,Receiver=kickoffPartner,Charge=.18,PassFamily="Ground"})
+						released=true
+						debugKickoff("ranked kickoff physical pass fallback", "taker", taker.Name, "partner", kickoffPartner.Name)
+					end
 					debugKickoff("auto pass result", "released", released, "owner", self.Possession:GetOwner() and self.Possession:GetOwner().Name or "nil", "ballSpeed", math.floor(self.World.Ball.AssemblyLinearVelocity.Magnitude*10)/10)
 					if released then
 						kickoffPassReleased = true

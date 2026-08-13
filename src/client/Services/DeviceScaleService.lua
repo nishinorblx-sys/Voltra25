@@ -1,10 +1,11 @@
 --!strict
 local GuiService = game:GetService("GuiService")
+local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Service = {}
 local BASE = Vector2.new(1280, 720)
-local MIN_SCALE = 0.5
+local MIN_SCALE = 0.72
 local MAX_SCALE = 2.25
 
 local function crispScale(value: number): number
@@ -18,6 +19,12 @@ function Service.GetScale(): number
 	local topLeft = GuiService:GetGuiInset()
 	local usable = Vector2.new(math.max(1, viewport.X), math.max(1, viewport.Y - topLeft.Y))
 	local scale = math.min(usable.X / BASE.X, usable.Y / BASE.Y)
+	if UserInputService.TouchEnabled and usable.X < 600 and usable.Y >= usable.X then
+		return math.clamp(scale, 0.86, 1)
+	end
+	if UserInputService.TouchEnabled and usable.Y < 600 then
+		return math.clamp(scale, 0.78, 1)
+	end
 	return crispScale(math.clamp(scale, MIN_SCALE, MAX_SCALE))
 end
 

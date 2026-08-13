@@ -6,6 +6,7 @@ MockModeService.__index = MockModeService
 local ReplicatedStorage=game:GetService("ReplicatedStorage")
 local Catalog=require(ReplicatedStorage.VTR.Shared.Catalog)
 local MonetizationConfig=require(ReplicatedStorage.VTR.Shared.MonetizationConfig)
+local StoreMerchandisingConfig=require(ReplicatedStorage.VTR.Shared.StoreMerchandisingConfig)
 
 function MockModeService.new(spec: any, defaults: any?)
 	return setmetatable({ Spec = spec, State = defaults or { Owned = {}, Equipped = {}, Claimed = {}, Values = {}, Selections = {} } }, MockModeService)
@@ -63,12 +64,22 @@ function MockModeService:Hydrate(ui:any,progression:any)
 				end
 			end
 		end
-		local packOrder={"common_pack","bronze_pack","silver_pack","gold_pack","rare_pack","elite_pack","legendary_pack","icon_pack","mythic_pack","totw_pack","rising_star_pack","hero_pack","elite_electrum","mythic_storm_pack","limited_pack","event_pack"}
 		local packsTab=tab(self.Spec,"Packs")
 		if packsTab then
 			packsTab.Cards={}
-			for _,id in packOrder do
-				local pack=(serverCatalog.Packs or Catalog.Packs)[id]
+			local availablePacks=serverCatalog.Packs or Catalog.Packs
+			local packIds={}
+			for id,pack in availablePacks do
+				local merch=StoreMerchandisingConfig.Packs[id]
+				if pack and merch and merch.StoreEligible==true then table.insert(packIds,id)end
+			end
+			table.sort(packIds,function(a:string,b:string)
+				local ma=StoreMerchandisingConfig.Packs[a]or{}
+				local mb=StoreMerchandisingConfig.Packs[b]or{}
+				return (ma.Priority or 1000)<(mb.Priority or 1000)
+			end)
+			for _,id in packIds do
+				local pack=availablePacks[id]
 				if pack then
 					local best=(pack.Odds and pack.Odds.Mythic and "MYTHIC")or(pack.Odds and pack.Odds.Icon and "ICON")or(pack.Odds and pack.Odds.Legendary and "LEGENDARY")or(pack.Odds and pack.Odds.Elite and "ELITE")or(pack.Odds and pack.Odds.Rare and "RARE")or(pack.Odds and pack.Odds.Gold and "GOLD")or"BRONZE"
 					table.insert(packsTab.Cards,{

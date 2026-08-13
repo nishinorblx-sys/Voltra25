@@ -33,6 +33,9 @@ function SidebarItem.new(item: any, onActivated: (string) -> ()): SidebarItem
 	button.Font = Theme.Fonts.Strong
 	button.TextXAlignment = Enum.TextXAlignment.Left
 	button.Selectable = true
+	button:SetAttribute("VTRNavLabel", tostring(item.Label))
+	button:SetAttribute("VTRNavIcon", tostring(item.Icon))
+	button:SetAttribute("VTRNavMode", "Sidebar")
 	local padding = Instance.new("UIPadding")
 	padding.Name = "SidebarPadding"
 	padding.PaddingLeft = UDim.new(0, 16)
@@ -77,12 +80,13 @@ function SidebarItem.new(item: any, onActivated: (string) -> ()): SidebarItem
 	local focused = false
 	local pressed = false
 	local function render()
+		local mode = tostring(button:GetAttribute("VTRNavMode") or "Sidebar")
 		local highlight = hovered or focused
 		local active = self.Active
 		local background = active and (featured and WORLD_CUP_GOLD or Theme.Colors.Electric) or featured and WORLD_CUP_DEEP or Theme.Colors.Graphite
 		local transparency = active and 0 or highlight and (featured and 0.28 or 0.3) or featured and 0.72 or 1
 		local textColor = active and Theme.Colors.Black or highlight and Theme.Colors.White or featured and WORLD_CUP_GOLD or Theme.Colors.Muted
-		local left = active and 20 or highlight and 18 or 16
+		local left = mode == "Sidebar" and (active and 20 or highlight and 18 or 16) or 0
 		if pressed then left -= 1 end
 		UIMotionService.Tween(button, "color", {BackgroundColor3 = background, BackgroundTransparency = transparency, TextColor3 = textColor}, "Hover")
 		UIMotionService.Tween(padding, "position", {PaddingLeft = UDim.new(0, left)}, pressed and "Press" or "Hover")
@@ -106,6 +110,36 @@ function SidebarItem.new(item: any, onActivated: (string) -> ()): SidebarItem
 	return self
 end
 
+function SidebarItem:SetMode(mode: string)
+	local button = self.Instance
+	if not button then return end
+	button:SetAttribute("VTRNavMode", mode)
+	local labelText = tostring(button:GetAttribute("VTRNavLabel") or "")
+	local iconText = tostring(button:GetAttribute("VTRNavIcon") or "")
+	local padding = button:FindFirstChild("SidebarPadding")
+	if mode == "Sidebar" then
+		button.Text = iconText .. "    " .. labelText
+		button.TextXAlignment = Enum.TextXAlignment.Left
+		button.TextSize = 10
+		button.Size = UDim2.new(1, 0, 0, 43)
+		if padding and padding:IsA("UIPadding") then padding.PaddingLeft = UDim.new(0, self.Active and 20 or 16) end
+	elseif mode == "Bottom" then
+		button.Text = iconText .. "\n" .. labelText
+		button.TextXAlignment = Enum.TextXAlignment.Center
+		button.TextSize = 9
+		button.Size = UDim2.new(1, 0, 1, 0)
+		if padding and padding:IsA("UIPadding") then padding.PaddingLeft = UDim.new(0, 0) end
+	else
+		button.Text = iconText
+		button.TextXAlignment = Enum.TextXAlignment.Center
+		button.TextSize = 12
+		button.Size = UDim2.new(1, 0, 0, 48)
+		if padding and padding:IsA("UIPadding") then padding.PaddingLeft = UDim.new(0, 0) end
+	end
+	button:SetAttribute("VTRFullText", iconText .. "    " .. labelText)
+	button:SetAttribute("VTRIconText", iconText)
+end
+
 function SidebarItem:SetWarning(active: boolean)
 	if self.Warning then self.Warning.Visible = active == true end
 end
@@ -124,7 +158,7 @@ function SidebarItem:SetActive(active: boolean)
 			TextColor3 = self.Active and Theme.Colors.Black or featured and WORLD_CUP_GOLD or Theme.Colors.Muted,
 		}, "Standard")
 		if rail and rail:IsA("Frame") then UIMotionService.Tween(rail, "emphasis", {BackgroundTransparency = self.Active and 0 or 1, Size = UDim2.fromOffset(3, self.Active and 27 or 21)}, "Standard") end
-		if padding and padding:IsA("UIPadding") then UIMotionService.Tween(padding, "position", {PaddingLeft = UDim.new(0, self.Active and 20 or 16)}, "Standard") end
+		if padding and padding:IsA("UIPadding") then UIMotionService.Tween(padding, "position", {PaddingLeft = UDim.new(0, tostring(button:GetAttribute("VTRNavMode") or "Sidebar") == "Sidebar" and (self.Active and 20 or 16) or 0)}, "Standard") end
 		if stroke and stroke:IsA("UIStroke") then UIMotionService.Tween(stroke, "color", {Transparency = self.Active and 0.52 or featured and 0.68 or 1}, "Standard") end
 	end
 end

@@ -3,6 +3,9 @@
   "tree": {
     "$className": "DataModel",
     "ReplicatedStorage": {
+      "BallTemplate": {
+        "$path": "src/assets/BallTemplate.model.json"
+      },
       "VTR": {
         "$className": "Folder",
         "Shared": {

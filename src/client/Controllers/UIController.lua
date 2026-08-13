@@ -1,5 +1,6 @@
 --!strict
 local DeviceScaleService = require(script:FindFirstAncestor("VTRClient").Services.DeviceScaleService)
+local ResponsiveLayoutService = require(script:FindFirstAncestor("VTRClient").Services.ResponsiveLayoutService)
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -282,6 +283,7 @@ function UIController:Start()
 	navLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	navLayout.VerticalAlignment = Enum.VerticalAlignment.Top
 	navLayout.Parent = navHolder
+	self.NavLayout = navLayout
 
 	local topbar = Instance.new("Frame")
 	topbar.Name = "Topbar"
@@ -310,6 +312,7 @@ function UIController:Start()
 	profile.Position = UDim2.new(1, -116, 0, 17)
 	profile.Size = UDim2.fromOffset(96, 44)
 	profile.Parent = topbar
+	self.Profile = profile
 	local profileCorner = Instance.new("UICorner")
 	profileCorner.CornerRadius = UDim.new(0, Theme.Radius.Medium)
 	profileCorner.Parent = profile
@@ -342,6 +345,7 @@ function UIController:Start()
 	settingsButton.Position = UDim2.new(1, -238, 0.5, 0)
 	settingsButton.Size = UDim2.fromOffset(38, 38)
 	settingsButton.Parent = topbar
+	self.SettingsButton = settingsButton
 	local settingsGear = Instance.new("ImageLabel")
 	settingsGear.Name = "Gear"
 	settingsGear.AnchorPoint = Vector2.new(.5, .5)
@@ -371,6 +375,14 @@ function UIController:Start()
 	content.Size = UDim2.new(1, -Theme.Layout.SidebarWidth, 1, -Theme.Layout.TopbarHeight)
 	content.Parent = root
 	self.Content = content
+	local bottomNav = Instance.new("Frame")
+	bottomNav.Name = "BottomNavigation"
+	bottomNav.BackgroundColor3 = Theme.Colors.Graphite
+	bottomNav.BackgroundTransparency = 0.02
+	bottomNav.BorderSizePixel = 0
+	bottomNav.Visible = false
+	bottomNav.Parent = root
+	self.BottomNavigation = bottomNav
 	local onboardingChrome = { sidebar, topbar, content }
 	local function setOnboardingChromeVisible(visible: boolean)
 		root.BackgroundTransparency = visible and 0 or 1
@@ -924,72 +936,86 @@ function UIController:_showNotification(payload: any)
 end
 
 function UIController:_bindResponsive()
-	local cameraConnection: RBXScriptConnection? = nil
-	local function resize()
-		local camera = workspace.CurrentCamera
-		local viewport = camera and camera.ViewportSize or Vector2.new(1280, 720)
-		local compact = viewport.X < Theme.Layout.CompactBreakpoint
-		local safeTop = math.max(46, GuiService.TopbarInset.Height)
+	ResponsiveLayoutService.Bind(self.Root, function(profile)
 		local scaleValue = DeviceScaleService.GetScale()
-		if UserInputService.TouchEnabled then
-			scaleValue = math.clamp(scaleValue * 1.2, Theme.Layout.MinimumScale, Theme.Layout.MaximumScale * 1.2)
-		end
-		local sidebarWidth = compact and Theme.Layout.CompactSidebarWidth or Theme.Layout.SidebarWidth
 		self.Scale.Scale = scaleValue
 		self.Root.Size = UDim2.fromScale(1 / scaleValue, 1 / scaleValue)
 		self.Root:SetAttribute("VTRScale", scaleValue)
-		self.Root:SetAttribute("VTRCompact", compact)
-		self.Root:SetAttribute("VTRLogicalWidth", viewport.X / scaleValue)
-		self.Root:SetAttribute("VTRLogicalHeight", viewport.Y / scaleValue)
+		self.Root:SetAttribute("VTRCompact", profile.NavigationMode ~= "Sidebar")
+		self.Root:SetAttribute("VTRLogicalWidth", profile.Viewport.X / scaleValue)
+		self.Root:SetAttribute("VTRLogicalHeight", profile.Viewport.Y / scaleValue)
+		local sidebarWidth = profile.SidebarWidth
+		local topbarHeight = profile.TopbarHeight
+		local bottomHeight = profile.BottomNavigationHeight
+		local mode = profile.NavigationMode
+		self.BottomNavigation.Visible = mode == "Bottom"
+		self.Sidebar.Visible = mode ~= "Bottom"
 		self.Sidebar.Size = UDim2.new(0, sidebarWidth, 1, 0)
 		self.Topbar.Position = UDim2.fromOffset(sidebarWidth, 0)
-		self.Topbar.Size = UDim2.new(1, -sidebarWidth, 0, Theme.Layout.TopbarHeight)
-		self.Content.Position = UDim2.fromOffset(sidebarWidth, Theme.Layout.TopbarHeight)
-		self.Content.Size = UDim2.new(1, -sidebarWidth, 1, -Theme.Layout.TopbarHeight)
-		local logoTop = 14 + safeTop / scaleValue
-		local navTop = logoTop + 68
-		self.Logo.Position = UDim2.fromOffset(24, logoTop)
-		self.Logo.Size = UDim2.new(1, -48, 0, 60)
-		for _, child in ipairs(self.Logo:GetChildren()) do
-			if child:IsA("TextLabel") then
-				child.Visible = true
-			end
+		self.Topbar.Size = UDim2.new(1, -sidebarWidth, 0, topbarHeight)
+		self.Content.Position = UDim2.fromOffset(sidebarWidth, topbarHeight)
+		self.Content.Size = UDim2.new(1, -sidebarWidth, 1, -(topbarHeight + bottomHeight))
+		self.BottomNavigation.Position = UDim2.new(0, 0, 1, -bottomHeight)
+		self.BottomNavigation.Size = UDim2.new(1, 0, 0, bottomHeight)
+		local navParent = mode == "Bottom" and self.BottomNavigation or self.Sidebar
+		if self.NavHolder.Parent ~= navParent then self.NavHolder.Parent = navParent end
+		if self.NavLayout then
+			self.NavLayout.FillDirection = mode == "Bottom" and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical
+			self.NavLayout.HorizontalAlignment = mode == "Bottom" and Enum.HorizontalAlignment.Center or Enum.HorizontalAlignment.Center
+			self.NavLayout.VerticalAlignment = mode == "Bottom" and Enum.VerticalAlignment.Center or Enum.VerticalAlignment.Top
+			self.NavLayout.Padding = UDim.new(0, mode == "Bottom" and 4 or 5)
 		end
-		self.NavHolder.Position = UDim2.fromOffset(14, navTop)
-		self.NavHolder.Size = UDim2.new(1, -28, 1, -(navTop + 250))
+		if mode == "Bottom" then
+			self.NavHolder.Position = UDim2.fromOffset(8 + profile.SafeLeft, 6)
+			self.NavHolder.Size = UDim2.new(1, -(16 + profile.SafeLeft + profile.SafeRight), 1, -(10 + profile.SafeBottom))
+			self.NavHolder.ScrollingDirection = Enum.ScrollingDirection.X
+			self.NavHolder.AutomaticCanvasSize = Enum.AutomaticSize.X
+			self.NavHolder.CanvasSize = UDim2.new()
+			self.NavHolder.ScrollBarThickness = 0
+		else
+			local logoTop = 14 + profile.SafeTop / scaleValue
+			local navTop = mode == "Rail" and logoTop + 58 or logoTop + 68
+			self.Logo.Position = UDim2.fromOffset(mode == "Rail" and 12 or 24, logoTop)
+			self.Logo.Size = UDim2.new(1, mode == "Rail" and -24 or -48, 0, 60)
+			self.NavHolder.Position = UDim2.fromOffset(mode == "Rail" and 8 or 14, navTop)
+			self.NavHolder.Size = UDim2.new(1, mode == "Rail" and -16 or -28, 1, -(navTop + (mode == "Rail" and 26 or 250)))
+			self.NavHolder.ScrollingDirection = Enum.ScrollingDirection.Y
+			self.NavHolder.AutomaticCanvasSize = Enum.AutomaticSize.Y
+			self.NavHolder.ScrollBarThickness = 0
+		end
+		for _, child in ipairs(self.Logo:GetChildren()) do
+			if child:IsA("TextLabel") then child.Visible = mode == "Sidebar" end
+		end
 		if self.SeasonCard then
-			self.SeasonCard.Visible = true
+			self.SeasonCard.Visible = mode == "Sidebar"
+			self.SeasonCard.Position = UDim2.new(0, 14, 1, -238)
+			self.SeasonCard.Size = UDim2.new(1, -28, 0, 106)
 		end
 		if self.NotificationStack then
-			self.NotificationStack.Position = UDim2.new(1, -20, 0, 92)
-			self.NotificationStack.Size = UDim2.fromOffset(340, 460)
+			local toastWidth = math.min(340, math.max(260, profile.UsableSize.X - 28))
+			self.NotificationStack.Position = UDim2.new(1, -(14 + profile.SafeRight), 0, topbarHeight + 12)
+			self.NotificationStack.Size = UDim2.fromOffset(toastWidth, math.min(460, math.max(240, profile.UsableSize.Y - topbarHeight - bottomHeight - 24)))
 		end
-		self.Currency.Visible = not compact
-		if self.ProfileName then
-			self.ProfileName.Visible = true
+		self.Currency.Visible = true
+		if self.Currency then
+			self.Currency.Position = mode == "Bottom" and UDim2.new(1, -72, 0.5, 0) or mode == "Rail" and UDim2.new(1, -118, 0.5, 0) or UDim2.new(1, -132, 0.5, 0)
 		end
+		if self.Profile then
+			self.Profile.Visible = mode ~= "Bottom"
+			self.Profile.Position = UDim2.new(1, -116, 0, math.max(10, (topbarHeight - 44) * .5))
+		end
+		if self.SettingsButton then
+			self.SettingsButton.Position = mode == "Bottom" and UDim2.new(1, -36, 0.5, 0) or mode == "Rail" and UDim2.new(1, -232, 0.5, 0) or UDim2.new(1, -238, 0.5, 0)
+		end
+		if self.ProfileName then self.ProfileName.Visible = mode == "Sidebar" end
 		for _, item in pairs(self.Navigation and self.Navigation.Items or {}) do
+			if item.SetMode then item:SetMode(mode) end
 			local button = item.Instance
-			if button then
-				button.Text = tostring(button:GetAttribute("VTRFullText") or button.Text)
-				button.TextXAlignment = Enum.TextXAlignment.Left
-				button.TextSize = 10
-				local padding = button:FindFirstChildOfClass("UIPadding")
-				if padding then
-					padding.PaddingLeft = UDim.new(0, 16)
-				end
+			if button and mode == "Bottom" then
+				button.Size = UDim2.fromOffset(math.max(58, math.floor((profile.UsableSize.X - 24) / 5)), math.max(54, bottomHeight - 12 - profile.SafeBottom))
 			end
 		end
-	end
-	local function bindCamera()
-		if cameraConnection then cameraConnection:Disconnect();cameraConnection=nil end
-		local camera=workspace.CurrentCamera
-		if camera then cameraConnection=camera:GetPropertyChangedSignal("ViewportSize"):Connect(resize) end
-		resize()
-	end
-	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
-	GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(resize)
-	bindCamera()
+	end)
 end
 
 return UIController

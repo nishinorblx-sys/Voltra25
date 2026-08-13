@@ -194,6 +194,7 @@ function ProgressionService:GetClientData(player: Player): any?
 		SeasonRewards = copy(Catalog.SeasonRewards),
 		DivisionRewards = copy(Catalog.DivisionRewards),
 		Currency = copy(profile.Currency),
+		ActiveBoosts = copy(profile.ActiveBoosts),
 		Objectives = ObjectiveService.Serialize(profile.Objectives),
 		ObjectiveWindows = objectiveWindows(profile),
 		Ranked = copy(profile.Ranked),

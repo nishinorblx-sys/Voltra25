@@ -8,6 +8,7 @@ local RunService=game:GetService("RunService")
 local ContentProvider=game:GetService("ContentProvider")
 local Theme=require(ReplicatedStorage.VTR.Shared.Theme)
 local Catalog=require(ReplicatedStorage.VTR.Shared.Catalog)
+local MonetizationConfig=require(ReplicatedStorage.VTR.Shared.MonetizationConfig)
 local WorldCupConfig=require(ReplicatedStorage.VTR.Shared.WorldCupConfig)
 local PageBase=require(script.Parent.PageBase)
 local Panel=require(script.Parent.Parent.Components.Panel)
@@ -24,7 +25,8 @@ local SIM_AMBIENCE_SOUND="rbxassetid://114836843250240"
 local SIM_GOAL_SOUND="rbxassetid://75642333208760"
 
 
-local VTR_WORLD_CUP_2X_GAMEPASS_ID=1906308331
+local VTR_WORLD_CUP_2X_PASS=MonetizationConfig.GamePasses.world_cup_2x_speed
+local VTR_WORLD_CUP_2X_GAMEPASS_ID=VTR_WORLD_CUP_2X_PASS and VTR_WORLD_CUP_2X_PASS.GamePassId or 1906308331
 
 local function vtrWorldCupOwns2xPass(context:any?):boolean
 	local player=Players.LocalPlayer
@@ -942,7 +944,7 @@ local function showWorldCupCompleteOverlay(root:Instance,state:any,done:()->())
 	TweenService:Create(winnerFlag,TweenInfo.new(.44,Enum.EasingStyle.Back,Enum.EasingDirection.Out),{Size=UDim2.fromOffset(142,142)}):Play()
 end
 
-local WORLD_CUP_SIM_2X_PASS_ID=1906308331
+local WORLD_CUP_SIM_2X_PASS_ID=VTR_WORLD_CUP_2X_GAMEPASS_ID
 
 local function ownsWorldCupSim2x():boolean
 	return vtrWorldCupOwns2xPass(context)

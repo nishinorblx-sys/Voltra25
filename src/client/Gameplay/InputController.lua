@@ -725,13 +725,17 @@ function Controller:Move(): Vector2
 end
 
 function Controller:MobileAimVector(kind: string?): Vector2?
-	if UserInputService.TouchEnabled and (kind == "Shot" or kind == "GamepadShot") then
-		local move = if self.MobileControls then self.MobileControls:MoveVector() else Vector2.zero
-		if move.Magnitude > 0.08 then
-			return move
+	if (kind == "Shot" or kind == "GamepadShot") then
+		if self.GamepadAim.Magnitude > 0.08 then
+			return self.GamepadAim
 		end
+		local mobile = if self.MobileControls then self.MobileControls:AimVector(kind) else nil
+		if mobile and mobile.Magnitude > 0.08 then
+			return mobile
+		end
+		return nil
 	end
-	if (kind == "Shot" or kind == "GamepadShot" or kind == "Switch") and self.GamepadAim.Magnitude > 0.08 then
+	if kind == "Switch" and self.GamepadAim.Magnitude > 0.08 then
 		return self.GamepadAim
 	end
 	local mobile = if self.MobileControls then self.MobileControls:AimVector(kind) else nil

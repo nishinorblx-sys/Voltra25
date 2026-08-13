@@ -259,10 +259,62 @@ local function plainBall(parent: Instance, cframe: CFrame, size: Vector3): BaseP
 	return ball
 end
 
+local function templateRoot(template: Instance?): BasePart?
+	if template and template:IsA("BasePart") then
+		return template
+	end
+	if template and template:IsA("Model") then
+		return template.PrimaryPart or template:FindFirstChildWhichIsA("BasePart", true)
+	end
+	return nil
+end
+
+local function isTemplateVisual(instance: Instance): boolean
+	return instance:IsA("Decal")
+		or instance:IsA("Texture")
+		or instance:IsA("SurfaceAppearance")
+		or instance:IsA("SpecialMesh")
+end
+
+local function clearTemplateVisuals(root: BasePart)
+	for _, child in root:GetChildren() do
+		if isTemplateVisual(child) and child:GetAttribute("VTRCopiedBallTemplateVisual") == true then
+			child:Destroy()
+		end
+	end
+end
+
+local function copyTemplateVisuals(root: BasePart, template: Instance?)
+	local sourceRoot = templateRoot(template)
+	if not sourceRoot then
+		return false
+	end
+	clearTemplateVisuals(root)
+	root.Color = sourceRoot.Color
+	root.Material = sourceRoot.Material
+	root.Transparency = sourceRoot.Transparency
+	if root:IsA("Part") and sourceRoot:IsA("Part") then
+		root.Shape = sourceRoot.Shape
+	end
+	for _, child in sourceRoot:GetChildren() do
+		if isTemplateVisual(child) then
+			local visual = child:Clone()
+			visual:SetAttribute("VTRCopiedBallTemplateVisual", true)
+			visual.Parent = root
+		end
+	end
+	root:SetAttribute("VTRPlainMatchBall", false)
+	root:SetAttribute("VTRTemplateVisualBall", true)
+	return true
+end
+
 function Service.Create(parent: Instance, cframe: CFrame): BasePart
 	local template = ReplicatedStorage:FindFirstChild("BallTemplate")
 	if not template then warn("[VTR BALL] ReplicatedStorage/BallTemplate is missing; using fallback sphere.") end
 	local ball = plainBall(parent, cframe, templateBallSize(template))
+	if template and not copyTemplateVisuals(ball, template) then
+		warn("[VTR BALL] BallTemplate must contain a BasePart; using fallback sphere visuals.")
+	end
 	Service.EnforceSingle(parent, ball)
 	return ball
 end

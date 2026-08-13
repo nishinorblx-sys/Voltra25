@@ -16,6 +16,7 @@ Config.GamePassOrder = {
 	"custom_goal_music",
 	"premium_stadium",
 	"premium_club",
+	"world_cup_2x_speed",
 }
 
 Config.GamePasses = {
@@ -59,6 +60,21 @@ Config.GamePasses = {
 		Description = "Unlocks deeper club identity customisation: premium badges, banners, profile frames, club colours, and nameplates.",
 		Unlocks = {"premium_badge_prism", "premium_banner_afterdark", "premium_profile_frame", "premium_nameplate"},
 	},
+	world_cup_2x_speed = {
+		Id = "world_cup_2x_speed",
+		Name = "WORLD CUP 2X SPEED",
+		GamePassId = 1906308331,
+		Icon = gamePassIcon(1906308331),
+		Description = "Permanent World Cup simulation convenience pass. Speeds up World Cup simulation playback without changing match rewards or competitive player statistics.",
+		Unlocks = {},
+	},
+}
+
+Config.DailyDealRewards = {
+	{Id = "daily_coins_12000", Type = "Coins", Amount = 12000, Weight = 35, Label = "12,000 Coins"},
+	{Id = "daily_vp_250", Type = "VoltraPoints", Amount = 250, Weight = 23, Label = "250 Voltra Points"},
+	{Id = "daily_gold_pack", Type = "Pack", Item = "gold_pack", Weight = 24, Label = "Gold Pack"},
+	{Id = "daily_smoke_goal", Type = "Cosmetic", Item = "goal_fx_smoke", Weight = 18, Label = "Smoke Goal Effect"},
 }
 
 Config.CoinBundles = {

@@ -6,6 +6,7 @@ local Theme=require(ReplicatedStorage.VTR.Shared.Theme)
 local Panel=require(script.Parent.Panel)
 local Button=require(script.Parent.Button)
 local UIMotionService=require(script.Parent.Parent.Services.UIMotionService)
+local ResponsiveLayoutService=require(script.Parent.Parent.Services.ResponsiveLayoutService)
 local Modal={}
 
 local function text(parent:Instance,value:string,position:UDim2,size:UDim2,textSize:number,color:Color3,font:Enum.Font)
@@ -41,22 +42,25 @@ function Modal.open(parent:Instance,props:any)
 	local overlay=Instance.new("Frame");overlay.Name="ModalOverlay";overlay.BackgroundColor3=Theme.Colors.Black;overlay.BackgroundTransparency=1;overlay.BorderSizePixel=0;overlay.Size=UDim2.fromScale(1,1);overlay.ZIndex=120;overlay.Active=true;overlay.Selectable=false;overlay.Parent=parent
 	local shield=Instance.new("TextButton");shield.Name="ModalInputShield";shield.BackgroundTransparency=1;shield.BorderSizePixel=0;shield.Size=UDim2.fromScale(1,1);shield.Text="";shield.AutoButtonColor=false;shield.Selectable=false;shield.Modal=true;shield.Active=true;shield.ZIndex=120;shield.Parent=overlay
 	local hasFields=props.Fields and #props.Fields>0
-	local panel=Panel.new({Name="Modal",Size=UDim2.fromOffset(500,hasFields and 350 or 270),ClipsDescendants=true});panel.AnchorPoint=Vector2.new(.5,.5);panel.Position=UDim2.fromScale(.5,.5);panel.ZIndex=121;panel.Parent=overlay
+	local profile=ResponsiveLayoutService.GetProfile(parent)
+	local narrow=profile.IsNarrow or profile.Name=="PhonePortrait"or profile.Name=="PhoneLandscape"
+	local preferredHeight=hasFields and(narrow and 430 or 350)or(narrow and 320 or 270)
+	local panel=Panel.new({Name="Modal",Size=ResponsiveLayoutService.ModalSize(parent,500,preferredHeight),ClipsDescendants=true});panel.AnchorPoint=Vector2.new(.5,.5);panel.Position=UDim2.fromScale(.5,.5);panel.ZIndex=121;panel.Parent=overlay
 	local panelScale=Instance.new("UIScale");panelScale.Name="ModalScale";panelScale.Scale=UIMotionService.IsReduced()and 1 or Theme.Animation.ModalScale;panelScale.Parent=panel
 	UIMotionService.Tween(overlay,"entrance",{BackgroundTransparency=.18},"Modal")
 	UIMotionService.Tween(panelScale,"entrance",{Scale=1},"Modal")
 	text(panel,props.Kicker or "VTR 25",UDim2.fromOffset(24,18),UDim2.new(1,-48,0,20),8,Theme.Colors.Electric,Theme.Fonts.Strong).ZIndex=122
 	text(panel,props.Title or "CONFIRM ACTION",UDim2.fromOffset(24,48),UDim2.new(1,-48,0,36),22,Theme.Colors.White,Theme.Fonts.Display).ZIndex=122
 	text(panel,props.Meta or "",UDim2.fromOffset(24,84),UDim2.new(1,-48,0,20),8,Theme.Colors.Electric,Theme.Fonts.Strong).ZIndex=122
-	text(panel,props.Description or "Continue with this action?",UDim2.fromOffset(24,108),UDim2.new(1,-48,0,hasFields and 42 or 70),10,Theme.Colors.Muted,Theme.Fonts.Body).ZIndex=122
+	text(panel,props.Description or "Continue with this action?",UDim2.fromOffset(24,108),UDim2.new(1,-48,0,hasFields and(narrow and 58 or 42)or 70),10,Theme.Colors.Muted,Theme.Fonts.Body).ZIndex=122
 	local fieldValues={}
 	if hasFields then
 		for index,field in props.Fields do
-			local input=Instance.new("TextBox");input.Name=field.Key;input.BackgroundColor3=Theme.Colors.Gunmetal;input.BorderSizePixel=0;input.Position=UDim2.fromOffset(24+(index-1)*224,168);input.Size=UDim2.fromOffset(210,46);input.PlaceholderText=field.Placeholder;input.Text=field.Default or "";input.TextColor3=Theme.Colors.White;input.PlaceholderColor3=Theme.Colors.Muted;input.TextSize=11;input.Font=Theme.Fonts.Strong;input.ClearTextOnFocus=false;input.ZIndex=122;input.Parent=panel
+			local input=Instance.new("TextBox");input.Name=field.Key;input.BackgroundColor3=Theme.Colors.Gunmetal;input.BorderSizePixel=0;input.Position=narrow and UDim2.fromOffset(24,176+(index-1)*54)or UDim2.fromOffset(24+(index-1)*224,168);input.Size=narrow and UDim2.new(1,-48,0,46)or UDim2.fromOffset(210,46);input.PlaceholderText=field.Placeholder;input.Text=field.Default or "";input.TextColor3=Theme.Colors.White;input.PlaceholderColor3=Theme.Colors.Muted;input.TextSize=11;input.Font=Theme.Fonts.Strong;input.ClearTextOnFocus=false;input.ZIndex=122;input.Parent=panel
 			local corner=Instance.new("UICorner");corner.CornerRadius=UDim.new(0,Theme.Radius.Medium);corner.Parent=input;fieldValues[field.Key]=input
 		end
 	end
-	local buttonY=hasFields and 278 or 200
+	local buttonY=hasFields and(narrow and math.max(286,176+#props.Fields*54+12)or 278)or(narrow and 232 or 200)
 	local closing=false
 	local function close(cancelled:boolean?)
 		if closing then return end
@@ -70,7 +74,7 @@ function Modal.open(parent:Instance,props:any)
 		if cancelled and props.OnCancel then props.OnCancel()end
 	end
 	local closeEvent=Instance.new("BindableEvent");closeEvent.Name="Close";closeEvent.Parent=overlay;closeEvent.Event:Connect(close)
-	local cancel=Button.new({Text=props.CancelLabel or "BACK",Variant="Secondary",OnActivated=function()close(true)end});cancel.Position=UDim2.fromOffset(24,buttonY);cancel.ZIndex=122;cancel.Parent=panel
+	local cancel=Button.new({Text=props.CancelLabel or "BACK",Variant="Secondary",Size=narrow and UDim2.new(1,-48,0,42)or nil,OnActivated=function()close(true)end});cancel.Position=UDim2.fromOffset(24,buttonY);cancel.ZIndex=122;cancel.Parent=panel
 	local confirm=Button.new({Text=props.ConfirmLabel or "CONFIRM",Variant="Primary",OnActivated=function()
 		if props.OnConfirm then
 			local values={};for key,input in fieldValues do values[key]=input.Text end
@@ -94,7 +98,7 @@ function Modal.open(parent:Instance,props:any)
 			end
 		end
 		close(false)
-	end});confirm.Position=UDim2.new(1,-200,0,buttonY);confirm.ZIndex=122;confirm.Parent=panel
+	end});confirm.Size=narrow and UDim2.new(1,-48,0,44)or confirm.Size;confirm.Position=narrow and UDim2.fromOffset(24,buttonY+50)or UDim2.new(1,-200,0,buttonY);confirm.ZIndex=122;confirm.Parent=panel
 	cancel.NextSelectionRight=confirm;confirm.NextSelectionLeft=cancel
 	task.defer(function() GuiService.SelectedObject=nil end)
 	return overlay
