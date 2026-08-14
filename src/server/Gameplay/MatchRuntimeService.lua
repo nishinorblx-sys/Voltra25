@@ -165,6 +165,37 @@ local function rankedStatePayload(session:any,player:Player,reason:string):any
 	local active=session.TeamControl and session.TeamControl:GetActive(player)or nil
 	return{Type="RankedLiveState",Reason=reason,Ranked=true,MatchSessionId=world.Folder.Name,World=world.Folder,WorldName=world.Folder.Name,Ball=world.Ball,BallId=world.Ball:GetAttribute("VTRMatchBallId"),ControlledSide=session.PlayerSides[player],ActivePlayer=active,Home=session.MatchStartPayloads[player]and session.MatchStartPayloads[player].Home,Away=session.MatchStartPayloads[player]and session.MatchStartPayloads[player].Away,TeamModels=session.Teams,PitchCFrame=world.PitchCFrame,PitchWidth=world.Width,PitchLength=world.Length,Phase=session.Phase,HomeScore=world.HomeScore.Value,AwayScore=world.AwayScore.Value,Clock=clock}
 end
+function Service:_syncRankedKickoffControl(session:any, reason:string?)
+	if not session or session.Ranked~=true or not session.World then return end
+	local ball=syncSessionBall(session)
+	local participants=session.ExpectedParticipants or session.Players or{session.Player}
+	for _,participant in participants do
+		if participant and participant.Parent==Players then
+			local active=session.TeamControl and session.TeamControl:GetActive(participant)or nil
+			if active and active.Parent then
+				self.State:FireClient(participant,{Type="ActivePlayer",Model=active,Name=active:GetAttribute("DisplayName"),Position=active:GetAttribute("position"),Reason=reason or"RankedKickoffControlSync",Ball=ball,ForceControl=true})
+			end
+			if ball and ball.Parent then
+				self.State:FireClient(participant,{Type="PlayBallReady",Ball=ball,Position=ball.Position,BallId=ball:GetAttribute("VTRMatchBallId")})
+			end
+			self.State:FireClient(participant,{Type="Phase",Phase=session.Phase or"IN PLAY"})
+			if session.World.Ball then
+				self.State:FireClient(participant,rankedStatePayload(session,participant,reason or"RankedKickoffControlSync"))
+			end
+		end
+	end
+end
+function Service:_queueRankedKickoffControlSync(session:any, reason:string?)
+	if not session or session.Ranked~=true then return end
+	local syncReason=reason or"RankedKickoffControlSync"
+	self:_syncRankedKickoffControl(session,syncReason)
+	for _,delaySeconds in{.25,.85,1.5}do
+		task.delay(delaySeconds,function()
+			if session.Ended or session.Ranked~=true or session.Running~=true then return end
+			self:_syncRankedKickoffControl(session,syncReason.."Delayed")
+		end)
+	end
+end
 local function presentationStopped(session:any):boolean
 	return session.Ended==true or session.PrematchSkipped==true or session.PresentationFinished==true
 end
@@ -3255,6 +3286,7 @@ function Service:_startSetPiece(session:any,kind:string,restartTeam:string,locat
 		if kind=="Kickoff"then debugKickoff("ready callback","team",restartTeam,"owner",session.Possession:GetOwner()and session.Possession:GetOwner().Name or"nil","ballSpeed",math.floor(session.World.Ball.AssemblyLinearVelocity.Magnitude*10)/10)end
 		if kind=="FreeKick"or kind=="Penalty"then self:_resumeFinalChanceAfterSetPiece(session)end
 		session.OutOfBounds:Reset();session.Goals:Unlock();session.Phase="IN PLAY";session.AI:SetExternalPhase(nil);self:_setPlayersFrozen(session,session.Paused==true);if not session.Paused then self:_releasePlayersForLive(session);self:_stabilizePlayers(session);task.delay(.18,function()if not session.Ended and session.Running then self:_releasePlayersForLive(session);self:_stabilizePlayers(session)end end)end;session.Running=true;self:_syncPositions(session);broadcast(self.State,session,{Type="Phase",Phase="IN PLAY"})
+		if kind=="Kickoff"and session.Ranked==true then self:_queueRankedKickoffControlSync(session,"RankedKickoffLive")end
 		self:_controlEnabled(session)
 		if kind=="Kickoff"and session.WorldCupOnboarding==true and session.WorldCupOnboardingMidfieldStarted~=true then
 			session.WorldCupOnboardingMidfieldStarted=true
@@ -3272,6 +3304,14 @@ function Service:_startSetPiece(session:any,kind:string,restartTeam:string,locat
 	session.SetPieces:Start(setPiecePlayer,kind,restartTeam,location,releaseSetPiece,sideController~=nil,forcedTaker)
 	if kind=="Penalty"then
 		session.PenaltyActionLockedUntil=os.clock()+2
+	end
+	if session.Ranked==true and kind=="Kickoff"then
+		session.RankedKickoffGuardStartedAt=os.clock()
+		session.RankedKickoffLastForceAt=0
+		session.RankedKickoffForceAttempts=0
+		session.RankedKickoffGuardTeam=restartTeam
+		session.RankedKickoffGuardTaker=session.SetPieces and session.SetPieces.RestartTaker or nil
+		session.RankedKickoffGuardBallPosition=session.World and session.World.Ball and session.World.Ball.Position or nil
 	end
 	if kind=="Penalty"and session.SidePlayers and not watchMode then
 		local defendingSide=restartTeam=="Home"and"Away"or"Home"
@@ -3706,6 +3746,153 @@ function Service:_forceSecondHalfKickoffLive(session:any)
 	session.Phase="IN PLAY"
 	if session.AI and session.AI.SetExternalPhase then session.AI:SetExternalPhase(nil)end
 	self:_setPlayersFrozen(session,false);self:_releasePlayersForLive(session);self:_stabilizePlayers(session);session.Running=true;self:_syncPositions(session);broadcast(self.State,session,{Type="Phase",Phase="IN PLAY"})
+end
+
+function Service:_forceRankedKickoffPass(session:any, reason:string?)
+	if not session or session.Ended or session.Ranked~=true then return false end
+	local ball=session.World and session.World.Ball
+	if not ball or not ball.Parent then
+		reviveMatchBallForKickoff(session,reason or"RankedKickoffPassWatchdog")
+		ball=session.World and session.World.Ball
+	end
+	local setPieces=session.SetPieces
+	local taker=setPieces and setPieces.RestartTaker or session.RankedKickoffGuardTaker or session.Possession and session.Possession:GetOwner()
+	local restartTeam=tostring(setPieces and setPieces.RestartTeam or session.RankedKickoffGuardTeam or taker and taker:GetAttribute("VTRTeam") or "Home")
+	local team=session.Teams and session.Teams[restartTeam]
+	if (not taker or not taker.Parent) and team then
+		for _,candidate in team do
+			if candidate.Parent and candidate:GetAttribute("VTRSentOff")~=true and tostring(candidate:GetAttribute("position")or"")~="GK" and modelRoot(candidate) then
+				taker=candidate
+				break
+			end
+		end
+	end
+	if not taker or not taker.Parent then return false end
+	local takerRoot=modelRoot(taker)
+	if not ball or not ball.Parent or not team or not takerRoot then return false end
+	local best:Model?=nil
+	local bestDistance=math.huge
+	for _,candidate in team do
+		if candidate~=taker and candidate.Parent and candidate:GetAttribute("VTRSentOff")~=true and tostring(candidate:GetAttribute("position")or"")~="GK"then
+			local candidateRoot=modelRoot(candidate)
+			local humanoid=candidate:FindFirstChildOfClass("Humanoid")
+			if candidateRoot and humanoid and humanoid.Health>0 then
+				local distance=(Vector3.new(candidateRoot.Position.X,0,candidateRoot.Position.Z)-Vector3.new(takerRoot.Position.X,0,takerRoot.Position.Z)).Magnitude
+				if distance<bestDistance then best=candidate;bestDistance=distance end
+			end
+		end
+	end
+	local partnerRoot=best and modelRoot(best)
+	local forward=session.World.PitchCFrame:VectorToWorldSpace(Vector3.new(0,0,restartTeam=="Home" and -1 or 1))
+	local target=partnerRoot and partnerRoot.Position or takerRoot.Position+forward*20
+	local offset=target-takerRoot.Position
+	if offset.Magnitude<=1 then offset=forward*20;target=takerRoot.Position+offset end
+	ball.Anchored=false
+	ball.CanCollide=true
+	ball.CanTouch=true
+	ball.CanQuery=true
+	ball:SetAttribute("VTRSetPieceReady",nil)
+	ball:SetAttribute("VTRKickoffAwaitingPass",true)
+	setServerNetworkOwner(ball)
+	taker:SetAttribute("VTRSetPieceTaker",true)
+	taker:SetAttribute("VTRSetPieceKind","Kickoff")
+	local picked=session.Possession:ForcePickup(taker)
+	if session.BallService and session.BallService.Last then session.BallService.Last[taker]={}end
+	local before=tonumber(session.BallService and session.BallService.MotionStarted)or 0
+	local released=picked and session.BallService and session.BallService:Kick(taker,"Pass",offset,.2,best,"Ground",offset.Magnitude,target)==true
+	released=released and (tonumber(session.BallService.MotionStarted)or 0)>before
+	if released and ball.AssemblyLinearVelocity.Magnitude<6 then
+		released=false
+	end
+	if not released then
+		local direction=Vector3.new(offset.X,0,offset.Z)
+		if direction.Magnitude<=.1 then direction=forward end
+		local velocity=direction.Unit*math.clamp(offset.Magnitude*2.8,42,64)+Vector3.yAxis*1.8
+		local launchPosition=takerRoot.Position+direction.Unit*2.2+Vector3.yAxis*(math.max(ball.Size.Y,ball.Size.X)*.5+.08)
+		BallFactoryService.MoveTo(ball,CFrame.new(launchPosition))
+		ball.AssemblyLinearVelocity=velocity
+		ball.AssemblyAngularVelocity=Vector3.new(direction.Unit.Z,0,-direction.Unit.X)*9
+		ball:SetAttribute("VTRKickoffAwaitingPass",nil)
+		ball:SetAttribute("VTRMotionKind","Pass")
+		ball:SetAttribute("VTRPassStartedAt",os.clock())
+		ball:SetAttribute("VTRPassTeam",restartTeam)
+		ball:SetAttribute("VTRPassReceiver",best and best.Name or nil)
+		ball:SetAttribute("VTRPassTarget",target)
+		if session.BallService then
+			session.BallService.MotionKind="Pass"
+			session.BallService.MotionStarted=os.clock()
+			session.BallService.LastPassTeam=restartTeam
+			session.BallService.LastPasser=taker
+			session.BallService.LastPassOrigin=takerRoot.Position
+			session.BallService.ExpectedReceiver=best
+			session.BallService.PassTargetPoint=target
+			session.BallService.PassSequence=(tonumber(session.BallService.PassSequence)or 0)+1
+			if session.BallService.Stats then session.BallService.Stats:RecordPassAttempt(taker)end
+		end
+		session.Possession:Release(velocity,.82)
+		broadcast(self.State,session,{Type="Pass",Actor=taker,ActorUserId=tonumber(taker:GetAttribute("VTRUserId")),ActorControlledByUser=taker:GetAttribute("controlledByUser")==true,Receiver=best,Charge=.2,PassFamily="Ground"})
+		released=true
+	end
+	if released then
+		if setPieces and setPieces.ReleaseRestartTaker then setPieces:ReleaseRestartTaker()end
+		if session.OutOfBounds and session.OutOfBounds.Reset then session.OutOfBounds:Reset()end
+		if session.Goals and session.Goals.Unlock then session.Goals:Unlock()end
+		session.Phase="IN PLAY"
+		if session.AI and session.AI.SetExternalPhase then session.AI:SetExternalPhase(nil)end
+		self:_setPlayersFrozen(session,session.Paused==true)
+		if not session.Paused then self:_releasePlayersForLive(session);self:_stabilizePlayers(session)end
+		session.Running=true
+		self:_syncPositions(session)
+		broadcast(self.State,session,{Type="Phase",Phase="IN PLAY"})
+		local kickoffController=session.SidePlayers and session.SidePlayers[restartTeam]or nil
+		if kickoffController and best and best.Parent and session.TeamControl then
+			session.TeamControl:SetActive(kickoffController,best,"RankedKickoffForcedReceiver")
+		end
+		self:_queueRankedKickoffControlSync(session,"RankedKickoffForcedPass")
+		session.RankedKickoffGuardStartedAt=session.RankedKickoffGuardStartedAt or os.clock()
+		session.RankedKickoffGuardTeam=restartTeam
+		session.RankedKickoffGuardTaker=taker
+		session.RankedKickoffGuardBallPosition=ball.Position
+	end
+	return released
+end
+
+function Service:_stepRankedKickoffWatchdog(session:any)
+	if not session or session.Ended or session.Ranked~=true or session.Paused==true then return end
+	local ball=session.World and session.World.Ball
+	local awaiting=ball and ball:GetAttribute("VTRKickoffAwaitingPass")==true
+	local kickoffStuck=session.Phase=="Kickoff" and session.Running~=true
+	local rawStarted=tonumber(session.RankedKickoffGuardStartedAt)
+	if not rawStarted and not awaiting and not kickoffStuck then return end
+	local started=rawStarted or os.clock()
+	session.RankedKickoffGuardStartedAt=started
+	if not session.RankedKickoffGuardBallPosition and ball then
+		session.RankedKickoffGuardBallPosition=ball.Position
+	end
+	local now=os.clock()
+	local motionKind=tostring(ball and ball:GetAttribute("VTRMotionKind") or "")
+	local passStarted=math.max(tonumber(ball and ball:GetAttribute("VTRPassStartedAt"))or 0, motionKind=="Pass" and (tonumber(session.BallService and session.BallService.MotionStarted)or 0) or 0)
+	local owner=session.Possession and session.Possession:GetOwner()or nil
+	local taker=session.RankedKickoffGuardTaker
+	local speed=ball and ball.AssemblyLinearVelocity.Magnitude or 0
+	local guardPosition=session.RankedKickoffGuardBallPosition
+	local moved=ball and typeof(guardPosition)=="Vector3" and (Vector3.new(ball.Position.X-guardPosition.X,0,ball.Position.Z-guardPosition.Z).Magnitude>5) or false
+	local livePassReallyStarted=passStarted>=started and not awaiting and (speed>6 or moved or owner~=nil and (not taker or owner~=taker))
+	if livePassReallyStarted then
+		session.RankedKickoffGuardStartedAt=nil
+		session.RankedKickoffGuardTeam=nil
+		session.RankedKickoffGuardTaker=nil
+		session.RankedKickoffGuardBallPosition=nil
+		return
+	end
+	local deadTimestampedPass=passStarted>=started and not awaiting and now-passStarted>.45 and speed<3 and not moved
+	local liveNoPass=rawStarted~=nil and session.Phase=="IN PLAY" and session.Running==true and (passStarted<started or deadTimestampedPass) and (ball and ball.Anchored==true or speed<2.5 or owner~=nil and (not taker or owner==taker) or deadTimestampedPass)
+	if not awaiting and not kickoffStuck and not liveNoPass then return end
+	if now-started<1.05 then return end
+	if now-(tonumber(session.RankedKickoffLastForceAt)or 0)<.65 then return end
+	session.RankedKickoffLastForceAt=now
+	session.RankedKickoffForceAttempts=(tonumber(session.RankedKickoffForceAttempts)or 0)+1
+	self:_forceRankedKickoffPass(session,"RankedKickoffWatchdog")
 end
 
 function Service:_isWorldCupKnockoutTiebreakMatch(session:any):boolean
@@ -6245,6 +6432,9 @@ function Service:_action(player:Player,payload:any)
 				end
 				released=session.BallService.MotionStarted~=before and (session.BallService.MotionKind=="Pass"or session.BallService.MotionKind=="Shot"or session.BallService.MotionKind=="Clearance")
 			end
+			if not released and session.Ranked==true and session.Phase=="Kickoff" and payload.Type=="Pass" then
+				released=self:_forceRankedKickoffPass(session,"RankedKickoffPlayerPassFallback")
+			end
 			if released then
 				if session.SetPieces and session.SetPieces.ReleaseRestartTaker then session.SetPieces:ReleaseRestartTaker()end
 				if session.Phase=="FreeKick"or session.Phase=="Penalty"then self:_resumeFinalChanceAfterSetPiece(session)end
@@ -6293,6 +6483,16 @@ function Service:_action(player:Player,payload:any)
 		local motionStarted=tonumber(session.BallService and session.BallService.MotionStarted)or 0
 		local passer=session.TeamControl:GetActive(player)
 		session.TeamControl:Handle(player,payload)
+		if actionType=="Pass"and session.Ranked==true and session.RankedKickoffGuardStartedAt~=nil and session.BallService then
+			local ball=session.World and session.World.Ball
+			local guardPosition=session.RankedKickoffGuardBallPosition
+			local moved=ball and typeof(guardPosition)=="Vector3" and (Vector3.new(ball.Position.X-guardPosition.X,0,ball.Position.Z-guardPosition.Z).Magnitude>5) or false
+			local motionAdvanced=(tonumber(session.BallService.MotionStarted)or 0)>motionStarted and session.BallService.MotionKind=="Pass"
+			local stillDead=not motionAdvanced or (ball and ball.AssemblyLinearVelocity.Magnitude<3 and not moved)
+			if stillDead and os.clock()-(tonumber(session.RankedKickoffGuardStartedAt)or 0)<8 then
+				self:_forceRankedKickoffPass(session,"RankedKickoffLivePlayerPassFallback")
+			end
+		end
 		if actionType=="Pass"and session.BallService and session.BallService.MotionKind=="Pass"and(tonumber(session.BallService.MotionStarted)or 0)>motionStarted then
 			session.PlayabilityPendingPass={Player=player,Passer=passer,Side=passer and tostring(passer:GetAttribute("VTRTeam")or"")or"",At=os.clock(),ActionFamily=tostring(payload.PassType or"Ground")}
 		end
@@ -6678,6 +6878,7 @@ function Service:_step(dt:number)
 		if session.Ended then continue end
 		if not(session.World and session.World.Ball and session.World.Ball.Parent)then reviveMatchBallForKickoff(session,"AuthorityRecovery")end
 		syncSessionBall(session)
+		self:_stepRankedKickoffWatchdog(session)
 		self:_stepPlayabilityTelemetry(session)
 		if session.Paused then
 			local requester=session.PauseRequester

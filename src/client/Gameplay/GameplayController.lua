@@ -521,7 +521,7 @@ function Controller:_bindFootballer(model:Model,name:string?,position:string?)
 	if not self.Ball or not self.Camera or not self.TeamControl or not self.Indicators or not self.Minimap or not self.MouseAim or not self.AimLine then
 		return
 	end
-	self.Visual=BallVisualController.new(self.Ball,model);self.Camera:SetActive(model);self.TeamControl:SetActive(model,name,position);self.Indicators:SetActive(model);if self.Trainer and(self.WorldCupOnboardingTrainer or not UserInputService.TouchEnabled)then self.Trainer:SetActive(model)end;self.Minimap:SetActive(model);self.MouseAim:SetActive(model);self.AimLine:SetActive(model)
+	self.Visual=BallVisualController.new(self.Ball,model,{DisableLocalDribbleVisual=self.Ranked==true and self.FiveVFive~=true});self.Camera:SetActive(model);self.TeamControl:SetActive(model,name,position);self.Indicators:SetActive(model);if self.Trainer and(self.WorldCupOnboardingTrainer or not UserInputService.TouchEnabled)then self.Trainer:SetActive(model)end;self.Minimap:SetActive(model);self.MouseAim:SetActive(model);self.AimLine:SetActive(model)
 	if self.ControlledIndicator and self.ControlledIndicator.FlashSwitch then self.ControlledIndicator:FlashSwitch(model,name,position,self.PlayabilitySettings and self.PlayabilitySettings.ReducedMotion==true)end
 	self.Stamina=tonumber(model:GetAttribute("VTRSprintEnergy"))or tonumber(model:GetAttribute("VTRSprintStamina"))or tonumber(model:GetAttribute("VTRStamina"))or Config.Stamina.Maximum;self.Endurance=self.Stamina;if self.HUD then self.HUD:SetStamina(self.Stamina/Config.Stamina.Maximum)end
 	if self.PendingTutorialStage and self.WorldCupOnboardingTrainer then
@@ -665,7 +665,7 @@ function Controller:_setMatchBall(ball:BasePart?)
 	self.Ball = ball
 	self:_quarantineDuplicateMatchBalls()
 	if self.Visual then self.Visual:Destroy(); self.Visual = nil end
-	if self.ActiveModel then self.Visual = BallVisualController.new(ball, self.ActiveModel) end
+	if self.ActiveModel then self.Visual = BallVisualController.new(ball, self.ActiveModel, {DisableLocalDribbleVisual = self.Ranked == true and self.FiveVFive ~= true}) end
 	if self.Camera then
 		if self.Camera.SetBall then
 			self.Camera:SetBall(ball)
@@ -840,7 +840,7 @@ end
 function Controller:_stickGoalShotPayload(root:BasePart,kind:string?,charge:number?):any?
 	if not self.Camera or not self.Camera.PitchCFrame then return nil end
 	local vector=self.Input and self.Input:MobileAimVector(kind or"Shot")or nil
-	if not vector or vector.Magnitude<=.08 then return nil end
+	if (not vector or vector.Magnitude<=.08) and kind~="GamepadShot" then return nil end
 	local goalSign=self:_practiceGoalSign()
 	local position=goalPointFromStick(self.Camera.PitchCFrame,self.Camera.Width or 76,self.Camera.Length or 742,goalSign,vector,self.GamepadShotAimPoint or self.PracticeAimPoint)
 	self.GamepadShotAimPoint=position
@@ -916,8 +916,15 @@ function Controller:_mobileAimPayload(kind:string?,charge:number?,root:BasePart)
 	if UserInputService.TouchEnabled and (kind=="Shot"or kind=="GamepadShot") then
 		local wallPayload=self:_mobileWallAimPayload(root,kind,charge)
 		if wallPayload then return wallPayload end
+		if self.Input and self.Input.ShotAngleActive and self.Input:ShotAngleActive() then
+			local stickPayload=self:_stickGoalShotPayload(root,kind,charge)
+			if stickPayload then return stickPayload end
+		end
+		return self:_directionalStickShotPayload(root,kind,charge)
+	end
+	if kind=="GamepadShot" and self.Input and self.Input.ShotAngleActive and not self.Input:ShotAngleActive() then
 		local stickPayload=self:_stickGoalShotPayload(root,kind,charge)
-		return stickPayload or self:_directionalStickShotPayload(root,kind,charge)
+		if stickPayload then return stickPayload end
 	end
 	if not vector or vector.Magnitude<=0.08 then return nil end
 	if kind=="Pass"then
@@ -2311,7 +2318,7 @@ function Controller:_update(dt:number)
 	local receptionPhase=tostring(self.ActiveModel:GetAttribute("VTRReceptionPhase")or"")
 	local receivingPass=not hasBall and receptionContractId~=nil and receptionRevision~=nil and self.ActiveModel:GetAttribute("VTRPreparingReceive")==true and receptionPhase~="Completed"and receptionPhase~="Cancelled"
 	local receiveArrival=receivingPass and math.max(0,tonumber(self.ActiveModel:GetAttribute("VTRReceiveBallETA"))or math.huge)or nil
-	if self.Input and self.Input.SetActionContext then self.Input:SetActionContext(hasBall,receivingPass,{ActiveModel=self.ActiveModel,ArrivalSeconds=receiveArrival,ReceptionContractId=receptionContractId,ReceptionRevision=receptionRevision,KeeperCallPassAvailable=keeperHasTeamBall,PlayMode=self.FiveVFive==true,ObservedOwnerPosition=observedOwnerPosition,ObservedBallPosition=self.Ball.Position})end
+	if self.Input and self.Input.SetActionContext then self.Input:SetActionContext(hasBall,receivingPass,{ActiveModel=self.ActiveModel,ArrivalSeconds=receiveArrival,ReceptionContractId=receptionContractId,ReceptionRevision=receptionRevision,KeeperCallPassAvailable=keeperHasTeamBall,PlayMode=self.FiveVFive==true,SetPieceControl=attackingSetPiece,ObservedOwnerPosition=observedOwnerPosition,ObservedBallPosition=self.Ball.Position})end
 	if self.Input and self.Input.SetMobileDefending then self.Input:SetMobileDefending(not(hasBall or receivingPass or attackingSetPiece or keeperHasTeamBall))end
 	if self.HUD and self.HUD.SetActionQueued and self.Input then self.HUD:SetActionQueued(self.Input:IsActionQueued())end
 	local charge=self.Input:ChargeValue()
@@ -2912,7 +2919,7 @@ function Controller:_state(payload:any)
 	elseif payload.Type=="HalfTimeTimer"then if self.HUD then self.HUD:SetPauseTimer(payload.Remaining or 0)end
 	elseif payload.Type=="HalfTimeResumeVote"then if self.HUD and payload.Ready~=true then self.HUD:Flash(tostring(payload.PlayerName or"PLAYER").." READY FOR SECOND HALF",1.0)end
 	elseif payload.Type=="HalfTimeResume"then self.HalfTimePauseActive=false;self.Paused=false;self:_startSecondHalfWatchdog();if self.Camera and self.Camera.ReturnToLive then self.Camera:ReturnToLive()elseif self.Camera and self.Camera.EndCutscene then self.Camera:EndCutscene()end;if self.HUD then self.HUD:ClearPause();if self.HUD.SetSecondHalfResetVisible then self.HUD:SetSecondHalfResetVisible(true)end end;self:_showFreshAttackDirection(2)
-	elseif payload.Type=="Pass"then local predicted=self:_consumeRankedPrediction("Pass",payload.Actor);if self.MatchSounds and not predicted then if self.PendingKickoffSound then self.PendingKickoffSound=false;self.PendingFoulRestartWhistle=false;self.MatchSounds:PlayKickoff()else self.PendingFoulRestartWhistle=false;self.MatchSounds:PlayKick()end end;if self.HUD then self.HUD:HideKickoffScorer()end;local trailMode=tostring(self.PlayabilitySettings and self.PlayabilitySettings.PassTrailVisibility or"UserOnly");local showTrail=trailMode=="All"or trailMode=="UserOnly"and(tonumber(payload.ActorUserId)==Players.LocalPlayer.UserId or payload.Actor==self.ActiveModel);if self.Visual then self.Visual:ClearLock();self.Visual:SnapTo(self.Ball.Position,self.Ball.AssemblyLinearVelocity);if showTrail then self.Visual:PlayFlightTrail()else self.Visual:StopShotTrail()end end;local controller=self.AnimationCache and self.AnimationCache[payload.Actor];if controller and not predicted then controller:Play("Pass")end;if payload.Actor==self.ActiveModel and self.Trainer and(self.WorldCupOnboardingTrainer or not UserInputService.TouchEnabled)then self.Trainer:NotifyAction("Pass")end
+	elseif payload.Type=="Pass"then local predicted=self:_consumeRankedPrediction("Pass",payload.Actor);if self.MatchSounds and not predicted then if self.PendingKickoffSound then self.PendingKickoffSound=false;self.PendingFoulRestartWhistle=false;self.MatchSounds:PlayKickoff()else self.PendingFoulRestartWhistle=false;self.MatchSounds:PlayKick()end end;if self.HUD then self.HUD:HideKickoffScorer()end;if self.Visual then self.Visual:ClearLock();self.Visual:SnapTo(self.Ball.Position,self.Ball.AssemblyLinearVelocity);self.Visual:PlayFlightTrail()end;local controller=self.AnimationCache and self.AnimationCache[payload.Actor];if controller and not predicted then controller:Play("Pass")end;if payload.Actor==self.ActiveModel and self.Trainer and(self.WorldCupOnboardingTrainer or not UserInputService.TouchEnabled)then self.Trainer:NotifyAction("Pass")end
 	elseif payload.Type=="CornerKick"then local controller=self.AnimationCache and self.AnimationCache[payload.Actor];if controller then controller:Play("Pass")end;if self.Visual then self.Visual:StopShotTrail()end
 	elseif payload.Type=="Shot"then local predicted=self:_consumeRankedPrediction("Shot",payload.Actor);self.PendingKickoffSound=false;if self.MatchSounds and not predicted then self.PendingFoulRestartWhistle=false;self.MatchSounds:PlayKick()end;if (self.SetPieceKind=="FreeKick"or self.SetPieceKind=="Penalty") and self.Camera and self.Camera.EndCutscene then self:_delayMatchTask(self.SetPieceKind=="Penalty"and 1.15 or .35,function()if self.Camera then self.Camera:EndCutscene()end end)end;if self.CrowdAmbience then self.CrowdAmbience:Boost(0.9)end;if self.ReplayController then self.ReplayController:MarkShot(payload.Actor)end;local controller=self.AnimationCache and self.AnimationCache[payload.Actor];if controller and not predicted then controller:Play("Shoot")end;if self.Visual then self.Visual:PlayShotTrail()end;if self.HUD then self.HUD:ShowShotChance({XG=payload.ShotQuality or payload.ShotXG or payload.ScoringChance or payload.ScoringChancePercent},payload.Actor)end;if payload.Actor==self.ActiveModel and self.Trainer and(self.WorldCupOnboardingTrainer or not UserInputService.TouchEnabled)then self.Trainer:NotifyAction("Shoot")end
 	elseif payload.Type=="ReceiveBall"and payload.Model==self.ActiveModel then self.Animation:Play("Receive")

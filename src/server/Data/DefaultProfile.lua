@@ -28,7 +28,7 @@ return table.freeze({
 	},
 	ObjectiveWindows={Weekly={StartedAt=0,ResetsAt=0},Season={StartedAt=0,ResetsAt=0},PlayWeekly={StartedAt=0,ResetsAt=0}},
 	RankedRewards={{Id="rookie_welcome",Title="ROOKIE WELCOME",Description="1,000 Coins",Claimed=false}},RewardsInbox={{Id="launch_welcome",Title="WELCOME TO VTR 25",Description="500 Coins + 50 Bolts",Type="Welcome",Claimed=false}},
-	PackInventory={},PlayerCardInventory={},RewardTransactionLedger={},InventoryGrantLedger={},Squad={},Bench={},Reserves={},PlayerCardMeta={},Formation="4-3-3",
+	PackInventory={},PlayerCardInventory={},RewardTransactionLedger={},InventoryGrantLedger={},ObjectiveClaimLedger={},Squad={},Bench={},Reserves={},PlayerCardMeta={},Formation="4-3-3",
 	CampaignProgress=CampaignAscensionConfig.CreateProgress(),
 	PlayabilityProgress={Version=2,CompletedMatches=0,FirstMatchCompleted=false,FirstRewardGranted=false,FirstRewardCardInstanceId="",FirstRewardPlayerName="",SecondMatchCompleted=false,FirstWorldCupRunCompleted=false,LegacyAccessGranted=false},
 	MatchStats={Overall={Played=0,Wins=0,Draws=0,Losses=0},Ranked={Played=0,Wins=0,Draws=0,Losses=0},Campaign={Played=0,Wins=0,Draws=0,Losses=0},WorldCup={Played=0,Wins=0,Draws=0,Losses=0},AppliedResults={},History={}},

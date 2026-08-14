@@ -207,6 +207,7 @@ local function normalizeCardInstances(profile:any)
 end
 
 local function normalizeObjectives(profile:any)
+	profile.ObjectiveClaimLedger=type(profile.ObjectiveClaimLedger)=="table"and profile.ObjectiveClaimLedger or{}
 	local previous={}
 	for _,objective in profile.Objectives or {} do
 		-- Legacy arrays may receive reconciled fields by numeric index, so the
@@ -220,10 +221,11 @@ local function normalizeObjectives(profile:any)
 		local objective=copy(definition);local old=previous[objective.objectiveId]
 		if old then
 			objective.progress=math.clamp(tonumber(old.progress or old.Progress) or objective.progress,0,objective.target)
-			if old.Claimed then objective.status="claimed"
+			if old.Claimed or profile.ObjectiveClaimLedger[objective.objectiveId]==true then objective.status="claimed"
 			elseif old.Active then objective.status=objective.progress>=objective.target and "claimable" or "active"
 			elseif old.status then objective.status=old.status end
 		end
+		if objective.status=="claimed" then profile.ObjectiveClaimLedger[objective.objectiveId]=true end
 		table.insert(normalized,objective)
 	end
 	if profile.Onboarding and profile.Onboarding.StarterPackOpened then
@@ -313,6 +315,7 @@ function ProfileService:_migrate(profile:any):any
 	normalizePackInstances(profile)
 	profile.RewardTransactionLedger=type(profile.RewardTransactionLedger)=="table"and profile.RewardTransactionLedger or{}
 	profile.InventoryGrantLedger=type(profile.InventoryGrantLedger)=="table"and profile.InventoryGrantLedger or{}
+	profile.ObjectiveClaimLedger=type(profile.ObjectiveClaimLedger)=="table"and profile.ObjectiveClaimLedger or{}
 	normalizeObjectives(profile)
 	if not DeveloperConfig.InfiniteCoinsEveryone and (tonumber(profile.Currency.Coins) or 0) >= EconomyConfig.MaximumCoins then
 		profile.Currency.Coins = EconomyConfig.StarterCoins

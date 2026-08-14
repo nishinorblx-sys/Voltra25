@@ -47,6 +47,8 @@ function NavigationController.new(breadcrumb: TextLabel)
 	self.ScrollPositions = {}
 	self.RestingPositions = {}
 	self.FirstShown = {}
+	self.BusyUntil = 0
+	self.PendingTarget = nil
 	return self
 end
 
@@ -56,7 +58,7 @@ function NavigationController:RegisterPage(id: string, page: GuiObject)
 		event(old, "Cleanup"):Fire()
 		old:Destroy()
 	end
-	for _, name in {"FirstShown", "Shown", "Hidden", "Refreshed", "Cleanup"} do event(page, name) end
+	for _, name in {"FirstShown", "Shown", "Hidden", "Refreshed", "Updated", "Cleanup"} do event(page, name) end
 	page.Visible = false
 	setInteractive(page, false)
 	self.Pages[id] = page
@@ -120,13 +122,20 @@ end
 
 function NavigationController:Navigate(id: string)
 	local incoming = self.Pages[id]
-	if not incoming or id == self.Current then return end
+	if not incoming then return end
+	if id == self.Current then
+		self:EnforceCurrent()
+		return
+	end
+	if os.clock() < (tonumber(self.BusyUntil) or 0) and id == self.PendingTarget then return end
 	self.TransitionId += 1
 	local transitionId = self.TransitionId
 	local outgoingId = self.Current
 	local outgoing = outgoingId and self.Pages[outgoingId] or nil
 	local direction = self:_direction(outgoingId, id)
 	self.Current = id
+	self.PendingTarget = id
+	self.BusyUntil = os.clock() + math.max(Theme.Animation.Page, 0.28)
 	for itemId, item in self.Items do item:SetActive(itemId == id) end
 	self:_breadcrumb(id, direction)
 	GuiService.SelectedObject = nil
@@ -151,13 +160,15 @@ function NavigationController:Navigate(id: string)
 	local resting = self.RestingPositions[id] or incoming.Position
 	UIMotionService.CancelAll(incoming)
 	incoming.Visible = true
-	setInteractive(incoming, false)
+	setInteractive(incoming, true)
 	if not UIMotionService.IsReduced() then incoming.Position = resting + UDim2.fromOffset(direction * Theme.Animation.PageOffset, 0) end
 	local saved = self.ScrollPositions[id]
 	local incomingScroll = scrollFor(incoming)
 	if incomingScroll and saved then incomingScroll.CanvasPosition = saved end
 	UIMotionService.Tween(incoming, "navigation", {Position = resting}, "Page", function(completed)
 		if not completed or transitionId ~= self.TransitionId or self.Current ~= id then return end
+		self.BusyUntil = 0
+		self.PendingTarget = nil
 		setInteractive(incoming, true)
 		if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
 			for _, descendant in incoming:GetDescendants() do

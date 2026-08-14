@@ -387,14 +387,16 @@ function ProgressionService:Claim(player: Player, kind: string, id: string): (bo
 			end
 		end
 	elseif kind == "Objective" then
+		profile.ObjectiveClaimLedger = type(profile.ObjectiveClaimLedger) == "table" and profile.ObjectiveClaimLedger or {}
 		local objective = findObjective(profile, id)
 		if not objective then return false, "Objective does not exist.", nil end
-		if objective.status == "claimed" then return false, "Objective reward already claimed.", nil end
+		if objective.status == "claimed" or profile.ObjectiveClaimLedger[id] == true then return false, "Objective reward already claimed.", nil end
 		if objective.status ~= "claimable" and objective.status ~= "completed" then return false, "Objective is not claimable.", nil end
 		if objective.progress < objective.target then return false, "Objective is not complete.", nil end
 
 		if not self:_grantObjectiveReward(player, profile, objective) then return false, "Objective reward grant failed.", nil end
 		objective.status = "claimed"
+		profile.ObjectiveClaimLedger[id] = true
 		local nextObjective = objective.nextObjectiveId and findObjective(profile, objective.nextObjectiveId) or nil
 		if nextObjective and nextObjective.status == "locked" then
 			nextObjective.status = nextObjective.progress >= nextObjective.target and "claimable" or "active"

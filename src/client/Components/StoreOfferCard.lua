@@ -66,18 +66,55 @@ function Card.new(props: any): Frame
 	frame:SetAttribute("OfferId", offer.Id)
 	frame:SetAttribute("OfferKind", offer.Kind)
 	frame:SetAttribute("VTRStoreOfferCard", true)
+	frame.BackgroundTransparency = 0.02
+	local frameCorner = frame:FindFirstChildOfClass("UICorner")
+	if frameCorner then frameCorner.CornerRadius = UDim.new(0, 6) end
+	local frameStroke = frame:FindFirstChild("PanelStroke")
+	if frameStroke and frameStroke:IsA("UIStroke") then
+		frameStroke.Color = accent
+		frameStroke.Transparency = offer.VisualTier == "Hero" and 0.08 or 0.24
+		frameStroke.Thickness = offer.VisualTier == "Hero" and 2 or 1
+	end
 	local grad = Instance.new("UIGradient")
 	grad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromHex("081108")),
-		ColorSequenceKeypoint.new(0.48, Color3.fromHex("030604")),
+		ColorSequenceKeypoint.new(0, Color3.fromHex("0E1A0D")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("030604")),
+		ColorSequenceKeypoint.new(0.76, Color3.fromHex("061009")),
 		ColorSequenceKeypoint.new(1, Color3.fromHex("020302")),
 	})
 	grad.Rotation = 18
 	grad.Parent = frame
+	local shadow = Instance.new("Frame")
+	shadow.Name = "StoreCardInnerShadow"
+	shadow.BackgroundColor3 = Color3.fromHex("000000")
+	shadow.BackgroundTransparency = 0.55
+	shadow.BorderSizePixel = 0
+	shadow.Position = UDim2.fromScale(.55, 0)
+	shadow.Size = UDim2.fromScale(.45, 1)
+	shadow.Parent = frame
+	local shadowGrad = Instance.new("UIGradient")
+	shadowGrad.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(.38, .38),
+		NumberSequenceKeypoint.new(1, .08),
+	})
+	shadowGrad.Rotation = 0
+	shadowGrad.Parent = shadow
+	for index = 1, 4 do
+		local slash = Instance.new("Frame")
+		slash.Name = "StoreCardSlash"
+		slash.BackgroundColor3 = accent
+		slash.BackgroundTransparency = 0.9
+		slash.BorderSizePixel = 0
+		slash.Position = UDim2.fromScale(-0.1 + index * .23, .02)
+		slash.Rotation = -24
+		slash.Size = UDim2.fromScale(.008, .92)
+		slash.Parent = frame
+	end
 	local topLine = Instance.new("Frame")
 	topLine.Name = "StoreCardTopLine"
 	topLine.BackgroundColor3 = accent
-	topLine.BackgroundTransparency = 0.16
+	topLine.BackgroundTransparency = 0.03
 	topLine.BorderSizePixel = 0
 	topLine.Size = UDim2.new(1, 0, 0, 3)
 	topLine.Parent = frame
@@ -91,19 +128,30 @@ function Card.new(props: any): Frame
 	local sideLine = Instance.new("Frame")
 	sideLine.Name = "StoreCardSideLine"
 	sideLine.BackgroundColor3 = accent
-	sideLine.BackgroundTransparency = 0.42
+	sideLine.BackgroundTransparency = 0.18
 	sideLine.BorderSizePixel = 0
 	sideLine.Position = UDim2.new(1, -2, 0, 12)
 	sideLine.Size = UDim2.new(0, 2, 1, -84)
 	sideLine.Parent = frame
+	local imageGlow = Instance.new("Frame")
+	imageGlow.Name = "OfferImageGlow"
+	imageGlow.BackgroundColor3 = accent
+	imageGlow.BackgroundTransparency = 0.88
+	imageGlow.BorderSizePixel = 0
+	imageGlow.Position = UDim2.new(1, -130, 0, 30)
+	imageGlow.Size = UDim2.fromOffset(102, 102)
+	imageGlow.Parent = frame
+	local glowCorner = Instance.new("UICorner")
+	glowCorner.CornerRadius = UDim.new(1, 0)
+	glowCorner.Parent = imageGlow
 	local image = Instance.new("ImageLabel")
 	image.Name = "OfferImage"
 	image.BackgroundTransparency = 1
 	image.Image = tostring(offer.Icon or "")
 	image.ImageTransparency = offer.Icon and 0 or 1
 	image.ScaleType = Enum.ScaleType.Fit
-	image.Position = UDim2.new(1, -122, 0, 24)
-	image.Size = UDim2.fromOffset(98, 98)
+	image.Position = UDim2.new(1, -136, 0, 22)
+	image.Size = UDim2.fromOffset(118, 118)
 	image.Parent = frame
 	local imageTint = Instance.new("UIGradient")
 	imageTint.Color = ColorSequence.new(Color3.fromHex("FFFFFF"), Color3.fromHex("C8FFD8"))
@@ -114,33 +162,48 @@ function Card.new(props: any): Frame
 		if index > 2 then break end
 		local badgeAccent = (badge == "OWNED" or badge == "EQUIPPED") and Color3.fromHex("8DA180") or accent
 		local item = StoreBadge.new(tostring(badge), badgeAccent)
-		item.Position = UDim2.fromOffset(badgeX, 14)
+		item.Position = UDim2.fromOffset(badgeX, 16)
 		item.Parent = frame
 		badgeX += 124
 	end
-	addText(frame, "OfferKind", string.upper(tostring(offer.Subcategory or offer.Kind)), UDim2.fromOffset(18, 52), UDim2.new(1, -146, 0, 18), 9, accent, Theme.Fonts.Strong)
-	addText(frame, "OfferTitle", string.upper(tostring(offer.Name)), UDim2.fromOffset(18, 76), UDim2.new(1, -146, 0, 56), 20, Theme.Colors.White, Theme.Fonts.Display)
+	addText(frame, "OfferKind", string.upper(tostring(offer.Subcategory or offer.Kind)), UDim2.fromOffset(18, 54), UDim2.new(1, -154, 0, 18), 9, accent, Theme.Fonts.Strong)
+	addText(frame, "OfferTitle", string.upper(tostring(offer.Name)), UDim2.fromOffset(18, 80), UDim2.new(1, -154, 0, 58), 20, Theme.Colors.White, Theme.Fonts.Display)
 	local divider = Instance.new("Frame")
 	divider.Name = "StoreCardDivider"
 	divider.BackgroundColor3 = accent
-	divider.BackgroundTransparency = 0.58
+	divider.BackgroundTransparency = 0.3
 	divider.BorderSizePixel = 0
-	divider.Position = UDim2.fromOffset(18, 140)
+	divider.Position = UDim2.fromOffset(18, 144)
 	divider.Size = UDim2.new(0, 64, 0, 2)
 	divider.Parent = frame
-	addText(frame, "OfferDescription", detailLine(offer), UDim2.fromOffset(18, 150), UDim2.new(1, -36, 0, 30), 11, Theme.Colors.Silver, Theme.Fonts.Body)
+	local detail = addText(frame, "OfferDescription", detailLine(offer), UDim2.fromOffset(18, 154), UDim2.new(1, -36, 0, 34), 11, Theme.Colors.Silver, Theme.Fonts.Body)
+	detail.Text = string.gsub(detail.Text, "  /  ", "\n")
 	local price = StorePriceLabel.new(offer)
-	price.Position = UDim2.fromOffset(18, 180)
+	price.Position = UDim2.fromOffset(18, 194)
 	price.Size = UDim2.new(1, -36, 0, 24)
 	price.Parent = frame
 	frame:SetAttribute("VTRPriceLabelName", price.Name)
 	local buttonText = tostring(offer.PurchaseAction and offer.PurchaseAction.Label or "VIEW")
 	local disabled = offer.Available == false or (offer.PurchaseAction and offer.PurchaseAction.Label == "EQUIPPED")
-	local action = Button.new({Text = buttonText, Variant = offer.Owned and "Secondary" or "Primary", Disabled = disabled, Size = UDim2.new(1, -36, 0, 40), OnActivated = function()
+	local action = Button.new({Text = buttonText, Variant = offer.Owned and "Secondary" or "Primary", Disabled = disabled, Size = UDim2.new(1, -36, 0, 42), OnActivated = function()
 		if props.OnActivated then props.OnActivated(offer) end
 	end})
-	action.Position = UDim2.new(0, 18, 1, -50)
+	action.Position = UDim2.new(0, 18, 1, -54)
 	action.Parent = frame
+	local actionCorner = action:FindFirstChildOfClass("UICorner")
+	if actionCorner then actionCorner.CornerRadius = UDim.new(0, 6) end
+	local arrow = Instance.new("TextLabel")
+	arrow.Name = "StoreActionArrow"
+	arrow.BackgroundTransparency = 1
+	arrow.Position = UDim2.new(1, -38, 0, 0)
+	arrow.Size = UDim2.fromOffset(22, 42)
+	arrow.Text = ">"
+	arrow.TextColor3 = offer.Owned and Theme.Colors.White or Theme.Colors.Black
+	arrow.TextSize = 20
+	arrow.Font = Theme.Fonts.Display
+	arrow.TextXAlignment = Enum.TextXAlignment.Right
+	arrow.TextYAlignment = Enum.TextYAlignment.Center
+	arrow.Parent = action
 	frame:SetAttribute("VTRActionButtonName", action.Name)
 	return frame
 end

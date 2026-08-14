@@ -145,7 +145,7 @@ local function baseOffer(id: string, kind: string, source: any, meta: any): any
 		CrossSellProducts = clone(meta.CrossSell or {}),
 		HideWhenOwned = meta.HideWhenOwned == true,
 		ProductCardLayoutType = kind,
-		LocalizedPriceText = "ROBUX CHECKOUT",
+		LocalizedPriceText = "PRICE LOADING",
 		PriceLoaded = false,
 	}
 end

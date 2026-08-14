@@ -21,6 +21,9 @@ local CompactRecommendationCard = require(script.Parent.Parent.Components.Compac
 
 local Page = {}
 local C = Theme.Colors
+local SectionIcons = {Boosts = "B", Cosmetics = "C", Currency = "$", Featured = "*", Packs = "P", Passes = "T"}
+local SubIcons = {["All Passes"] = "A", ["Club Customization"] = "C", ["Gameplay Convenience"] = "G", Presentation = "P", Recommended = "R", Standard = "S", Special = "SP", Prestige = "PR", Legacy = "L", Coins = "$", ["Voltra Points"] = "V", Boosts = "B", ["Daily Deal"] = "D", ["Star Card"] = "*", Kits = "K", Boots = "BT", ["Goal Effects"] = "G", Celebrations = "CE", Club = "CL", All = "A"}
+local WalletIcons = {COINS = "$", ["VOLTRA POINTS"] = "V", BOLTS = "Z"}
 
 local function formatNumber(value: any): string
 	local text = tostring(math.floor(tonumber(value) or 0))
@@ -145,13 +148,101 @@ local function applyMetadata(offer: any, card: Frame?)
 end
 
 local function setSelected(buttons: {[string]: TextButton}, selected: string)
-	for id, button in buttons do Button.setPrimary(button, id == selected);Button.setSelected(button, id == selected) end
+	for id, button in buttons do
+		local active = id == selected
+		Button.setPrimary(button, active)
+		Button.setSelected(button, active)
+		button.BackgroundColor3 = active and C.Electric or Color3.fromHex("0B100B")
+		button.BackgroundTransparency = active and 0 or 0.02
+		button.TextColor3 = active and C.Black or C.White
+		button.TextTransparency = 0
+		local stroke = button:FindFirstChild("ButtonStroke")
+		if stroke and stroke:IsA("UIStroke") then
+			stroke.Color = active and C.Electric or Color3.fromHex("2B3628")
+			stroke.Thickness = active and 2 or 1
+			stroke.Transparency = active and 0.04 or 0.2
+		end
+		local icon = button:FindFirstChild("StoreTabIcon")
+		if icon and icon:IsA("Frame") then
+			icon.BackgroundColor3 = active and C.Black or Color3.fromHex("151C13")
+			icon.BackgroundTransparency = active and 0.02 or 0.04
+			local iconText = icon:FindFirstChild("StoreTabIconText")
+			if iconText and iconText:IsA("TextLabel") then
+				iconText.TextColor3 = active and C.Electric or C.White
+				iconText.TextTransparency = active and 0 or 0.12
+			end
+		end
+		local line = button:FindFirstChild("StoreActiveRail")
+		if line and line:IsA("Frame") then line.Visible = active end
+	end
+end
+
+local function decorateStoreButton(button: TextButton, iconText: string, compact: boolean?)
+	button.TextXAlignment = Enum.TextXAlignment.Center
+	button.TextSize = compact and 10 or 12
+	button.TextColor3 = C.White
+	button.TextTransparency = 0
+	button.BackgroundColor3 = Color3.fromHex("0B100B")
+	button.BackgroundTransparency = 0.02
+	local corner = button:FindFirstChildOfClass("UICorner")
+	if corner then corner.CornerRadius = UDim.new(0, 6) end
+	local stroke = button:FindFirstChild("ButtonStroke")
+	if stroke and stroke:IsA("UIStroke") then
+		stroke.Color = Color3.fromHex("2B3628")
+		stroke.Transparency = 0.2
+	end
+	local icon = Instance.new("Frame")
+	icon.Name = "StoreTabIcon"
+	icon.BackgroundColor3 = Color3.fromHex("151C13")
+	icon.BackgroundTransparency = 0.04
+	icon.BorderSizePixel = 0
+	icon.Position = UDim2.fromOffset(compact and 10 or 14, compact and 8 or 9)
+	icon.Size = UDim2.fromOffset(compact and 24 or 28, compact and 22 or 24)
+	icon.ZIndex = button.ZIndex + 1
+	icon.Parent = button
+	local iconCorner = Instance.new("UICorner")
+	iconCorner.CornerRadius = UDim.new(0, 4)
+	iconCorner.Parent = icon
+	local iconStroke = Instance.new("UIStroke")
+	iconStroke.Color = C.Electric
+	iconStroke.Transparency = 0.48
+	iconStroke.Parent = icon
+	local glyph = Instance.new("TextLabel")
+	glyph.Name = "StoreTabIconText"
+	glyph.BackgroundTransparency = 1
+	glyph.Size = UDim2.fromScale(1, 1)
+	glyph.Text = iconText
+	glyph.TextColor3 = C.White
+	glyph.TextTransparency = 0.12
+	glyph.TextSize = compact and 9 or 13
+	glyph.Font = Theme.Fonts.Display
+	glyph.TextXAlignment = Enum.TextXAlignment.Center
+	glyph.TextYAlignment = Enum.TextYAlignment.Center
+	glyph.ZIndex = icon.ZIndex + 1
+	glyph.Parent = icon
+	local rail = Instance.new("Frame")
+	rail.Name = "StoreActiveRail"
+	rail.BackgroundColor3 = C.Electric
+	rail.BorderSizePixel = 0
+	rail.Position = UDim2.new(0, 12, 1, -3)
+	rail.Size = UDim2.new(1, -24, 0, 3)
+	rail.Visible = false
+	rail.ZIndex = button.ZIndex + 2
+	rail.Parent = button
 end
 
 local function buildWallet(parent: Instance, context: any, setSection: (string, string) -> ())
 	local currency = currencyFrom(context)
-	local wallet = Panel.new({Name = "StoreWallet", Size = UDim2.new(1, 0, 0, 64), Color = Color3.fromHex("071008"), ClipsDescendants = true})
+	local wallet = Panel.new({Name = "StoreWallet", Size = UDim2.new(1, 0, 0, 74), Color = Color3.fromHex("050A05"), ClipsDescendants = true})
 	wallet.Parent = parent
+	local walletGrad = Instance.new("UIGradient")
+	walletGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromHex("071108")),
+		ColorSequenceKeypoint.new(0.68, Color3.fromHex("050708")),
+		ColorSequenceKeypoint.new(1, Color3.fromHex("0D1609")),
+	})
+	walletGrad.Rotation = 5
+	walletGrad.Parent = wallet
 	local layout = Instance.new("UIListLayout")
 	layout.FillDirection = Enum.FillDirection.Horizontal
 	layout.Padding = UDim.new(0, 10)
@@ -166,9 +257,11 @@ local function buildWallet(parent: Instance, context: any, setSection: (string, 
 		{Label = "VOLTRA POINTS", Value = currency.VoltraPoints, Section = "Currency", Subcategory = "Voltra Points"},
 		{Label = "BOLTS", Value = currency.Bolts, Section = "Currency", Subcategory = "Voltra Points"},
 	} do
-		local button = Button.new({Text = item.Label .. "  " .. formatNumber(item.Value), Variant = "Secondary", Size = UDim2.fromOffset(210, 42), OnActivated = function()
+		local button = Button.new({Text = item.Label .. "  " .. formatNumber(item.Value), Variant = "Secondary", Size = UDim2.fromOffset(256, 50), OnActivated = function()
 			setSection(item.Section, item.Subcategory)
 		end})
+		button:SetAttribute("VTRWalletLabel", item.Label)
+		decorateStoreButton(button, WalletIcons[item.Label] or "$")
 		button.Parent = wallet
 	end
 	return wallet
@@ -217,14 +310,31 @@ function Page.new(context: any): Frame
 	local saved = context.Data and context.Data.UIState and context.Data.UIState.SelectedTabs and context.Data.UIState.SelectedTabs.Store
 	state.SelectedSection, state.SelectedSubcategory = Merch.ResolveLegacy(saved)
 	local cardsById: {[string]: Frame} = {}
+	local holdersByName: {[string]: Frame} = {}
+	local impressed: {[string]: boolean} = {}
 	local sectionButtons: {[string]: TextButton} = {}
 	local subButtons: {[string]: TextButton} = {}
 	local body = Instance.new("Frame")
 	body.Name = "StoreBody"
-	body.BackgroundTransparency = 1
+	body.BackgroundColor3 = Color3.fromHex("030703")
+	body.BackgroundTransparency = 0.12
 	body.Size = UDim2.new(1, 0, 0, 900)
 	body.Parent = scroll
 	body:SetAttribute("VTRNoAutoReflow", true)
+	local bodyCorner = Instance.new("UICorner")
+	bodyCorner.CornerRadius = UDim.new(0, 10)
+	bodyCorner.Parent = body
+	local bodyStroke = Instance.new("UIStroke")
+	bodyStroke.Color = C.Electric
+	bodyStroke.Transparency = 0.72
+	bodyStroke.Thickness = 1
+	bodyStroke.Parent = body
+	local bodyPadding = Instance.new("UIPadding")
+	bodyPadding.PaddingTop = UDim.new(0, 18)
+	bodyPadding.PaddingBottom = UDim.new(0, 24)
+	bodyPadding.PaddingLeft = UDim.new(0, 18)
+	bodyPadding.PaddingRight = UDim.new(0, 18)
+	bodyPadding.Parent = body
 	local bodyLayout = Instance.new("UIListLayout")
 	bodyLayout.Padding = UDim.new(0, 18)
 	bodyLayout.SortOrder = Enum.SortOrder.LayoutOrder
@@ -288,7 +398,7 @@ function Page.new(context: any): Frame
 		Modal.open(context.Root or group, {
 			Kicker = string.upper(tostring(offer.Kind)),
 			Title = offer.Name,
-			Meta = tostring(offer.LocalizedPriceText or "ROBUX CHECKOUT"),
+			Meta = tostring(offer.LocalizedPriceText or "PRICE LOADING"),
 			Description = (offer.Description or "") .. "\n\n" .. describeOffer(offer),
 			ConfirmLabel = offer.PurchaseAction and offer.PurchaseAction.Label or "CLOSE",
 			OnConfirm = function()
@@ -317,7 +427,7 @@ function Page.new(context: any): Frame
 	local header = Instance.new("Frame")
 	header.Name = "StoreHeader"
 	header.BackgroundTransparency = 1
-	header.Size = UDim2.new(1, 0, 0, 188)
+	header.Size = UDim2.new(1, 0, 0, 198)
 	header.LayoutOrder = 1
 	header.Parent = body
 	text(header, "VOLTRA MARKET", UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 18), 11, C.Electric, Theme.Fonts.Strong)
@@ -329,7 +439,22 @@ function Page.new(context: any): Frame
 		persistSection()
 		render()
 	end)
-	wallet.Position = UDim2.fromOffset(0, 124)
+	wallet.Position = UDim2.fromOffset(0, 112)
+	local function updateWallet()
+		local currency = currencyFrom(context)
+		for _, child in wallet:GetChildren() do
+			if child:IsA("TextButton") then
+				local itemLabel = tostring(child:GetAttribute("VTRWalletLabel") or "")
+				if itemLabel == "COINS" then
+					Button.setText(child, "COINS  " .. formatNumber(currency.Coins))
+				elseif itemLabel == "VOLTRA POINTS" then
+					Button.setText(child, "VOLTRA POINTS  " .. formatNumber(currency.VoltraPoints))
+				elseif itemLabel == "BOLTS" then
+					Button.setText(child, "BOLTS  " .. formatNumber(currency.Bolts))
+				end
+			end
+		end
+	end
 
 	local sectionRail = Instance.new("ScrollingFrame")
 	sectionRail.Name = "StoreSectionRail"
@@ -347,7 +472,7 @@ function Page.new(context: any): Frame
 	sectionLayout.Padding = UDim.new(0, 10)
 	sectionLayout.Parent = sectionRail
 	for _, section in Merch.Sections do
-		local button = Button.new({Text = section.Label, Variant = state.SelectedSection == section.Id and "Primary" or "Secondary", Size = UDim2.fromOffset(142, 42), OnActivated = function()
+		local button = Button.new({Text = section.Label, Variant = state.SelectedSection == section.Id and "Primary" or "Secondary", Size = UDim2.fromOffset(188, 48), OnActivated = function()
 			state.SelectedSection = section.Id
 			local subs = Merch.Subcategories[section.Id]
 			state.SelectedSubcategory = subs and subs[1] or "All"
@@ -355,6 +480,7 @@ function Page.new(context: any): Frame
 			analytics:Track("StoreSectionViewed", {Section = section.Id, ResponsiveProfile = activeProfile.Name})
 			render()
 		end})
+		decorateStoreButton(button, SectionIcons[section.Id] or string.sub(section.Label, 1, 1))
 		button.Parent = sectionRail
 		sectionButtons[section.Id] = button
 	end
@@ -363,7 +489,7 @@ function Page.new(context: any): Frame
 	subRail.Name = "StoreSubcategoryRail"
 	subRail.BackgroundTransparency = 1
 	subRail.BorderSizePixel = 0
-	subRail.Size = UDim2.new(1, 0, 0, 46)
+	subRail.Size = UDim2.new(1, 0, 0, 48)
 	subRail.AutomaticCanvasSize = Enum.AutomaticSize.X
 	subRail.CanvasSize = UDim2.new()
 	subRail.ScrollBarThickness = 0
@@ -388,47 +514,72 @@ function Page.new(context: any): Frame
 	contentLayout.Parent = content
 
 	local function createGrid(name: string, offers: {any}, minimumWidth: number, cardHeight: number, placement: string)
-		local holder = Instance.new("Frame")
-		holder.Name = name
-		holder.BackgroundTransparency = 1
-		holder.Size = UDim2.new(1, 0, 0, cardHeight)
-		holder.AutomaticSize = Enum.AutomaticSize.Y
-		holder.Parent = content
-		local title = text(holder, string.upper(name:gsub("Grid", "")), UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 30), 22, C.White, Theme.Fonts.Display)
-		title.TextWrapped = true
-		local grid = Instance.new("Frame")
-		grid.Name = name .. "Items"
-		grid.BackgroundTransparency = 1
-		grid.Position = UDim2.fromOffset(0, 42)
-		grid.Size = UDim2.new(1, 0, 0, cardHeight)
-		grid.AutomaticSize = Enum.AutomaticSize.Y
-		grid.Parent = holder
-		local layout = Instance.new("UIGridLayout")
-		layout.SortOrder = Enum.SortOrder.LayoutOrder
-		layout.CellPadding = UDim2.fromOffset(14, 14)
-		layout.CellSize = UDim2.fromOffset(280, cardHeight)
-		layout.Parent = grid
-		ResponsiveLayoutService.BindToRootAttributes(grid, function(profile)
-			local width = math.max(1, grid.AbsoluteSize.X)
-			local columns = ResponsiveLayoutService.Columns(width, minimumWidth, profile.Name == "WideDesktop" and 4 or 3)
-			layout.CellSize = UDim2.new(1 / columns, -14, 0, cardHeight)
-		end)
+		local holder = holdersByName[name]
+		local grid: Frame
+		local layout: UIGridLayout
+		if holder then
+			holder.Visible = true
+			holder.Size = UDim2.new(1, 0, 0, cardHeight)
+			grid = holder:FindFirstChild(name .. "Items") :: Frame
+			layout = grid:FindFirstChildWhichIsA("UIGridLayout") :: UIGridLayout
+		else
+			holder = Instance.new("Frame")
+			holder.Name = name
+			holder.BackgroundTransparency = 1
+			holder.Size = UDim2.new(1, 0, 0, cardHeight)
+			holder.AutomaticSize = Enum.AutomaticSize.Y
+			holder.Parent = content
+			local title = text(holder, string.upper(name:gsub("Grid", "")), UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 30), 22, C.White, Theme.Fonts.Display)
+			title.TextWrapped = true
+			grid = Instance.new("Frame")
+			grid.Name = name .. "Items"
+			grid.BackgroundTransparency = 1
+			grid.Position = UDim2.fromOffset(0, 42)
+			grid.Size = UDim2.new(1, 0, 0, cardHeight)
+			grid.AutomaticSize = Enum.AutomaticSize.Y
+			grid.Parent = holder
+			layout = Instance.new("UIGridLayout")
+			layout.SortOrder = Enum.SortOrder.LayoutOrder
+			layout.CellPadding = UDim2.fromOffset(14, 14)
+			layout.CellSize = UDim2.fromOffset(280, cardHeight)
+			layout.Parent = grid
+			holdersByName[name] = holder
+			ResponsiveLayoutService.BindToRootAttributes(grid, function(profile)
+				local width = math.max(1, grid.AbsoluteSize.X)
+				local columns = ResponsiveLayoutService.Columns(width, minimumWidth, profile.Name == "WideDesktop" and 4 or 3)
+				layout.CellSize = UDim2.new(1 / columns, -14, 0, cardHeight)
+			end)
+		end
+		local width = math.max(1, grid.AbsoluteSize.X)
+		local columns = ResponsiveLayoutService.Columns(width, minimumWidth, activeProfile.Name == "WideDesktop" and 4 or 3)
+		layout.CellSize = UDim2.new(1 / columns, -14, 0, cardHeight)
 		for index, offer in offers do
-			local component = cardComponentFor(offer)
-			local card = component.new({Offer = offer, OnActivated = function(selectedOffer: any) activateOffer(selectedOffer, placement) end})
+			local cardKey = placement .. ":" .. tostring(offer.Id)
+			local card = cardsById[cardKey]
+			if not card then
+				local component = cardComponentFor(offer)
+				card = component.new({Offer = offer, OnActivated = function(selectedOffer: any) activateOffer(selectedOffer, placement) end})
+				cardsById[cardKey] = card
+				applyMetadata(offer, card)
+			else
+				StoreOfferCard.updatePrice(card, offer)
+			end
 			card.LayoutOrder = index
 			card.Parent = grid
-			cardsById[offer.Id] = card
-			analytics:Impression(offer, placement, activeProfile.Name)
-			applyMetadata(offer, card)
+			card.Visible = true
+			if not impressed[cardKey] then
+				impressed[cardKey] = true
+				analytics:Impression(offer, placement, activeProfile.Name)
+			end
 		end
 		return holder
 	end
 
 	render = function()
 		clearGui(subRail)
-		clearGui(content)
-		table.clear(cardsById)
+		table.clear(subButtons)
+		for _, holder in holdersByName do holder.Visible = false end
+		for _, card in cardsById do card.Visible = false end
 		setSelected(sectionButtons, state.SelectedSection)
 		local subcategories = Merch.Subcategories[state.SelectedSection] or {"All"}
 		local hasSub = false
@@ -437,14 +588,16 @@ function Page.new(context: any): Frame
 		end
 		if not hasSub then state.SelectedSubcategory = subcategories[1] or "All" end
 		for _, sub in subcategories do
-			local button = Button.new({Text = sub, Variant = sub == state.SelectedSubcategory and "Primary" or "Secondary", Size = UDim2.fromOffset(math.max(112, #sub * 8 + 28), 38), OnActivated = function()
+			local button = Button.new({Text = sub, Variant = sub == state.SelectedSubcategory and "Primary" or "Secondary", Size = UDim2.fromOffset(math.max(154, #sub * 8 + 56), 40), OnActivated = function()
 				state.SelectedSubcategory = sub
 				analytics:Track("StoreSubcategoryViewed", {Section = state.SelectedSection, Subcategory = sub, ResponsiveProfile = activeProfile.Name})
 				render()
 			end})
+			decorateStoreButton(button, SubIcons[sub] or string.sub(sub, 1, 1), true)
 			button.Parent = subRail
 			subButtons[sub] = button
 		end
+		setSelected(subButtons, state.SelectedSubcategory)
 		if state.SelectedSection == "Featured" then
 			local hero = StoreOfferService.Featured(model)
 			if hero then createGrid("Featured Hero", {hero}, 440, activeProfile.IsNarrow and 280 or 320, "FeaturedHero") end
@@ -468,19 +621,28 @@ function Page.new(context: any): Frame
 
 	ResponsiveLayoutService.BindToRootAttributes(group, function(profile)
 		activeProfile = profile
-		header.Size = UDim2.new(1, 0, 0, profile.IsNarrow and 214 or 188)
-		wallet.Position = UDim2.fromOffset(0, profile.IsNarrow and 146 or 124)
-		wallet.Size = UDim2.new(1, 0, 0, profile.IsNarrow and 58 or 64)
+		header.Size = UDim2.new(1, 0, 0, profile.IsNarrow and 226 or 198)
+		wallet.Position = UDim2.fromOffset(0, profile.IsNarrow and 148 or 112)
+		wallet.Size = UDim2.new(1, 0, 0, profile.IsNarrow and 62 or 74)
 		for _, child in wallet:GetChildren() do
-			if child:IsA("TextButton") then child.Size = UDim2.fromOffset(profile.IsNarrow and 172 or 210, profile.IsNarrow and 40 or 42) end
+			if child:IsA("TextButton") then child.Size = UDim2.fromOffset(profile.IsNarrow and 190 or 256, profile.IsNarrow and 42 or 50) end
 		end
 	end)
 
 	PageBase.on(group, "Shown", function()
 		analytics:Track("StoreOpened", {Section = state.SelectedSection, Subcategory = state.SelectedSubcategory, ResponsiveProfile = activeProfile.Name})
 	end)
+	PageBase.on(group, "Updated", function(payload:any)
+		if type(payload) == "table" and payload.ServiceName == "Progression" then
+			model = StoreOfferService.Build(context.Data and context.Data.Progression, context.Data and context.Data.UIState)
+			render()
+		elseif type(payload) == "table" and (payload.ServiceName == "Currency" or payload.ServiceName == "UIState") then
+			updateWallet()
+		end
+	end)
 	PageBase.on(group, "Cleanup", function()
 		table.clear(cardsById)
+		table.clear(holdersByName)
 	end)
 	render()
 	if RunService:IsStudio() then StoreDiagnosticService.Attach(group, #model.Offers) end

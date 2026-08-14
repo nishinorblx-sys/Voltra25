@@ -121,7 +121,7 @@ function PageBase.new(name: string, canvasHeight: number?): (Frame, ScrollingFra
 	group.Visible = false
 	group.Active = true
 	group.Selectable = false
-	for _, eventName in {"FirstShown", "Shown", "Hidden", "Refreshed", "Cleanup"} do
+	for _, eventName in {"FirstShown", "Shown", "Hidden", "Refreshed", "Updated", "Cleanup"} do
 		local event = Instance.new("BindableEvent")
 		event.Name = eventName
 		event.Parent = group
@@ -150,6 +150,15 @@ function PageBase.new(name: string, canvasHeight: number?): (Frame, ScrollingFra
 	padding.PaddingRight = UDim.new(0, 0)
 	padding.Parent = scroll
 	group:SetAttribute("VTRResponsivePage", true)
+	local reflowQueued = false
+	local function queueReflow(profile: any?)
+		if reflowQueued then return end
+		reflowQueued = true
+		task.defer(function()
+			reflowQueued = false
+			if scroll.Parent then autoReflow(scroll, profile or ResponsiveLayoutService.GetProfile(group)) end
+		end)
+	end
 	ResponsiveLayoutService.BindToRootAttributes(group, function(profile)
 		local pad = profile.ContentPadding
 		scroll.Position = UDim2.fromOffset(pad, 0)
@@ -157,14 +166,10 @@ function PageBase.new(name: string, canvasHeight: number?): (Frame, ScrollingFra
 		padding.PaddingTop = UDim.new(0, math.max(12, pad))
 		padding.PaddingBottom = UDim.new(0, math.max(pad, profile.BottomNavigationHeight + pad))
 		scroll.ScrollBarThickness = profile.IsTouch and 3 or 4
-		task.defer(function()
-			if scroll.Parent then autoReflow(scroll, profile) end
-		end)
+		queueReflow(profile)
 	end)
 	scroll.ChildAdded:Connect(function()
-		task.defer(function()
-			if scroll.Parent then autoReflow(scroll, ResponsiveLayoutService.GetProfile(group)) end
-		end)
+		queueReflow()
 	end)
 	pageDiagnostics(group)
 	return group, scroll
@@ -235,7 +240,7 @@ function PageBase.responsiveGrid(grid: UIGridLayout, minimumWidth: number, heigh
 	end)
 end
 
-function PageBase.on(page: Instance, eventName: string, callback: () -> ()): RBXScriptConnection?
+function PageBase.on(page: Instance, eventName: string, callback: (...any) -> ()): RBXScriptConnection?
 	local event = page:FindFirstChild(eventName)
 	if event and event:IsA("BindableEvent") then return event.Event:Connect(callback) end
 	return nil

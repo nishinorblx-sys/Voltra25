@@ -284,7 +284,7 @@ local function clearTemplateVisuals(root: BasePart)
 	end
 end
 
-local function copyTemplateVisuals(root: BasePart, template: Instance?)
+local function applyTemplateRootStyle(root: BasePart, template: Instance?)
 	local sourceRoot = templateRoot(template)
 	if not sourceRoot then
 		return false
@@ -296,15 +296,8 @@ local function copyTemplateVisuals(root: BasePart, template: Instance?)
 	if root:IsA("Part") and sourceRoot:IsA("Part") then
 		root.Shape = sourceRoot.Shape
 	end
-	for _, child in sourceRoot:GetChildren() do
-		if isTemplateVisual(child) then
-			local visual = child:Clone()
-			visual:SetAttribute("VTRCopiedBallTemplateVisual", true)
-			visual.Parent = root
-		end
-	end
-	root:SetAttribute("VTRPlainMatchBall", false)
-	root:SetAttribute("VTRTemplateVisualBall", true)
+	root:SetAttribute("VTRPlainMatchBall", true)
+	root:SetAttribute("VTRTemplateVisualBall", nil)
 	return true
 end
 
@@ -312,7 +305,7 @@ function Service.Create(parent: Instance, cframe: CFrame): BasePart
 	local template = ReplicatedStorage:FindFirstChild("BallTemplate")
 	if not template then warn("[VTR BALL] ReplicatedStorage/BallTemplate is missing; using fallback sphere.") end
 	local ball = plainBall(parent, cframe, templateBallSize(template))
-	if template and not copyTemplateVisuals(ball, template) then
+	if template and not applyTemplateRootStyle(ball, template) then
 		warn("[VTR BALL] BallTemplate must contain a BasePart; using fallback sphere visuals.")
 	end
 	Service.EnforceSingle(parent, ball)

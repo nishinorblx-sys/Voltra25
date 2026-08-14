@@ -286,11 +286,6 @@ local function playerEntries(lineup: any): {any}
 end
 
 local function playSideName(lineup: any, fallback: string): string
-	local entries = playerEntries(lineup)
-	if #entries == 1 then
-		local card = entries[1]
-		return string.upper(tostring(card.DisplayName or card.displayName or card.Name or card.name or fallback))
-	end
 	return string.upper(fallback)
 end
 
@@ -901,7 +896,7 @@ function Controller.new(data: any)
 	local awayAvatarStack: Frame? = nil
 	if playMode then
 		main.Position = UDim2.fromOffset(10, 18)
-		clockPanel.Position = UDim2.fromOffset(10, 54)
+		clockPanel.Position = UDim2.new(.5, -57, 0, 52)
 		playTitle = label(board, "SHOWDOWN", UDim2.fromOffset(0, 4), UDim2.new(1, 0, 0, 13), 8)
 		playTitle.TextXAlignment = Enum.TextXAlignment.Center
 		playTitle.TextColor3 = Theme.Colors.Electric
@@ -945,17 +940,18 @@ function Controller.new(data: any)
 		homeScoreLabel.Position = UDim2.new(.5, -44, 0, 0)
 		homeScoreLabel.Size = UDim2.fromOffset(34, 38)
 		homeScoreLabel.TextSize = touchDevice and 25 or 27
-		homeScoreLabel.ZIndex = board.ZIndex + 6
+		homeScoreLabel.ZIndex = board.ZIndex + 18
 		separator.Text = "-"
 		separator.Position = UDim2.new(.5, -8, 0, 0)
 		separator.Size = UDim2.fromOffset(16, 38)
 		separator.TextSize = 24
 		separator.TextColor3 = Theme.Colors.Silver
-		separator.ZIndex = board.ZIndex + 6
+		separator.ZIndex = board.ZIndex + 18
 		awayScoreLabel.Position = UDim2.new(.5, 10, 0, 0)
 		awayScoreLabel.Size = UDim2.fromOffset(34, 38)
 		awayScoreLabel.TextSize = touchDevice and 25 or 27
-		awayScoreLabel.ZIndex = board.ZIndex + 6
+		awayScoreLabel.ZIndex = board.ZIndex + 18
+		clock.ZIndex = board.ZIndex + 18
 	end
 	local shotModePanel=panel(gui,UDim2.new(1,-28,1,-28),UDim2.fromOffset(178,94))
 	shotModePanel.Name="ShotModePanel"

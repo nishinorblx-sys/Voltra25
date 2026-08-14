@@ -10,7 +10,7 @@ function PriceLabel.new(offer: any): TextLabel
 	label.Name = "StorePriceLabel"
 	label.BackgroundTransparency = 1
 	label.Size = UDim2.new(1, 0, 0, 22)
-	label.Text = offer and tostring(offer.LocalizedPriceText or "ROBUX CHECKOUT") or "ROBUX CHECKOUT"
+	label.Text = offer and tostring(offer.LocalizedPriceText or "PRICE LOADING") or "PRICE LOADING"
 	label.TextColor3 = offer and offer.PriceLoaded == true and Theme.Colors.White or Theme.Colors.Muted
 	label.TextSize = 12
 	label.Font = Theme.Fonts.Strong
@@ -25,7 +25,7 @@ end
 
 function PriceLabel.update(label: TextLabel?, offer: any)
 	if not label then return end
-	label.Text = tostring(offer and offer.LocalizedPriceText or "ROBUX CHECKOUT")
+	label.Text = tostring(offer and offer.LocalizedPriceText or "PRICE LOADING")
 	label.TextColor3 = offer and offer.PriceLoaded == true and Theme.Colors.White or Theme.Colors.Muted
 end
 

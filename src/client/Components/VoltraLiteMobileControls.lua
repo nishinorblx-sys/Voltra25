@@ -126,6 +126,7 @@ function Controls.new(controller: any)
 	self.Defending = false
 	self.ReceivingPass = false
 	self.KeeperCallPassAvailable = false
+	self.ShotAngleMode = false
 	self.ContextAction = "Through"
 	self.SprintMode = "Toggle"
 	self.Handedness = "Right"
@@ -200,6 +201,8 @@ function Controls.new(controller: any)
 	self.SecondaryButton = circle(root, "SecondaryAction", large, UDim2.fromOffset(layout.Secondary.X, layout.Secondary.Y), "SHOOT", GREEN)
 	self.SprintButton = circle(root, "SprintAction", medium, UDim2.fromOffset(layout.Sprint.X, layout.Sprint.Y), "SPRINT", GREEN)
 	self.ContextButton = circle(root, "ContextAction", medium, UDim2.fromOffset(layout.Context.X, layout.Context.Y), "THROUGH", GREEN)
+	self.DeadeyeButton = circle(root, "DeadeyeAction", medium, UDim2.fromOffset(layout.Context.X, layout.Context.Y - medium - layout.Gap), "🎯", GREEN)
+	self.DeadeyeButton.TextSize = math.max(22, math.floor(medium * .38))
 
 	local aimLine = Instance.new("Frame")
 	aimLine.Name = "ActionAimLine"
@@ -250,6 +253,7 @@ function Controls.new(controller: any)
 	self:_bindActionButton(self.SecondaryButton, "Secondary")
 	self:_bindActionButton(self.SprintButton, "Sprint")
 	self:_bindActionButton(self.ContextButton, "Context")
+	self:_bindActionButton(self.DeadeyeButton, "Deadeye")
 	self:_bindLayoutSignals()
 	self:SetDefending(false)
 	return self
@@ -281,9 +285,12 @@ function Controls:_applyLayout(cancelTouches: boolean?)
 	self.SprintButton.Size = UDim2.fromOffset(medium, medium)
 	self.ContextButton.Position = UDim2.fromOffset(layout.Context.X, layout.Context.Y)
 	self.ContextButton.Size = UDim2.fromOffset(medium, medium)
+	self.DeadeyeButton.Position = UDim2.fromOffset(layout.Context.X, layout.Context.Y - medium - layout.Gap)
+	self.DeadeyeButton.Size = UDim2.fromOffset(medium, medium)
 	for _, button in {self.PrimaryButton, self.SecondaryButton, self.SprintButton, self.ContextButton} do
 		button.TextSize = math.max(12, math.floor(button.AbsoluteSize.X * .17))
 	end
+	self.DeadeyeButton.TextSize = math.max(22, math.floor(self.DeadeyeButton.AbsoluteSize.X * .38))
 	self.AimLine.Visible = false
 end
 
@@ -391,6 +398,8 @@ function Controls:_beginActionTouch(button: TextButton, input: InputObject, role
 		end
 	elseif role == "Sprint" then
 		kind = "Sprint"
+	elseif role == "Deadeye" then
+		kind = "ShotAngle"
 	end
 	local charged = kind == "Pass" or kind == "Shot"
 	local token: number? = nil
@@ -441,6 +450,8 @@ function Controls:_finishActionTouch(input: InputObject, cancelled: boolean)
 				self.Controller:EndMobileAction("Shot", state.Token)
 			elseif state.Kind == "Sprint" then
 				if self.SprintMode == "Hold" then self.Controller:SetSprintRequested(false) else self.Controller:ToggleSprint() end
+			elseif state.Kind == "ShotAngle" then
+				self.Controller:TriggerMobileAction("ShotAngle")
 			elseif state.Kind == "Block" then
 				self.Controller:TriggerMobileAction("BlockEnd")
 			else
@@ -543,6 +554,13 @@ function Controls:SetKeeperCallPassAvailable(available: boolean)
 	self:SetDefending(self.Defending)
 end
 
+function Controls:SetShotAngleMode(active: boolean)
+	self.ShotAngleMode = active == true
+	if self.DeadeyeButton then
+		setPressed(self.DeadeyeButton, self.ShotAngleMode, GREEN)
+	end
+end
+
 function Controls:SetDefending(defending: boolean)
 	local value = defending == true
 	if self.Defending ~= value then self:CancelActionTouches("context_changed") end
@@ -553,12 +571,14 @@ function Controls:SetDefending(defending: boolean)
 		self.SecondaryButton.Text = "SHOOT"
 		self.SprintButton.Visible = false
 		self.ContextButton.Visible = false
+		self.DeadeyeButton.Visible = true
 		return
 	end
 	self.PrimaryButton.Visible = true
 	self.SecondaryButton.Visible = true
 	self.SprintButton.Visible = true
 	self.ContextButton.Visible = true
+	self.DeadeyeButton.Visible = not self.Defending
 	self.PrimaryButton.Text = if self.KeeperCallPassAvailable then "PASS" elseif self.Defending then "TACKLE" else "PASS"
 	self.SecondaryButton.Text = if self.Defending then "SWITCH" else "SHOOT"
 	self.ContextButton.Text = string.upper(if self.ContextAction == "SlideTackle" then "SLIDE" else self.ContextAction)

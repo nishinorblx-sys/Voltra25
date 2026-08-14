@@ -80,6 +80,7 @@ function Controller.new(remote: RemoteEvent, aim: (string?, number?) -> any)
 		GamepadAim = Vector2.zero,
 		Defending = false,
 		HasBall = false,
+		SetPieceControl = false,
 		ReceivingPass = false,
 		KeeperCallPassAvailable = false,
 		PlayMode = false,
@@ -93,6 +94,8 @@ function Controller.new(remote: RemoteEvent, aim: (string?, number?) -> any)
 		ActionLockedUntil = 0,
 		IgnoredActionKeys = {},
 		ShotMode = "Normal",
+		ShotAngleMode = false,
+		ShotAngleHeld = false,
 		LastActionSent = {},
 		KickSequence = 0,
 		ActionContextToken = 0,
@@ -135,6 +138,23 @@ function Controller:SetShotMode(mode: string)
 	if self.ShotModeChanged then
 		self.ShotModeChanged(mode)
 	end
+end
+
+function Controller:SetShotAngleMode(active: boolean)
+	local value = active == true
+	if self.ShotAngleMode == value then return end
+	self.ShotAngleMode = value
+	if self.MobileControls and self.MobileControls.SetShotAngleMode then
+		self.MobileControls:SetShotAngleMode(value)
+	end
+end
+
+function Controller:ToggleShotAngleMode()
+	self:SetShotAngleMode(not self.ShotAngleMode)
+end
+
+function Controller:ShotAngleActive(): boolean
+	return self.ShotAngleMode == true or self.ShotAngleHeld == true
 end
 
 function Controller:SetAutoSwitch(mode: string?)
@@ -416,7 +436,7 @@ function Controller:_commitAction(payload: any)
 		self.KickSequence += 1
 		payload.SequenceId = self.KickSequence
 		payload.ClientTime = now
-		if self.HasBall then
+		if self.HasBall or self.SetPieceControl then
 			if self.ActionCommittedCallback then
 				self.ActionCommittedCallback(payload)
 			end
@@ -448,6 +468,7 @@ function Controller:SetActionContext(hasBall: boolean, receivingPass: boolean, c
 		self:SetActiveModel(contextModel)
 	end
 	self.HasBall = hasBall == true
+	self.SetPieceControl = type(context) == "table" and context.SetPieceControl == true
 	self.ReceivingPass = receivingPass == true
 	self.KeeperCallPassAvailable = type(context) == "table" and context.KeeperCallPassAvailable == true
 	self.PlayMode = type(context) == "table" and context.PlayMode == true
@@ -460,7 +481,7 @@ function Controller:SetActionContext(hasBall: boolean, receivingPass: boolean, c
 	self.ReceiveArrivalSeconds = type(context) == "table" and math.max(0, tonumber(context.ArrivalSeconds) or math.huge) or nil
 	self.ReceptionContractId = type(context) == "table" and tonumber(context.ReceptionContractId) or nil
 	self.ReceptionRevision = type(context) == "table" and tonumber(context.ReceptionRevision) or nil
-	if self.HasBall and self.PendingAction then
+	if (self.HasBall or self.SetPieceControl) and self.PendingAction then
 		local pending = self.PendingAction
 		self.PendingAction = nil
 		if pending.SentForReception ~= true and os.clock() <= (tonumber(pending.ExpiresAt) or 0) and pending.ContextToken == self.ActionContextToken and pending.Model == self.ActionModel then
@@ -574,6 +595,8 @@ function Controller:TriggerMobileAction(action: string)
 	elseif action == "Skill" then
 		local aim = self:_aim("Skill")
 		self.Remote:FireServer({Type = "DribbleMove", Direction = aim.Direction})
+	elseif action == "ShotAngle" then
+		self:ToggleShotAngleMode()
 	end
 end
 
@@ -635,6 +658,8 @@ function Controller:Start()
 			self:_switchPlayer()
 		elseif key == Enum.KeyCode.ButtonL2 then
 			self.Keys[key] = true
+			self.ShotAngleHeld = true
+			if self.MobileControls and self.MobileControls.SetShotAngleMode then self.MobileControls:SetShotAngleMode(true)end
 		elseif key == Enum.KeyCode.ButtonR2 then
 			self:SetSprintRequested(true)
 		elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
@@ -674,6 +699,8 @@ function Controller:Start()
 			self:_chargeEnd("Pass")
 		elseif key == Enum.KeyCode.ButtonL2 then
 			self.Keys[key] = nil
+			self.ShotAngleHeld = false
+			if self.MobileControls and self.MobileControls.SetShotAngleMode then self.MobileControls:SetShotAngleMode(self.ShotAngleMode == true)end
 		elseif key == Enum.KeyCode.R then
 			self.Remote:FireServer({Type = "Block", Active = false})
 		elseif input.UserInputType == Enum.UserInputType.MouseButton1 and self.Charge and self.Charge.Kind == "Shot" then
@@ -726,12 +753,19 @@ end
 
 function Controller:MobileAimVector(kind: string?): Vector2?
 	if (kind == "Shot" or kind == "GamepadShot") then
-		if self.GamepadAim.Magnitude > 0.08 then
+		if self:ShotAngleActive() and self.GamepadAim.Magnitude > 0.08 then
 			return self.GamepadAim
+		end
+		if self:ShotAngleActive() and self.GamepadMove.Magnitude > 0.08 then
+			return self.GamepadMove
 		end
 		local mobile = if self.MobileControls then self.MobileControls:AimVector(kind) else nil
 		if mobile and mobile.Magnitude > 0.08 then
 			return mobile
+		end
+		local move = if UserInputService.TouchEnabled then self:Move() else Vector2.zero
+		if move.Magnitude > 0.08 then
+			return move
 		end
 		return nil
 	end
@@ -744,6 +778,10 @@ function Controller:MobileAimVector(kind: string?): Vector2?
 	end
 	if self.GamepadMove.Magnitude > 0.08 then
 		return self.GamepadMove
+	end
+	local move = if UserInputService.TouchEnabled then self:Move() else Vector2.zero
+	if move.Magnitude > 0.08 then
+		return move
 	end
 	return nil
 end

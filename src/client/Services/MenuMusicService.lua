@@ -176,7 +176,8 @@ local function renderWidget(track: any?)
 	end
 	button.Visible = visible
 	if not visible then return end
-	local minimized = widgetMinimized
+	local compactDock = button.Parent and button.Parent:IsA("GuiObject") and (tonumber(button.Parent:GetAttribute("VTRUsableWidth")) or math.huge) < 980
+	local minimized = widgetMinimized or compactDock
 	local size = minimized and UDim2.fromOffset(58, 58) or UDim2.fromOffset(192, 78)
 	local transparency = minimized and 0.16 or 0.08
 	TweenService:Create(button, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
@@ -270,14 +271,14 @@ local function ensureWidget(track: any?): ImageButton?
 	end
 	local button = Instance.new("ImageButton")
 	button.Name = "MusicWidget"
-	button.AnchorPoint = Vector2.new(0, 1)
+	button.AnchorPoint = Vector2.new(1, 1)
 	button.AutoButtonColor = false
 	button.BackgroundColor3 = Color3.fromHex("070807")
 	button.BackgroundTransparency = 0.08
 	button.BorderSizePixel = 0
 	button.Image = ""
 	button.ImageTransparency = 1
-	button.Position = UDim2.new(0, 14, 1, -24)
+	button.Position = UDim2.new(1, -14, 1, -24)
 	button.Size = UDim2.fromOffset(192, 78)
 	button.ZIndex = 96
 	button.Parent = gui

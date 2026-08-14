@@ -211,7 +211,7 @@ function FlowController:PromptDeveloperProduct(card:any,action:any)
 		end)
 	end
 	if player then MarketplaceService:PromptProductPurchase(player,productId)end
-	self.Toast({Title="STORE",Message="Roblox purchase prompt opened.",Kind="Info"})
+	self.Toast({Title="STORE",Message="Checkout opened.",Kind="Info"})
 end
 
 function FlowController:PromptGamePass(card:any,action:any)
@@ -219,7 +219,7 @@ function FlowController:PromptGamePass(card:any,action:any)
 	if not gamePassId or gamePassId<=0 then self:Error("PASS UNAVAILABLE","This gamepass is missing its Roblox pass id.");return end
 	local player=Players.LocalPlayer
 	if player then MarketplaceService:PromptGamePassPurchase(player,gamePassId)end
-	self.Toast({Title="STORE",Message="Roblox gamepass prompt opened.",Kind="Info"})
+	self.Toast({Title="STORE",Message="Pass checkout opened.",Kind="Info"})
 end
 
 function FlowController:ShowStarCardOffer(card:any,action:any)

@@ -30,17 +30,6 @@ local function isSurfaceVisual(instance: Instance): boolean
 		or instance:IsA("SpecialMesh")
 end
 
-local function templateVisualRoot(): BasePart?
-	local template = ReplicatedStorage:FindFirstChild("BallTemplate")
-	if template and template:IsA("BasePart") then
-		return template
-	end
-	if template and template:IsA("Model") then
-		return template.PrimaryPart or template:FindFirstChildWhichIsA("BasePart", true)
-	end
-	return nil
-end
-
 local function countSurfaceVisuals(root: BasePart, ignoredAttribute: string?): number
 	local count = 0
 	for _, child in root:GetChildren() do
@@ -76,14 +65,6 @@ end
 local function ensureClientBallFallbackVisuals(ball: BasePart)
 	if countSurfaceVisuals(ball, CLIENT_FALLBACK_VISUAL_ATTRIBUTE) > 0 then
 		clearCopiedSurfaceVisuals(ball, CLIENT_FALLBACK_VISUAL_ATTRIBUTE)
-		return
-	end
-	if countSurfaceVisuals(ball, nil) > 0 then
-		return
-	end
-	local templateRoot = templateVisualRoot()
-	if templateRoot then
-		copySurfaceVisuals(templateRoot, ball, CLIENT_FALLBACK_VISUAL_ATTRIBUTE)
 	end
 end
 
@@ -96,12 +77,7 @@ local function copyBallSurfaceVisuals(source: BasePart, target: BasePart)
 		target.Shape = source.Shape
 	end
 	local copied = copySurfaceVisuals(source, target, POSSESSION_VISUAL_ATTRIBUTE)
-	if copied == 0 then
-		local templateRoot = templateVisualRoot()
-		if templateRoot then
-			copySurfaceVisuals(templateRoot, target, POSSESSION_VISUAL_ATTRIBUTE)
-		end
-	end
+	if copied == 0 then clearCopiedSurfaceVisuals(target, POSSESSION_VISUAL_ATTRIBUTE) end
 end
 
 local function isolateVisualPart(part: BasePart)
@@ -192,7 +168,7 @@ function Controller:_refreshRaycastExclusions()
 	self.Raycast.FilterDescendantsInstances = excluded
 end
 
-function Controller.new(ball: BasePart, model: Model)
+function Controller.new(ball: BasePart, model: Model, options: any?)
 	local raycast = RaycastParams.new()
 	raycast.FilterType = Enum.RaycastFilterType.Exclude
 	raycast.IgnoreWater = true
@@ -209,6 +185,7 @@ function Controller.new(ball: BasePart, model: Model)
 		PredictedVelocity = ball.AssemblyLinearVelocity,
 		Radius = math.max(ball.Size.X * 0.5, 0.1),
 		Raycast = raycast,
+		DisableLocalDribbleVisual = type(options) == "table" and options.DisableLocalDribbleVisual == true,
 	}, Controller)
 	self:_captureOriginalTree(sourceRoot)
 	self:_createVisual()
@@ -356,6 +333,19 @@ function Controller:StopShotTrail()
 	if self.ShotTrail then self.ShotTrail.Lifetime=.18;self.ShotTrail.Enabled=false end
 end
 
+function Controller:_syncReplicatedTrail(motionKind:string, velocity:Vector3)
+	if not self.ShotTrail or self.TrailHeld then return end
+	local speed=velocity.Magnitude
+	if motionKind=="Shot" and speed>=3 then
+		self.ShotTrail.Lifetime=.18
+		self.ShotTrail.Enabled=true
+	elseif motionKind=="Pass" and speed>=2.4 then
+		self.ShotTrail.Lifetime=.62
+		self.ShotTrail.Enabled=true
+		self.PassTrailUntil=os.clock()+.28
+	end
+end
+
 function Controller:SnapTo(position: Vector3?, velocity: Vector3?, lockDuration: number?)
 	local target = position or self.Ball.Position
 	local currentVelocity = velocity or self.Ball.AssemblyLinearVelocity
@@ -427,7 +417,7 @@ function Controller:Update(dt: number, move: Vector3, sprinting: boolean)
 	local owns = ownerName~=""and ownerName==self.Model.Name
 	local root = self.Model:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local motionKind=tostring(self.Ball:GetAttribute("VTRMotionKind") or "")
-	local localDribble=owns and root~=nil and motionKind=="Dribble" and self.Ball.Anchored~=true
+	local localDribble=self.DisableLocalDribbleVisual~=true and owns and root~=nil and motionKind=="Dribble" and self.Ball.Anchored~=true
 	if localDribble and self.ServerAuthoritativeVisual==true then
 		self:_enableLocalDribbleVisual()
 	elseif not localDribble and self.ServerAuthoritativeVisual~=true then
@@ -441,6 +431,7 @@ function Controller:Update(dt: number, move: Vector3, sprinting: boolean)
 		self.PredictedPosition = position
 		self.PredictedVelocity = velocity
 		self.LastVisualPosition = position
+		self:_syncReplicatedTrail(motionKind, velocity)
 		if self.ShotTrail and self.ShotTrail.Enabled and not self.TrailHeld then
 			if motionKind ~= "Shot" and motionKind ~= "Pass" then self:StopShotTrail() end
 			if motionKind == "Shot" and velocity.Magnitude < 3 then self:StopShotTrail() end
@@ -497,6 +488,7 @@ function Controller:Update(dt: number, move: Vector3, sprinting: boolean)
 		self.ActiveTrajectory=nil
 	end
 	local glidingMotion=motionKind=="Dribble"
+	self:_syncReplicatedTrail(motionKind, authoritativeVelocity)
 	if self.ShotTrail and self.ShotTrail.Enabled and not self.TrailHeld then
 		if motionKind~="Shot"and motionKind~="Pass"then self:StopShotTrail()end
 		if motionKind=="Shot"and authoritativeVelocity.Magnitude<3 then self:StopShotTrail()end

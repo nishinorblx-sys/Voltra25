@@ -7,7 +7,7 @@ local Service = {}
 Service.__index = Service
 
 function Service.new(ball: BasePart, pitchCFrame: CFrame, width: number, length: number, ballService: any, onRestart: (string, string, Vector3) -> ())
-	return setmetatable({Ball = ball, PitchCFrame = pitchCFrame, Width = width, Length = length, BallService = ballService, OnRestart = onRestart, Locked = false, Pending = nil, Half = 1, Half = 1, PreviousLocalPosition = nil}, Service)
+	return setmetatable({Ball = ball, PitchCFrame = pitchCFrame, Width = width, Length = length, BallService = ballService, OnRestart = onRestart, Locked = false, Pending = nil, Half = 1, PreviousLocalPosition = nil}, Service)
 end
 
 function Service:Reset()
@@ -22,6 +22,21 @@ end
 
 function Service:GetLastExit(): any
 	return self.LastExit
+end
+
+function Service:_restartLocation(localPosition: Vector3, outsideSide: boolean): Vector3
+	local halfWidth = self.Width / 2
+	local halfLength = self.Length / 2
+	local x = math.clamp(localPosition.X, -halfWidth, halfWidth)
+	local z = math.clamp(localPosition.Z, -halfLength, halfLength)
+	if outsideSide then
+		x = (localPosition.X >= 0 and 1 or -1) * halfWidth
+		z = math.clamp(localPosition.Z, -halfLength + 2, halfLength - 2)
+	else
+		z = (localPosition.Z >= 0 and 1 or -1) * halfLength
+		x = math.clamp(localPosition.X, -halfWidth + 2, halfWidth - 2)
+	end
+	return self.PitchCFrame:PointToWorldSpace(Vector3.new(x, Config.Ball.Radius + 0.08, z))
 end
 
 function Service:Step()
@@ -57,10 +72,11 @@ function Service:Step()
 	self.Locked = true
 	local lastTeam = self.BallService:GetLastTouchTeam()
 	local velocity = self.Ball.AssemblyLinearVelocity
-	self.LastExit = {Location = self.Ball.Position, Direction = velocity.Magnitude > 0.1 and velocity.Unit or Vector3.zero, LastTouchTeam = lastTeam, LastTouchPlayer = self.BallService:GetLastTouchPlayer()}
+	local restartLocation = self:_restartLocation(localPosition, outsideSide)
+	self.LastExit = {Location = restartLocation, RawLocation = self.Ball.Position, Direction = velocity.Magnitude > 0.1 and velocity.Unit or Vector3.zero, LastTouchTeam = lastTeam, LastTouchPlayer = self.BallService:GetLastTouchPlayer()}
 	local restartTeam = lastTeam == "Home" and "Away" or "Home"
 	if outsideSide and math.abs(localPosition.Z) <= self.Length / 2 + 5 then
-		self.Pending={Kind="ThrowIn",Team=restartTeam,Location=self.Ball.Position,At=os.clock()+2}
+		self.Pending={Kind="ThrowIn",Team=restartTeam,Location=restartLocation,At=os.clock()+2}
 		return
 	end
 	local insideGoal = math.abs(localPosition.X) <= math.min(Config.Pitch.GoalWidth, self.Width * 0.28) / 2 and localPosition.Y <= Config.Pitch.GoalHeight
@@ -76,9 +92,9 @@ function Service:Step()
 	end
 	local defending = attacking == "Home" and "Away" or "Home"
 	if lastTeam == defending then
-		self.Pending={Kind="Corner",Team=attacking,Location=self.Ball.Position,At=os.clock()+2}
+		self.Pending={Kind="Corner",Team=attacking,Location=restartLocation,At=os.clock()+2}
 	else
-		self.Pending={Kind="GoalKick",Team=defending,Location=self.Ball.Position,At=os.clock()+2}
+		self.Pending={Kind="GoalKick",Team=defending,Location=restartLocation,At=os.clock()+2}
 	end
 end
 

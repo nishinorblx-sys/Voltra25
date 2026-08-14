@@ -76,9 +76,24 @@ function ServerApp.Start()
 	local careerAction = remote(remotes, "RemoteFunction", NetworkConfig.CareerFunction) :: RemoteFunction
 	local developerAction = remote(remotes, "RemoteFunction", NetworkConfig.DeveloperFunction) :: RemoteFunction
 	local runtimeInspectorAction = remote(remotes, "RemoteFunction", NetworkConfig.RuntimeInspectorFunction) :: RemoteFunction
+	local publishDiagnostics = {Published = 0, Dropped = 0, Stale = 0, ByService = {}, Revisions = {}}
 
 	local function publish(player: Player, serviceName: string, payload: any)
-		if player.Parent == Players then dataUpdated:FireClient(player, serviceName, payload) end
+		local byService = publishDiagnostics.ByService
+		byService[serviceName] = (tonumber(byService[serviceName]) or 0) + 1
+		if player.Parent == Players then
+			local revision = type(payload) == "table" and tonumber(payload.Revision or payload._revision or payload.LastUpdate) or nil
+			if revision then
+				local userRevisions = publishDiagnostics.Revisions[player.UserId] or {}
+				publishDiagnostics.Revisions[player.UserId] = userRevisions
+				local lastRevision = tonumber(userRevisions[serviceName]) or 0
+				if revision < lastRevision then publishDiagnostics.Stale += 1 else userRevisions[serviceName] = revision end
+			end
+			publishDiagnostics.Published += 1
+			dataUpdated:FireClient(player, serviceName, payload)
+		else
+			publishDiagnostics.Dropped += 1
+		end
 	end
 
 	local notifications = NotificationService.new(notificationRemote)
@@ -203,10 +218,10 @@ function ServerApp.Start()
 		if result == nil then return { Success = false, Error = "DATA_UNAVAILABLE" } end
 		return { Success = true, Data = result }
 	end
-	local lastProgressionAction: { [Player]: number } = {}
+	local lastProgressionAction: { [Player]: { [string]: number } } = {}
 	progressionAction.OnServerInvoke = function(player:Player,kind:any,id:any)
 		if type(kind)~="string" or (kind~="Ranked" and kind~="Objective") or type(id)~="string" or #id>64 then return {Success=false,Message="Invalid request."} end
-		local now=os.clock();if now-(lastProgressionAction[player] or 0)<.5 then return {Success=false,Message="Please wait."} end;lastProgressionAction[player]=now
+		local now=os.clock();local claimKey=kind..":"..id;lastProgressionAction[player]=lastProgressionAction[player] or{};if now-(lastProgressionAction[player][claimKey] or 0)<.5 then return {Success=false,Message="Please wait."} end;lastProgressionAction[player][claimKey]=now
 		local ok,success,message,data=pcall(function() local claimed,text,result=progression:Claim(player,kind,id);return claimed,text,result end)
 		return {Success=ok and success,Message=ok and message or "Claim failed.",Data=ok and data or nil}
 	end
@@ -259,14 +274,38 @@ function ServerApp.Start()
 		return details and {Success=true,Data=details} or {Success=false,Message="Player card is not owned."}
 	end
 	local lastPackAction:{[Player]:number}={}
+	local packTransactions:{[Player]:{[string]:any}}={}
+	local function transactionId(payload:any):string?
+		if type(payload)~="table" then return nil end
+		local id=tostring(payload.ClientMutationId or "")
+		if id=="" or #id>120 then return nil end
+		return id
+	end
+	local function transactionResult(player:Player,id:string?):any?
+		local ledger=id and packTransactions[player]
+		return ledger and ledger[id] or nil
+	end
+	local function recordTransaction(player:Player,id:string?,result:any):any
+		if not id then return result end
+		local ledger=packTransactions[player] or{}
+		packTransactions[player]=ledger
+		ledger[id]=result
+		local count=0
+		for key in ledger do
+			count+=1
+			if count>40 then ledger[key]=nil;break end
+		end
+		return result
+	end
 	packAction.OnServerInvoke=function(player:Player,action:any,payload:any)
 		if type(action)~="string" or #action>24 then return {Success=false,Message="Invalid pack request."} end
 		if action=="GetInventory" then local data=packs:GetClientData(player);return data and {Success=true,Data=data} or {Success=false,Message="Pack inventory unavailable."} end
-		if action=="OpenAll" then if type(payload)~="table" or type(payload.PackId)~="string" or #payload.PackId>48 then return {Success=false,Message="Invalid pack type."} end;local now=os.clock();if now-(lastPackAction[player] or 0)<.9 then return {Success=false,Message="Pack chamber is cooling down."} end;lastPackAction[player]=now;local ok,success,result,count=pcall(function() return packs:OpenAll(player,payload.PackId) end);if not ok or not success then return {Success=false,Message=ok and result or "Open All failed."} end;local p=profiles:GetProfile(player);if p then for _,instance in result do local exists=false;for _,item in p.Inventory.Items do if item.Id==instance.cardInstanceId then exists=true;break end end;if not exists then table.insert(p.Inventory.Items,{Id=instance.cardInstanceId,Kind="PlayerCard",Quantity=1,AcquiredAt=os.time()}) end end;for _,objective in p.Objectives do if objective.objectiveId=="open_first_pack" and objective.status~="claimed" then objective.progress=1;if objective.status=="active" then objective.status="claimable" end;break end end;launch:_push(player,p) end;return {Success=true,Message=count.." packs opened.",Data=result,OpenedCount=count,Inventory=packs:GetClientData(player)} end
+		if action=="OpenAll" then if type(payload)~="table" or type(payload.PackId)~="string" or #payload.PackId>48 then return {Success=false,Message="Invalid pack type."} end;local mutationId=transactionId(payload);local duplicate=transactionResult(player,mutationId);if duplicate then return duplicate end;local now=os.clock();if now-(lastPackAction[player] or 0)<.9 then return {Success=false,Message="Pack chamber is cooling down."} end;lastPackAction[player]=now;local ok,success,result,count=pcall(function() return packs:OpenAll(player,payload.PackId) end);if not ok or not success then return {Success=false,Message=ok and result or "Open All failed."} end;local p=profiles:GetProfile(player);if p then for _,instance in result do local exists=false;for _,item in p.Inventory.Items do if item.Id==instance.cardInstanceId then exists=true;break end end;if not exists then table.insert(p.Inventory.Items,{Id=instance.cardInstanceId,Kind="PlayerCard",Quantity=1,AcquiredAt=os.time()}) end end;for _,objective in p.Objectives do if objective.objectiveId=="open_first_pack" and objective.status~="claimed" then objective.progress=1;if objective.status=="active" then objective.status="claimable" end;break end end;launch:_push(player,p) end;return recordTransaction(player,mutationId,{Success=true,ClientMutationId=mutationId,Resource="PackInventory",Message=count.." packs opened.",Data=result,OpenedCount=count,Inventory=packs:GetClientData(player)}) end
 		if action~="OpenPack" or type(payload)~="table" or type(payload.PackInstanceId)~="string" or #payload.PackInstanceId>80 then return {Success=false,Message="Invalid pack action."} end
+		local mutationId=transactionId(payload);local duplicate=transactionResult(player,mutationId);if duplicate then return duplicate end
 		local now=os.clock();if now-(lastPackAction[player] or 0)<.9 then return {Success=false,Message="Pack chamber is cooling down."} end;lastPackAction[player]=now
 		local ok,success,message,data=pcall(function() return launch:Handle(player,"OpenPack",{PackInstanceId=payload.PackInstanceId}) end)
-		return {Success=ok and success,Message=ok and message or "Pack opening failed.",Data=ok and data or nil,Inventory=packs:GetClientData(player)}
+		return recordTransaction(player,mutationId,{Success=ok and success,ClientMutationId=mutationId,Resource="PackInventory",Message=ok and message or "Pack opening failed.",Data=ok and data or nil,Inventory=packs:GetClientData(player)})
 	end
 	local lastInventoryAction:{[Player]:number}={}
 	inventoryAction.OnServerInvoke=function(player:Player,action:any)
@@ -313,13 +352,14 @@ return rankedQueue:Join(player,payload)elseif action=="LeaveRankedQueue"then ret
 		end
 		return{Success=success,Message=message,Data=data}
 	end
-	Players.PlayerRemoving:Connect(function(player)rankedQueue:PlayerRemoving(player);fiveVFiveQueue:PlayerRemoving(player);campaignAscension:PlayerRemoving(player);if rankedProfile.PlayerRemoving then rankedProfile:PlayerRemoving(player)end;if matchRuntime.PlayerRemoving then matchRuntime:PlayerRemoving(player)else matchSetup:ReturnToMenu(player)end;analytics:PlayerRemoving(player);lastRequest[player] = nil;lastProgressionAction[player]=nil;lastLaunchAction[player]=nil;lastSquadAction[player]=nil;lastPlayerData[player]=nil;lastPackAction[player]=nil;lastInventoryAction[player]=nil;lastDeveloperAction[player]=nil;lastCareerAction[player]=nil;lastMatchAction[player]=nil end)
+	Players.PlayerRemoving:Connect(function(player)rankedQueue:PlayerRemoving(player);fiveVFiveQueue:PlayerRemoving(player);campaignAscension:PlayerRemoving(player);if rankedProfile.PlayerRemoving then rankedProfile:PlayerRemoving(player)end;if matchRuntime.PlayerRemoving then matchRuntime:PlayerRemoving(player)else matchSetup:ReturnToMenu(player)end;analytics:PlayerRemoving(player);lastRequest[player] = nil;lastProgressionAction[player]=nil;lastLaunchAction[player]=nil;lastSquadAction[player]=nil;lastPlayerData[player]=nil;lastPackAction[player]=nil;lastInventoryAction[player]=nil;lastDeveloperAction[player]=nil;lastCareerAction[player]=nil;lastMatchAction[player]=nil;packTransactions[player]=nil end)
 
 	-- Public server API for future gameplay systems. Nothing here is exposed as
 	-- a client-controlled mutation remote.
 	ServerApp.Services = services
 	ServerApp.NotificationService = notifications
 	ServerApp.LaunchService = launch
+	ServerApp.UIResponsivenessDiagnostics = publishDiagnostics
 	if GameplayConfig.AutoStartTestMatch then
 		local matchTestService = MatchTestService.new()
 		matchTestService:Start()

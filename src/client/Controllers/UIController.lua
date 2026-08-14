@@ -298,6 +298,7 @@ function UIController:Start()
 	breadcrumb.Position = UDim2.fromOffset(30, 0)
 	breadcrumb.Size = UDim2.new(0.5, 0, 1, 0)
 	breadcrumb.Parent = topbar
+	self.Breadcrumb = breadcrumb
 	local currency = CurrencyBar.new({
 		{ Icon = "C", IconImage = COINS_ICON, Value = data.Currency.Coins },
 		{ Icon = "VP", Value = data.Currency.VoltraPoints or 0 },
@@ -378,10 +379,17 @@ function UIController:Start()
 	local bottomNav = Instance.new("Frame")
 	bottomNav.Name = "BottomNavigation"
 	bottomNav.BackgroundColor3 = Theme.Colors.Graphite
-	bottomNav.BackgroundTransparency = 0.02
+	bottomNav.BackgroundTransparency = 0.18
 	bottomNav.BorderSizePixel = 0
 	bottomNav.Visible = false
+	bottomNav.ZIndex = 50
 	bottomNav.Parent = root
+	local bottomStroke = Instance.new("UIStroke")
+	bottomStroke.Name = "BottomNavigationStroke"
+	bottomStroke.Color = Theme.Colors.Electric
+	bottomStroke.Transparency = .62
+	bottomStroke.Thickness = 1
+	bottomStroke.Parent = bottomNav
 	self.BottomNavigation = bottomNav
 	local onboardingChrome = { sidebar, topbar, content }
 	local function setOnboardingChromeVisible(visible: boolean)
@@ -722,48 +730,68 @@ function UIController:_setSquadIncomplete(incomplete:boolean)
 	if item and item.SetWarning then item:SetWarning(incomplete==true)end
 end
 
+function UIController:_publishPageUpdate(id: string, serviceName: string, previous: any, value: any)
+	local page = self.Navigation and self.Navigation.Pages and self.Navigation.Pages[id]
+	if not page then return end
+	local updated = page:FindFirstChild("Updated")
+	if updated and updated:IsA("BindableEvent") then
+		updated:Fire({ServiceName = serviceName, PreviousValue = previous, NewValue = value})
+	end
+	local refreshed = page:FindFirstChild("Refreshed")
+	if page.Visible and refreshed and refreshed:IsA("BindableEvent") then refreshed:Fire() end
+end
+
 function UIController:_bindDataUpdates()
 	PlayerProfileService:Observe(function(value)
+		local previous = self.Data.Profile
 		self.Data.Profile = value
 		self.ProfileName.Text = string.upper(value.Username)
-		for _, id in { "Dynasty" } do self:_replacePage(id) end
+		self:_publishPageUpdate("Dynasty", "Profile", previous, value)
 	end)
 	CurrencyService:Observe(function(value)
+		local previous = self.Data.Currency
 		self.Data.Currency = value
 		CurrencyBar.update(self.Currency, {
 			{ Icon = "C", IconImage = COINS_ICON, Value = value.Coins },
 			{ Icon = "VP", Value = value.VoltraPoints or 0 },
 		})
+		self:_publishPageUpdate("Store", "Currency", previous, value)
 	end)
 	SeasonProgressService:Observe(function(value)
+		local previous = self.Data.Season
 		self.Data.Season = value
 		self:_updateSeasonCard(value)
+		self:_publishPageUpdate("Dynasty", "Season", previous, value)
 	end)
 	RankedService:Observe(function(value)
+		local previous = self.Data.Ranked
 		self.Data.Ranked = value
-		self:_replacePage("Dynasty")
-		self:_replacePage("Ranked")
+		self:_publishPageUpdate("Dynasty", "Ranked", previous, value)
+		self:_publishPageUpdate("Ranked", "Ranked", previous, value)
 	end)
 	ObjectiveService:Observe(function(value)
+		local previous = self.Data.Objectives
 		self.Data.Objectives = value
-		self:_replacePage("Dynasty")
+		self:_publishPageUpdate("Dynasty", "Objectives", previous, value)
 	end)
 	FixtureService:Observe(function(value)
+		local previous = self.Data.Fixtures
 		self.Data.Fixtures = value
-		self:_replacePage("Dynasty")
+		self:_publishPageUpdate("Dynasty", "Fixtures", previous, value)
 	end)
 	UIStateService:Observe(function(value)
+		local previous = self.Data.UIState
 		self.Data.UIState = value
 		SettingsRuntimeService.Apply(value.Settings)
-		if self.Navigation then
-			self.Navigation:RefreshPage("Inventory")
-			self.Navigation:RefreshPage("Settings")
-		end
+		self:_publishPageUpdate("Inventory", "UIState", previous, value)
+		self:_publishPageUpdate("Settings", "UIState", previous, value)
+		self:_publishPageUpdate("Store", "UIState", previous, value)
 	end)
 	ProgressionService:Observe(function(value)
+		local previous = self.Data.Progression
 		self.Data.Progression = value
 		self:_syncProgressionNavigation()
-		for _, id in {"UltimateTeam","Dynasty","Campaign","Ranked","Store","Settings","Play"} do self:_replacePage(id) end
+		for _, id in {"UltimateTeam","Dynasty","Campaign","Ranked","Store","Settings","Play"} do self:_publishPageUpdate(id, "Progression", previous, value) end
 	end)
 end
 
@@ -966,13 +994,21 @@ function UIController:_bindResponsive()
 			self.NavLayout.Padding = UDim.new(0, mode == "Bottom" and 4 or 5)
 		end
 		if mode == "Bottom" then
-			self.NavHolder.Position = UDim2.fromOffset(8 + profile.SafeLeft, 6)
-			self.NavHolder.Size = UDim2.new(1, -(16 + profile.SafeLeft + profile.SafeRight), 1, -(10 + profile.SafeBottom))
+			if self.Logo.Parent ~= self.Topbar then self.Logo.Parent = self.Topbar end
+			self.Logo.Position = UDim2.fromOffset(28, math.max(8, (topbarHeight - 50) * .5))
+			self.Logo.Size = UDim2.fromOffset(190, 50)
+			if self.Breadcrumb then self.Breadcrumb.Visible = false end
+			self.BottomNavigation.BackgroundTransparency = .18
+			local musicReserve = profile.UsableSize.X >= 980 and 220 or 74
+			self.NavHolder.Position = UDim2.fromOffset(profile.SafeLeft, 7)
+			self.NavHolder.Size = UDim2.new(1, -(profile.SafeLeft + profile.SafeRight + musicReserve), 1, -(12 + profile.SafeBottom))
 			self.NavHolder.ScrollingDirection = Enum.ScrollingDirection.X
 			self.NavHolder.AutomaticCanvasSize = Enum.AutomaticSize.X
 			self.NavHolder.CanvasSize = UDim2.new()
 			self.NavHolder.ScrollBarThickness = 0
 		else
+			if self.Logo.Parent ~= self.Sidebar then self.Logo.Parent = self.Sidebar end
+			if self.Breadcrumb then self.Breadcrumb.Visible = true end
 			local logoTop = 14 + profile.SafeTop / scaleValue
 			local navTop = mode == "Rail" and logoTop + 58 or logoTop + 68
 			self.Logo.Position = UDim2.fromOffset(mode == "Rail" and 12 or 24, logoTop)
@@ -984,7 +1020,7 @@ function UIController:_bindResponsive()
 			self.NavHolder.ScrollBarThickness = 0
 		end
 		for _, child in ipairs(self.Logo:GetChildren()) do
-			if child:IsA("TextLabel") then child.Visible = mode == "Sidebar" end
+			if child:IsA("TextLabel") then child.Visible = mode == "Sidebar" or mode == "Bottom" end
 		end
 		if self.SeasonCard then
 			self.SeasonCard.Visible = mode == "Sidebar"
@@ -998,21 +1034,23 @@ function UIController:_bindResponsive()
 		end
 		self.Currency.Visible = true
 		if self.Currency then
-			self.Currency.Position = mode == "Bottom" and UDim2.new(1, -72, 0.5, 0) or mode == "Rail" and UDim2.new(1, -118, 0.5, 0) or UDim2.new(1, -132, 0.5, 0)
+			self.Currency.AnchorPoint = mode == "Bottom" and Vector2.new(.5, .5) or Vector2.new(1, .5)
+			self.Currency.Position = mode == "Bottom" and UDim2.new(.5, 0, 0.5, 0) or mode == "Rail" and UDim2.new(1, -118, 0.5, 0) or UDim2.new(1, -132, 0.5, 0)
 		end
 		if self.Profile then
-			self.Profile.Visible = mode ~= "Bottom"
+			self.Profile.Visible = true
 			self.Profile.Position = UDim2.new(1, -116, 0, math.max(10, (topbarHeight - 44) * .5))
 		end
 		if self.SettingsButton then
-			self.SettingsButton.Position = mode == "Bottom" and UDim2.new(1, -36, 0.5, 0) or mode == "Rail" and UDim2.new(1, -232, 0.5, 0) or UDim2.new(1, -238, 0.5, 0)
+			self.SettingsButton.Position = mode == "Bottom" and UDim2.new(1, -136, 0.5, 0) or mode == "Rail" and UDim2.new(1, -232, 0.5, 0) or UDim2.new(1, -238, 0.5, 0)
 		end
-		if self.ProfileName then self.ProfileName.Visible = mode == "Sidebar" end
+		if self.ProfileName then self.ProfileName.Visible = mode == "Sidebar" or mode == "Bottom" end
 		for _, item in pairs(self.Navigation and self.Navigation.Items or {}) do
 			if item.SetMode then item:SetMode(mode) end
 			local button = item.Instance
 			if button and mode == "Bottom" then
-				button.Size = UDim2.fromOffset(math.max(58, math.floor((profile.UsableSize.X - 24) / 5)), math.max(54, bottomHeight - 12 - profile.SafeBottom))
+				local musicReserve = profile.UsableSize.X >= 980 and 220 or 74
+				button.Size = UDim2.fromOffset(math.clamp(math.floor((profile.UsableSize.X - (64 + musicReserve)) / 5), 102, 184), math.max(50, bottomHeight - 18 - profile.SafeBottom))
 			end
 		end
 	end)

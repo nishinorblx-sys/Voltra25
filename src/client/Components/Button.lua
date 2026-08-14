@@ -25,12 +25,18 @@ local function colors(instance: TextButton): (Color3, Color3, Color3, number)
 	local danger = instance:GetAttribute("VTRDanger") == true
 	local disabled = instance:GetAttribute("VTRDisabled") == true
 	local selected = instance:GetAttribute("VTRSelected") == true
+	local running = instance:GetAttribute("VTRActionRunning") == true or instance:GetAttribute("VTRLoading") == true
 	local state = tostring(instance:GetAttribute("VTRVisualState") or "Idle")
 	local background = primary and C.Electric or danger and C.Danger or C.Gunmetal
 	local textColor = primary and C.Black or C.White
 	local strokeColor = primary and C.Electric or danger and C.Danger or C.Border
 	local strokeTransparency = primary and 0.3 or danger and 0.18 or 0
-	if selected and not primary then
+	if running and not disabled then
+		background = primary and C.Neon or Color3.fromHex("263217")
+		textColor = primary and C.Black or C.Electric
+		strokeColor = C.Electric
+		strokeTransparency = 0.04
+	elseif selected and not primary then
 		background = Color3.fromHex("273218")
 		strokeColor = C.Electric
 		strokeTransparency = 0.08
@@ -105,10 +111,10 @@ function Button.new(props: Props): TextButton
 	local function render()
 		if not instance.Parent and instance:GetAttribute("VTRMounted") == true then return end
 		local disabled = instance:GetAttribute("VTRDisabled") == true
-		local loading = instance:GetAttribute("VTRLoading") == true
+		local loading = instance:GetAttribute("VTRLoading") == true or instance:GetAttribute("VTRActionRunning") == true
 		instance.Active = not disabled and not loading
 		instance.Selectable = not disabled and not loading
-		local state = disabled and "Disabled" or pressed and "Pressed" or focused and "Focus" or hovered and "Hover" or tostring(instance:GetAttribute("VTRFeedback") or "Idle")
+		local state = disabled and "Disabled" or loading and "Pending" or pressed and "Pressed" or focused and "Focus" or hovered and "Hover" or tostring(instance:GetAttribute("VTRFeedback") or "Idle")
 		instance:SetAttribute("VTRVisualState", state)
 		local background, textColor, strokeColor, strokeTransparency = colors(instance)
 		local scaleValue = state == "Pressed" and Theme.Animation.PressScale or (state == "Hover" or state == "Focus") and Theme.Animation.HoverScale or 1
@@ -176,7 +182,7 @@ function Button.new(props: Props): TextButton
 		end
 		if props.RunImmediately == true then run() else task.defer(run) end
 	end)
-	for _, attribute in {"VTRPrimary", "VTRDanger", "VTRDisabled", "VTRLoading", "VTRSelected", "VTRFeedback", "VTRIdleText"} do
+	for _, attribute in {"VTRPrimary", "VTRDanger", "VTRDisabled", "VTRLoading", "VTRSelected", "VTRFeedback", "VTRIdleText", "VTRActionRunning"} do
 		instance:GetAttributeChangedSignal(attribute):Connect(render)
 	end
 	instance:SetAttribute("VTRMounted", true)

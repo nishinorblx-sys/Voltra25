@@ -6,6 +6,7 @@ local RemoteResolver=require(script.Parent.RemoteResolver)
 local claimRemote=RemoteResolver.WaitForFunction(NetworkConfig.ProgressionFunction)
 local Service={}
 function Service:Get() return base:Get() end
+function Service:Revalidate() return base:Revalidate() end
 function Service:Observe(callback:(any)->()) return base:Observe(callback) end
 function Service:Claim(kind:string,id:string):any
 	local ok,response=pcall(function() return claimRemote:InvokeServer(kind,id) end)

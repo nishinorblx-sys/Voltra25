@@ -10,35 +10,13 @@ local ProgressBar = require(script.Parent.Parent.Components.ProgressBar)
 local CompactPlayerCard = require(script.Parent.Parent.Components.CompactPlayerCard)
 local RankedQueuePresentation = require(script.Parent.Parent.Components.RankedQueuePresentation)
 local MatchSetupService = require(script.Parent.Parent.Services.MatchSetupService)
+local ProgressionService = require(script.Parent.Parent.Services.ProgressionService)
 
 local DynastyPage = {}
 
 local HERO_BACKGROUND = "rbxassetid://117325246778907"
 local COINS_ICON = "rbxassetid://93869095461582"
 local POWER_ICON = "rbxassetid://136932491275794"
-
-local RANK_ICONS = {
-	Bronze = {"rbxassetid://107469870201651", "rbxassetid://81599408410739", "rbxassetid://104546474595678"},
-	Silver = {"rbxassetid://103842731540071", "rbxassetid://108954705268683", "rbxassetid://139725590410504"},
-	Gold = {"rbxassetid://124958283234946", "rbxassetid://104574648109230", "rbxassetid://125179063427010"},
-	Platinum = {"rbxassetid://111818686974501", "rbxassetid://123140413874969", "rbxassetid://132773912553652"},
-	Diamond = {"rbxassetid://131950818625697", "rbxassetid://118942235307957", "rbxassetid://114903990947212"},
-	Elite = {"rbxassetid://107601093074429", "rbxassetid://82391592807285", "rbxassetid://130218017962436"},
-	Champion = {"rbxassetid://91109253583148", "rbxassetid://93673354307472", "rbxassetid://100952780332286"},
-}
-
-local ASCENSION_ICONS = {
-	"rbxassetid://115692075430429",
-	"rbxassetid://136014882902787",
-	"rbxassetid://127645853608600",
-	"rbxassetid://140600093269974",
-	"rbxassetid://78782487273193",
-	"rbxassetid://77760393072753",
-	"rbxassetid://85042718265114",
-	"rbxassetid://132063859898154",
-	"rbxassetid://92946140271411",
-	"rbxassetid://137699654201304",
-}
 
 local SEASON_OBJECTIVES = {
 	{"Win 25 Matches", "18 / 25", .72, "1,000", COINS_ICON},
@@ -176,10 +154,79 @@ local function rankInfo(rp: number): (string, string, string, number, number)
 	return "Champion", "I", "CHAMPION I", 3000, 999999
 end
 
-local function rankIconFor(name: string, roman: string): string
-	local icons = RANK_ICONS[name] or RANK_ICONS.Bronze
-	local index = roman == "III" and 1 or roman == "II" and 2 or 3
-	return icons[index] or icons[1]
+local function rankAccent(name: string): Color3
+	if name == "Silver" then return Color3.fromHex("C9CED6") end
+	if name == "Gold" then return Color3.fromHex("E8B84A") end
+	if name == "Platinum" then return Color3.fromHex("65F6D2") end
+	if name == "Diamond" then return Color3.fromHex("59C8FF") end
+	if name == "Elite" then return Color3.fromHex("B27DFF") end
+	if name == "Champion" then return Color3.fromHex("FFD84A") end
+	return Color3.fromHex("B66A3C")
+end
+
+local function framedStatusBadge(parent: Instance, name: string, position: UDim2, size: UDim2, title: string, value: string, accent: Color3): Frame
+	local holder = Instance.new("Frame")
+	holder.Name = name
+	holder.BackgroundColor3 = Color3.fromHex("080D08")
+	holder.BackgroundTransparency = .02
+	holder.BorderSizePixel = 0
+	holder.Position = position
+	holder.Size = size
+	holder.ZIndex = 4
+	holder.Parent = parent
+	corner(holder, 8)
+	stroke(holder, accent, .08, 2)
+	local grad = Instance.new("UIGradient")
+	grad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromHex("132010")),
+		ColorSequenceKeypoint.new(.52, Color3.fromHex("070A08")),
+		ColorSequenceKeypoint.new(1, Color3.fromHex("101610")),
+	})
+	grad.Rotation = 18
+	grad.Parent = holder
+	local edge = Instance.new("Frame")
+	edge.BackgroundColor3 = accent
+	edge.BackgroundTransparency = .04
+	edge.BorderSizePixel = 0
+	edge.Position = UDim2.fromScale(.08, .86)
+	edge.Size = UDim2.fromScale(.84, .035)
+	edge.ZIndex = holder.ZIndex + 1
+	edge.Parent = holder
+	corner(edge, 8)
+	local titleLabel = text(holder, title, UDim2.fromScale(.1, .12), UDim2.fromScale(.8, .18), 9, Theme.Colors.Silver, Theme.Fonts.Strong)
+	titleLabel.TextXAlignment = Enum.TextXAlignment.Center
+	titleLabel.TextTruncate = Enum.TextTruncate.None
+	titleLabel.ZIndex = holder.ZIndex + 1
+	local valueLabel = text(holder, value, UDim2.fromScale(.08, .31), UDim2.fromScale(.84, .48), 30, accent, Theme.Fonts.Display)
+	valueLabel.TextXAlignment = Enum.TextXAlignment.Center
+	valueLabel.TextWrapped = true
+	valueLabel.TextScaled = true
+	valueLabel.TextTruncate = Enum.TextTruncate.None
+	valueLabel.ZIndex = holder.ZIndex + 1
+	local valueConstraint = Instance.new("UITextSizeConstraint")
+	valueConstraint.MinTextSize = 16
+	valueConstraint.MaxTextSize = 30
+	valueConstraint.Parent = valueLabel
+	return holder
+end
+
+local function rankedBadge(parent: Instance, rankName: string, roman: string): Frame
+	local accent = rankAccent(rankName)
+	local holder = framedStatusBadge(parent, "CurrentRankBadge", UDim2.fromScale(.065, .34), UDim2.fromScale(.42, .42), "CURRENT BADGE", string.upper(rankName) .. "\n" .. roman, accent)
+	local constraint = Instance.new("UISizeConstraint")
+	constraint.MinSize = Vector2.new(112, 86)
+	constraint.MaxSize = Vector2.new(210, 132)
+	constraint.Parent = holder
+	return holder
+end
+
+local function ascensionDivisionBadge(parent: Instance, divisionNumber: number): Frame
+	local holder = framedStatusBadge(parent, "CurrentDivisionBadge", UDim2.fromScale(.16, .43), UDim2.fromScale(.25, .27), "CURRENT DIVISION", tostring(divisionNumber), Theme.Colors.Electric)
+	local constraint = Instance.new("UISizeConstraint")
+	constraint.MinSize = Vector2.new(82, 66)
+	constraint.MaxSize = Vector2.new(140, 88)
+	constraint.Parent = holder
+	return holder
 end
 
 local function rewardText(reward: any, fallback: any): string
@@ -227,7 +274,12 @@ local function formatObjective(source: any, fallback: {any}): {any}
 	local rawReward = source.Reward or source.reward
 	local reward = tostring(source.RewardText or source.rewardText or rewardText(rawReward, fallback[4]))
 	local iconId = tostring(source.Icon or source.icon or rewardIcon(rawReward, fallback[5] or COINS_ICON))
-	return {title, label, ratio, reward, iconId}
+	local result = {title, label, ratio, reward, iconId}
+	result.ObjectiveId = tostring(source.objectiveId or source.ObjectiveId or source.Id or source.id or "")
+	result.Status = tostring(source.status or source.Status or "")
+	result.Claimed = source.Claimed == true or result.Status == "claimed"
+	result.Claimable = source.Claimable == true or result.Status == "claimable" or result.Status == "completed"
+	return result
 end
 
 local function resolveObjectives(data: any, fallback: {{any}}, limit: number, groupId: string?, cadence: string?, excludeGroups: {[string]: boolean}?): {{any}}
@@ -523,7 +575,84 @@ local function compactFormLine(parent: Instance, y: number, form: {string})
 	return row
 end
 
-local function objectiveRow(parent: Instance, y: number, item: {any})
+local function toast(context: any, message: string, kind: string?)
+	if context and context.Toast then
+		context.Toast({Title = kind or "OBJECTIVES", Message = message, Kind = kind or "Info"})
+	end
+end
+
+local function addObjectiveClaimOverlay(row: Frame, item: any, context: any?, compact: boolean?)
+	local ratio = tonumber(item[3]) or 0
+	local status = tostring(item.Status or "")
+	local claimed = item.Claimed == true or status == "claimed"
+	local claimable = item.Claimable == true or status == "claimable" or status == "completed"
+	local complete = claimed or claimable or (ratio >= 1 and status ~= "locked")
+	if not complete then return end
+	local id = tostring(item.ObjectiveId or "")
+	local height = compact and 36 or 43
+	local overlay = Instance.new(claimed and "TextLabel" or "TextButton")
+	overlay.Name = claimed and "ObjectiveClaimedOverlay" or "ObjectiveClaimOverlay"
+	overlay.BackgroundColor3 = Theme.Colors.Electric
+	overlay.BackgroundTransparency = claimed and .18 or .04
+	overlay.BorderSizePixel = 0
+	overlay.Position = UDim2.fromOffset(0, 0)
+	overlay.Size = UDim2.new(1, 0, 0, height)
+	overlay.ZIndex = row.ZIndex + 10
+	overlay.Parent = row
+	corner(overlay, 6)
+	if overlay:IsA("TextButton") then
+		overlay.AutoButtonColor = false
+		overlay.Selectable = id ~= ""
+		overlay.Text = id ~= "" and "CLAIM REWARD  /  " .. tostring(item[4]) or "COMPLETE  /  " .. tostring(item[4])
+		overlay.Activated:Connect(function()
+			if id == "" then
+				toast(context, "This display objective has no server reward id.", "Info")
+				return
+			end
+			overlay.Active = false
+			overlay.Text = "CLAIMING..."
+			local result = ProgressionService:Claim("Objective", id)
+			if type(result) == "table" and result.Success then
+				local claimedId = tostring(result.Data and result.Data.claimedObjectiveId or id)
+				if claimedId ~= id then
+					overlay.Active = true
+					overlay.Text = "CLAIM REWARD  /  " .. tostring(item[4])
+					toast(context, "Claim response did not match this objective.", "Error")
+					return
+				end
+				item.Status = "claimed"
+				item.Claimed = true
+				item.Claimable = false
+				overlay.Text = "CLAIMED"
+				overlay.BackgroundTransparency = .18
+				toast(context, result.Message or "Objective reward claimed.", "Reward")
+				ProgressionService:Revalidate()
+			else
+				overlay.Active = true
+				overlay.Text = "CLAIM REWARD  /  " .. tostring(item[4])
+				toast(context, type(result) == "table" and result.Message or "Claim failed.", "Error")
+			end
+		end)
+	else
+		overlay.Text = "CLAIMED"
+	end
+	overlay.Font = Theme.Fonts.Display
+	overlay.TextColor3 = Theme.Colors.Black
+	overlay.TextSize = compact and 10 or 12
+	overlay.TextXAlignment = Enum.TextXAlignment.Center
+	overlay.TextYAlignment = Enum.TextYAlignment.Center
+	local shine = Instance.new("Frame")
+	shine.BackgroundColor3 = Theme.Colors.White
+	shine.BackgroundTransparency = .72
+	shine.BorderSizePixel = 0
+	shine.Position = UDim2.fromScale(.04, .16)
+	shine.Size = UDim2.fromScale(.92, .05)
+	shine.ZIndex = overlay.ZIndex + 1
+	shine.Parent = overlay
+	corner(shine, 6)
+end
+
+local function objectiveRow(parent: Instance, y: number, item: {any}, context: any?)
 	local row = panel(parent, "ObjectiveRow", UDim2.fromOffset(12, y), UDim2.new(1, -24, 0, 43), false)
 	row.BackgroundTransparency = .12
 	local iconId = tostring(item[5] or "")
@@ -534,9 +663,10 @@ local function objectiveRow(parent: Instance, y: number, item: {any})
 	pct.TextXAlignment = Enum.TextXAlignment.Right
 	local reward = text(row, tostring(item[4]), UDim2.new(1, -58, 0, 13), UDim2.fromOffset(48, 24), 8, Theme.Colors.Warning, Theme.Fonts.Strong)
 	reward.TextXAlignment = Enum.TextXAlignment.Right
+	addObjectiveClaimOverlay(row, item, context, false)
 end
 
-local function weeklyObjectiveRow(parent: Instance, y: number, item: {any})
+local function weeklyObjectiveRow(parent: Instance, y: number, item: {any}, context: any?)
 	local row = panel(parent, "WeeklyObjectiveRow", UDim2.fromOffset(12, y), UDim2.new(1, -24, 0, 36), false)
 	row.BackgroundTransparency = .12
 	local iconId = tostring(item[5] or COINS_ICON)
@@ -551,6 +681,7 @@ local function weeklyObjectiveRow(parent: Instance, y: number, item: {any})
 	local reward = text(row, tostring(item[4]), UDim2.new(1, -78, 0, 17), UDim2.fromOffset(66, 15), 7, Theme.Colors.Warning, Theme.Fonts.Strong)
 	reward.TextWrapped = false
 	reward.TextXAlignment = Enum.TextXAlignment.Right
+	addObjectiveClaimOverlay(row, item, context, true)
 end
 
 local function topPlayer(parent: Instance, y: number, rank: string, name: string, points: string, color: Color3)
@@ -725,7 +856,7 @@ local function bestCards(parent: Instance, players: {{any}})
 	end
 end
 
-local function openObjectivePanel(root: Instance, objectives: {{any}})
+local function openObjectivePanel(root: Instance, objectives: {{any}}, context: any?)
 	local old = root:FindFirstChild("DynastySeasonObjectivesOverlay")
 	if old then old:Destroy() end
 	local overlay = Instance.new("TextButton")
@@ -743,7 +874,7 @@ local function openObjectivePanel(root: Instance, objectives: {{any}})
 	text(hub, "SEASON OBJECTIVES", UDim2.fromOffset(22, 16), UDim2.new(1, -150, 0, 34), 24, Theme.Colors.White, Theme.Fonts.Display).ZIndex = 92
 	text(hub, "5 LONG-TERM OBJECTIVES ACTIVE THIS SEASON", UDim2.fromOffset(24, 50), UDim2.new(1, -48, 0, 18), 9, Theme.Colors.Electric, Theme.Fonts.Strong).ZIndex = 92
 	for index, item in objectives do
-		objectiveRow(hub, 82 + (index - 1) * 48, item)
+		objectiveRow(hub, 82 + (index - 1) * 48, item, context)
 		if index >= 5 then break end
 	end
 	local close = Button.new({Text = "BACK", Variant = "Secondary", Size = UDim2.fromOffset(130, 36), OnActivated = function() overlay:Destroy() end})
@@ -752,7 +883,7 @@ local function openObjectivePanel(root: Instance, objectives: {{any}})
 	close.Parent = hub
 end
 
-local function openWeeklyPanel(root: Instance, objectives: {{any}}, resetLabel: string)
+local function openWeeklyPanel(root: Instance, objectives: {{any}}, resetLabel: string, context: any?)
 	local old = root:FindFirstChild("DynastyWeeklyObjectivesOverlay")
 	if old then old:Destroy() end
 	local overlay = Instance.new("TextButton")
@@ -772,7 +903,7 @@ local function openWeeklyPanel(root: Instance, objectives: {{any}}, resetLabel: 
 	reset.TextXAlignment = Enum.TextXAlignment.Right
 	reset.ZIndex = 92
 	for index, item in objectives do
-		weeklyObjectiveRow(hub, 76 + (index - 1) * 42, item)
+		weeklyObjectiveRow(hub, 76 + (index - 1) * 42, item, context)
 		if index >= 5 then break end
 	end
 	local close = Button.new({Text = "BACK", Variant = "Secondary", Size = UDim2.fromOffset(130, 36), OnActivated = function() overlay:Destroy() end})
@@ -903,7 +1034,9 @@ local function openRankedHistoryPanel(root: Instance, ranked: any)
 end
 
 function DynastyPage.new(context: any): Frame
-	local group, scroll = PageBase.new("Dynasty", 900)
+	local group, scroll = PageBase.new("Dynasty", 820)
+	scroll.BackgroundColor3 = Color3.fromHex("020302")
+	scroll.BackgroundTransparency = 0
 	local data = context and context.Data or {}
 	local serviceRanked = type(data.Ranked) == "table" and data.Ranked or {}
 	local currency = type(data.Currency) == "table" and data.Currency or {}
@@ -916,7 +1049,6 @@ function DynastyPage.new(context: any): Frame
 	local matchStats = type(progression.MatchStats) == "table" and progression.MatchStats or {}
 	local rankedMatchStats = type(matchStats.Ranked) == "table" and matchStats.Ranked or {}
 	local coins = tonumber(currency.Coins) or 26602
-	local vp = tonumber(currency.VoltraPoints) or 500
 	local rawRP = tonumber(ranked.VoltraRating)
 	if rawRP == nil then rawRP = tonumber(ranked.RP) end
 	if rawRP == nil then rawRP = tonumber(ranked.Rating) end
@@ -1011,7 +1143,7 @@ function DynastyPage.new(context: any): Frame
 		corner(slot, 3)
 		text(slot, tostring(index), UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), 8, index == divisionNumber and Theme.Colors.Black or Theme.Colors.White, Theme.Fonts.Strong).TextXAlignment = Enum.TextXAlignment.Center
 	end
-	image(ascension, ASCENSION_ICONS[divisionNumber], UDim2.fromScale(.235, .27), UDim2.fromScale(.28, .44), 4)
+	ascensionDivisionBadge(ascension, divisionNumber)
 	local ascInfo = panel(ascension, "AscensionInfo", UDim2.fromScale(.48, .125), UDim2.fromScale(.47, .56), false)
 	text(ascInfo, "LEAGUE POSITION", UDim2.fromScale(.08, .055), UDim2.fromScale(.84, .1), 8, Theme.Colors.Silver, Theme.Fonts.Body)
 	text(ascInfo, ordinal(leaguePosition), UDim2.fromScale(.08, .18), UDim2.fromScale(.84, .18), 22, Theme.Colors.Electric, Theme.Fonts.Display).TextWrapped = false
@@ -1031,7 +1163,7 @@ function DynastyPage.new(context: any): Frame
 	rankedTitle.TextWrapped = false
 	rankedTitle.TextTruncate = Enum.TextTruncate.None
 	text(rankedPanel, "Face other players online and climb the\nworldwide leaderboard.", UDim2.fromOffset(24, 48), UDim2.new(.47, 0, 0, 42), 9, Theme.Colors.Silver, Theme.Fonts.Body)
-	image(rankedPanel, rankIconFor(rankName, rankRoman), UDim2.fromOffset(30, 80), UDim2.fromOffset(174, 132), 4)
+	rankedBadge(rankedPanel, rankName, rankRoman)
 	text(rankedPanel, "CURRENT RANK", UDim2.new(.62, 0, .25, 0), UDim2.new(.36, 0, 0, 16), 8, Theme.Colors.Silver, Theme.Fonts.Body)
 	text(rankedPanel, rankLabel, UDim2.new(.62, 0, .32, 0), UDim2.new(.36, 0, 0, 24), 16, Theme.Colors.Warning, Theme.Fonts.Display)
 	text(rankedPanel, "RANK POINTS", UDim2.new(.62, 0, .43, 0), UDim2.new(.36, 0, 0, 16), 8, Theme.Colors.Silver, Theme.Fonts.Body)
@@ -1065,10 +1197,10 @@ function DynastyPage.new(context: any): Frame
 	text(weekly, "WEEKLY OBJECTIVES", UDim2.fromOffset(16, 12), UDim2.new(.62, 0, 0, 22), 12, Theme.Colors.White, Theme.Fonts.Strong)
 	text(weekly, weeklyResetLabel, UDim2.new(1, -122, 0, 12), UDim2.fromOffset(106, 22), 9, Theme.Colors.Electric, Theme.Fonts.Strong).TextXAlignment = Enum.TextXAlignment.Right
 	for index, item in weeklyObjectives do
-		weeklyObjectiveRow(weekly, 42 + (index - 1) * 39, item)
+		weeklyObjectiveRow(weekly, 42 + (index - 1) * 39, item, context)
 		if index >= 5 then break end
 	end
-	local allWeekly = Button.new({Text = "View Weekly", Variant = "Secondary", Size = UDim2.new(1, -24, 0, 28), OnActivated = function() openWeeklyPanel(group, weeklyObjectives, weeklyResetLabel) end})
+	local allWeekly = Button.new({Text = "View Weekly", Variant = "Secondary", Size = UDim2.new(1, -24, 0, 28), OnActivated = function() openWeeklyPanel(group, weeklyObjectives, weeklyResetLabel, context) end})
 	allWeekly.Position = UDim2.new(0, 12, 1, -36)
 	allWeekly.Parent = weekly
 
@@ -1090,9 +1222,9 @@ function DynastyPage.new(context: any): Frame
 	text(season, "SEASON OBJECTIVES", UDim2.fromOffset(14, 10), UDim2.new(.6, 0, 0, 20), 12, Theme.Colors.White, Theme.Fonts.Strong)
 	text(season, seasonEndLabel, UDim2.new(1, -116, 0, 11), UDim2.fromOffset(102, 20), 9, Theme.Colors.Silver, Theme.Fonts.Body).TextXAlignment = Enum.TextXAlignment.Right
 	for index = 1, 3 do
-		objectiveRow(season, 40 + (index - 1) * 46, seasonObjectives[index])
+		objectiveRow(season, 40 + (index - 1) * 46, seasonObjectives[index], context)
 	end
-	local allObjectives = Button.new({Text = "View All Objectives", Variant = "Secondary", Size = UDim2.new(1, -24, 0, 30), OnActivated = function() openObjectivePanel(group, seasonObjectives) end})
+	local allObjectives = Button.new({Text = "View All Objectives", Variant = "Secondary", Size = UDim2.new(1, -24, 0, 30), OnActivated = function() openObjectivePanel(group, seasonObjectives, context) end})
 	allObjectives.Position = UDim2.new(0, 12, 1, -38)
 	allObjectives.Parent = season
 
@@ -1112,8 +1244,6 @@ function DynastyPage.new(context: any): Frame
 	fullBoard.Position = UDim2.new(0, 12, 1, -46)
 	fullBoard.Parent = players
 
-	local wallet = text(scroll, string.format("CLUB WALLET   %s COINS   /   VP %s", formatNumber(coins), formatNumber(vp)), UDim2.fromOffset(0, 842), UDim2.new(1, 0, 0, 28), 11, Theme.Colors.Muted, Theme.Fonts.Strong)
-	wallet.TextXAlignment = Enum.TextXAlignment.Center
 	return group
 end
 

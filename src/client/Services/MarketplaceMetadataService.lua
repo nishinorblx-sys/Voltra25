@@ -15,7 +15,7 @@ local function infoType(kind: string): Enum.InfoType
 end
 
 local function fallback(kind: string, id: number): any
-	return {Kind = kind, Id = id, PriceLoaded = false, LocalizedPriceText = "ROBUX CHECKOUT", Name = nil, RobuxPrice = nil}
+	return {Kind = kind, Id = id, PriceLoaded = false, LocalizedPriceText = "PRICE LOADING", Name = nil, RobuxPrice = nil}
 end
 
 function Service.Get(kind: string, id: number?): any
@@ -53,7 +53,7 @@ function Service.Request(kind: string, id: number?, callback: ((any) -> ())?): a
 				Kind = kind,
 				Id = numeric,
 				PriceLoaded = price ~= nil,
-				LocalizedPriceText = price and ("R$ " .. tostring(price)) or "ROBUX CHECKOUT",
+				LocalizedPriceText = price and ("R$ " .. tostring(price)) or "PRICE LOADING",
 				Name = info.Name,
 				RobuxPrice = price,
 			}
@@ -69,7 +69,7 @@ end
 function Service.ApplyToOffer(offer: any, metadata: any)
 	if type(offer) ~= "table" or type(metadata) ~= "table" then return end
 	offer.PriceLoaded = metadata.PriceLoaded == true
-	offer.LocalizedPriceText = tostring(metadata.LocalizedPriceText or "ROBUX CHECKOUT")
+	offer.LocalizedPriceText = tostring(metadata.LocalizedPriceText or "PRICE LOADING")
 	offer.LiveRobuxPrice = metadata.RobuxPrice
 	if metadata.Name and tostring(metadata.Name) ~= "" then
 		offer.MarketplaceName = tostring(metadata.Name)

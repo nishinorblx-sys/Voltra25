@@ -14,6 +14,23 @@ local function isGoalDetector(instance: Instance): boolean
 		or string.find(name, "goallinevolume", 1, true) ~= nil
 end
 
+local function isFieldMarking(instance: BasePart): boolean
+	local name = string.lower(instance.Name)
+	if string.find(name, "goal", 1, true) or string.find(name, "net", 1, true) or string.find(name, "post", 1, true) or string.find(name, "bar", 1, true) or string.find(name, "wall", 1, true) then
+		return false
+	end
+	return string.find(name, "centerline", 1, true) ~= nil
+		or string.find(name, "centrecircle", 1, true) ~= nil
+		or string.find(name, "centercircle", 1, true) ~= nil
+		or string.find(name, "kickoff", 1, true) ~= nil
+		or string.find(name, "marking", 1, true) ~= nil
+		or string.find(name, "stripe", 1, true) ~= nil
+		or string.find(name, "paint", 1, true) ~= nil
+		or string.find(name, "whiteline", 1, true) ~= nil
+		or string.find(name, "touchline", 1, true) ~= nil
+		or string.find(name, "sideline", 1, true) ~= nil
+	end
+
 local function configureGoalDetector(part: BasePart)
 	part:SetAttribute("VTRGoalDetector", true)
 	part.CollisionGroup = "Goal"
@@ -124,6 +141,13 @@ function Service.ApplyWorld(folder: Instance)
 	for _, descendant in folder:GetDescendants() do
 		if descendant:IsA("BasePart") then
 			local name = string.lower(descendant.Name)
+			if isFieldMarking(descendant) then
+				descendant.CollisionGroup = "Pitch"
+				descendant.CanCollide = false
+				descendant.CanTouch = false
+				descendant.CanQuery = false
+				continue
+			end
 			descendant.CollisionGroup = string.find(name, "goal", 1, true) and "Goal" or (string.find(name, "pitch", 1, true) or string.find(name, "field", 1, true)) and "Pitch" or "Stadium"
 			if isGoalDetector(descendant) then
 				configureGoalDetector(descendant)

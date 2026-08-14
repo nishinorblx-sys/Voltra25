@@ -509,7 +509,7 @@ function UltimateTeamPage.new(context:any):Frame
 	context.SquadBuilderTrayState=context.SquadBuilderTrayState or {}
 	local trayState=context.SquadBuilderTrayState
 	trayState.ScrollByTab=trayState.ScrollByTab or {}
-	local selectedCard:any?=nil;local selectedDetails:any?=nil;local pendingCardId:string?=nil;local tapMoveEnabled=false;local activeTab=table.find(TABS,trayState.ActiveTab) and trayState.ActiveTab or "Bench";local searchText=tostring(trayState.SearchText or "");local positionIndex=indexOrDefault(POSITIONS,trayState.PositionIndex or trayState.Position,1);local rarityIndex=indexOrDefault(RARITIES,trayState.RarityIndex or trayState.Rarity,1);local sortHigh=trayState.SortHigh~=false;local compareCard:any?=nil
+	local selectedCard:any?=nil;local selectedDetails:any?=nil;local selectionToken="";local pendingCardId:string?=nil;local tapMoveEnabled=false;local activeTab=table.find(TABS,trayState.ActiveTab) and trayState.ActiveTab or "Bench";local searchText=tostring(trayState.SearchText or "");local positionIndex=indexOrDefault(POSITIONS,trayState.PositionIndex or trayState.Position,1);local rarityIndex=indexOrDefault(RARITIES,trayState.RarityIndex or trayState.Rarity,1);local sortHigh=trayState.SortHigh~=false;local compareCard:any?=nil
 	local targets={}
 	local pitchNodes={}
 	local lineupWarning=text(scroll,"INCOMPLETE LINEUP AND BENCH",UDim2.fromOffset(0,70),UDim2.new(1,0,0,20),10,Theme.Colors.Danger,Theme.Fonts.Strong)
@@ -720,7 +720,7 @@ function UltimateTeamPage.new(context:any):Frame
 
 	selectCard=function(card:any)
 		if compareCard and compareCard.Id~=card.Id then toast(card.Name.." is "..math.abs(card.Rating-compareCard.Rating).." OVR "..(card.Rating>=compareCard.Rating and "higher" or "lower").." than "..compareCard.Name..".");compareCard=nil end
-		selectedCard=card;selectedDetails=nil;local details=PlayerDatabaseService:GetDetails(card.Id);if details.Success then selectedDetails=details.Data end;renderAll()
+		selectedCard=card;selectedDetails=nil;local token=tostring(card.Id)..":"..tostring(os.clock());selectionToken=token;renderAll();task.spawn(function()local details=PlayerDatabaseService:GetDetails(card.Id);if selectionToken==token and selectedCard and selectedCard.Id==card.Id and details.Success then selectedDetails=details.Data;renderPreview()end end)
 	end
 	openCardMenu=function(card:any) pendingCardId=nil;tapMoveEnabled=false;selectCard(card);task.defer(actionMenu) end
 

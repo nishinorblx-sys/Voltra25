@@ -1162,7 +1162,7 @@ function Service:Start(player: Player, kind: string, restartTeam: string, locati
 	local freeKickBallPosition=self.World.PitchCFrame:PointToWorldSpace(Vector3.new(restartLocal.X,ballRadius,restartLocal.Z))
 	local penaltyBallPosition=location+self.World.PitchCFrame.UpVector*1.15
 	local playBallMarker=kind=="Kickoff" and playLayoutMarkerAny(self.World and self.World.PlayLobbyLayout,{"MatchBall","PitchCenter","Ball","KickoffBall","CenterBall"}) or nil
-	local ballPosition = kind == "Corner"and self.ActiveCorner.Data.BallPosition or playBallMarker and playBallMarker.Position or kind == "Kickoff" and self.World.PitchCFrame:PointToWorldSpace(Vector3.new(0, 1.3, 0))or kind=="FreeKick"and freeKickBallPosition or kind=="Penalty"and penaltyBallPosition or takerRoot and (takerRoot.Position + takerRoot.CFrame.LookVector * 2.4 + Vector3.new(0, -1.6, 0)) or location
+	local ballPosition = kind == "Corner"and self.ActiveCorner.Data.BallPosition or playBallMarker and playPitchPosition(self.World,playBallMarker.Position,ballRadius+.38) or kind == "Kickoff" and self.World.PitchCFrame:PointToWorldSpace(Vector3.new(0, ballRadius+.38, 0))or kind=="FreeKick"and freeKickBallPosition or kind=="Penalty"and penaltyBallPosition or takerRoot and (takerRoot.Position + takerRoot.CFrame.LookVector * 2.4 + Vector3.new(0, -1.6, 0)) or location
 	BallFactoryService.MoveTo(self.World.Ball, CFrame.new(ballPosition))
 	self.World.Ball.AssemblyLinearVelocity = Vector3.zero
 	self.World.Ball.AssemblyAngularVelocity = Vector3.zero
@@ -1344,6 +1344,7 @@ function Service:Start(player: Player, kind: string, restartTeam: string, locati
 						self.World.Ball.AssemblyLinearVelocity=velocity
 						self.World.Ball.AssemblyAngularVelocity=Vector3.new(offset.Unit.Z,0,-offset.Unit.X)*9
 						self.World.Ball:SetAttribute("VTRMotionKind","Pass")
+						self.World.Ball:SetAttribute("VTRKickoffAwaitingPass",nil)
 						self.World.Ball:SetAttribute("VTRPassStartedAt",os.clock())
 						self.World.Ball:SetAttribute("VTRPassTeam",restartTeam)
 						self.World.Ball:SetAttribute("VTRPassReceiver",kickoffPartner.Name)
