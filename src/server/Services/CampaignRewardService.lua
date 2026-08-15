@@ -27,15 +27,16 @@ function Service.Calculate(profile: any, season: any, fixture: any, result: stri
 	local managerModifier = fixture.Mode == "Manage" and (managerQualified and Config.Manager.QualifiedModifier or Config.Manager.PassiveModifier) or 1
 	local retryModifier = fixture.IsPromotionFinal and math.max(1, tonumber(season.PromotionFinalAttempts) or 1) > 1 and 0.25 or 1
 	local recoveryModifier = fixture.IsRecovery and Config.RecoveryRewardModifier or 1
+	local simulationModifier = fixture.Mode == "QuickSim" and 0.6 or 1
 	local objectiveCoins = objectiveCompleted and division.ObjectiveCoins or 0
 	local financeModifier = 1 + Config.GetFinanceBonus(profile.CampaignProgress.Facilities.club_finance)
-	local beforeFinance = math.floor((reward.Coins + objectiveCoins) * managerModifier * retryModifier * recoveryModifier + 0.5)
+	local beforeFinance = math.floor((reward.Coins + objectiveCoins) * managerModifier * retryModifier * recoveryModifier * simulationModifier + 0.5)
 	local coins = math.floor(beforeFinance * financeModifier + 0.5)
-	local xp = math.floor(reward.XP * managerModifier * retryModifier * recoveryModifier + 0.5)
+	local xp = math.floor(reward.XP * managerModifier * retryModifier * recoveryModifier * simulationModifier + 0.5)
 	local vip = profile.StoreOwnership and type(profile.StoreOwnership.GamePasses) == "table" and table.find(profile.StoreOwnership.GamePasses, "vip_pass") ~= nil
 	return {
 		BaseCoins = reward.Coins, ObjectiveCoins = objectiveCoins, ManagerModifier = managerModifier,
-		RetryModifier = retryModifier, RecoveryModifier = recoveryModifier, FinanceModifier = financeModifier, VipModifier = vip and 2 or 1,
+		RetryModifier = retryModifier, RecoveryModifier = recoveryModifier, SimulationModifier = simulationModifier, FinanceModifier = financeModifier, VipModifier = vip and 2 or 1,
 		PreVIPCoins = coins, PreVIPXP = xp, FinalCoins = coins * (vip and 2 or 1), FinalXP = xp * (vip and 2 or 1),
 	}
 end
@@ -44,7 +45,7 @@ function Service.GrantMatch(player: Player, profile: any, season: any, fixture: 
 	local key = "match:" .. fixture.FixtureId .. ":attempt:" .. tostring(math.max(1, tonumber(season.PromotionFinalAttempts) or 1))
 	if season.RewardLedger[key] then return true, season.RewardLedger[key] end
 	local breakdown = Service.Calculate(profile, season, fixture, result, objectiveCompleted, managerQualified)
-	local reward = progression:GrantMatchRewards(player, { Title = "ASCENSION " .. result:upper(), Coins = breakdown.PreVIPCoins, XP = breakdown.PreVIPXP, TransactionId = "ascension:match:" .. resultKey })
+	local reward = progression:GrantMatchRewards(player, { Title = "CLUB LEAGUE " .. result:upper(), Coins = breakdown.PreVIPCoins, XP = breakdown.PreVIPXP, TransactionId = "club_league:match:" .. resultKey })
 	if not reward then return false, nil end
 	breakdown.GrantedCoins = reward.Coins
 	breakdown.GrantedXP = reward.XP
@@ -64,7 +65,7 @@ function Service.GrantStarMilestones(player: Player, profile: any, season: any, 
 				local success = true
 				local payload = { Stars = starTarget, Type = Config.StarMilestones[starTarget].Type }
 				if starTarget == 4 then
-					local reward = progression:GrantMatchRewards(player, { Title = "ASCENSION STAR REWARD", Coins = division.StarCoins, XP = 0, TransactionId = "ascension:" .. key })
+					local reward = progression:GrantMatchRewards(player, { Title = "CLUB LEAGUE STAR REWARD", Coins = division.StarCoins, XP = 0, TransactionId = "ascension:" .. key })
 					success = reward ~= nil
 					payload.Coins = reward and reward.Coins or 0
 				elseif starTarget == 8 then

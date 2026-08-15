@@ -260,9 +260,9 @@ local function renderTab(context: any, scroll: ScrollingFrame, active: string)
 		local advancedUnlocked = PlayabilityUnlockConfig.FeatureUnlocked(context.Data.Progression, "AdvancedCompetitiveSettings")
 		local assistModes = advancedUnlocked and ASSIST_MODES or {"Newcomer", "Standard"}
 		local box = panel(scroll, "Controls", UDim2.fromOffset(0, 154), UDim2.new(1, 0, 0, 850))
-		option(box, context, "ReceiverAssistMode", "RECEIVER ASSIST", advancedUnlocked and "Guidance while meeting an incoming pass." or "Manual unlocks after your opening World Cup run.", 52, assistModes)
-		option(box, context, "DefensiveAutoSwitchMode", "DEFENSIVE AUTO SWITCH", advancedUnlocked and "Controls automatic defender changes during opponent passes." or "Manual unlocks after your opening World Cup run.", 126, assistModes)
-		option(box, context, "PassReceiverAutoSwitch", "PASS RECEIVER SWITCH", advancedUnlocked and "Controls when possession transfers to your intended receiver." or "Manual unlocks after your opening World Cup run.", 200, assistModes)
+		option(box, context, "ReceiverAssistMode", "RECEIVER ASSIST", advancedUnlocked and "Guidance while meeting an incoming pass." or "Manual unlocks after your opening Global Nations Cup run.", 52, assistModes)
+		option(box, context, "DefensiveAutoSwitchMode", "DEFENSIVE AUTO SWITCH", advancedUnlocked and "Controls automatic defender changes during opponent passes." or "Manual unlocks after your opening Global Nations Cup run.", 126, assistModes)
+		option(box, context, "PassReceiverAutoSwitch", "PASS RECEIVER SWITCH", advancedUnlocked and "Controls when possession transfers to your intended receiver." or "Manual unlocks after your opening Global Nations Cup run.", 200, assistModes)
 		for index, item in ipairs(CONTROL_ROWS) do
 			keybind(box, context, item.Key, item.Title, item.Subtitle, 286 + (index - 1) * 74, item.Editable ~= false)
 		end
@@ -273,7 +273,7 @@ local function renderTab(context: any, scroll: ScrollingFrame, active: string)
 	elseif active == "Camera" then
 		local advancedUnlocked = PlayabilityUnlockConfig.FeatureUnlocked(context.Data.Progression, "AdvancedCompetitiveSettings")
 		local cam = panel(scroll, "Camera Options", UDim2.fromOffset(0, 154), UDim2.new(1, 0, 0, 264))
-		option(cam, context, "CameraPreset", "CAMERA PRESET", advancedUnlocked and "Tactical or Pro." or "Pro unlocks after your opening World Cup run.", 52, advancedUnlocked and CAMERA_PRESETS or {"Tactical"})
+		option(cam, context, "CameraPreset", "CAMERA PRESET", advancedUnlocked and "Tactical or Pro." or "Pro unlocks after your opening Global Nations Cup run.", 52, advancedUnlocked and CAMERA_PRESETS or {"Tactical"})
 		option(cam, context, "PassTrailVisibility", "PASS TRAILS", "Controls which pass trails are shown.", 126, {"Off", "UserOnly", "All"})
 	elseif active == "Accessibility" then
 		local access = panel(scroll, "Accessibility", UDim2.fromOffset(0, 154), UDim2.new(1, 0, 0, 220))

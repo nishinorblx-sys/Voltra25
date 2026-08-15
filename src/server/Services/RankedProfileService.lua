@@ -265,6 +265,15 @@ function Service:ClaimPathReward(player: Player): (boolean, string, any?)
 	else
 		p.RankedRun=emptyRun(run.Target)
 	end
+	p.ClubDynasty=type(p.ClubDynasty)=="table"and p.ClubDynasty or{}
+	local dynasty=p.ClubDynasty
+	dynasty.TrophyRoom=type(dynasty.TrophyRoom)=="table"and dynasty.TrophyRoom or{}
+	dynasty.ClubRecords=type(dynasty.ClubRecords)=="table"and dynasty.ClubRecords or{}
+	local trophy=dynasty.TrophyRoom.global_ranked_reward
+	local rewardNumber=(tonumber(dynasty.ClubRecords.RankedHonors)or 0)+1
+	if not trophy then dynasty.TrophyRoom.global_ranked_reward={TrophyInstanceId="global_ranked_reward:"..tostring(rewardNumber),TrophyId="global_ranked_reward",TrophyType="RankedSeasonReward",CompetitionId="global_ranked",WonAt=os.time(),LastWonAt=os.time(),SeasonKey=tostring(dynasty.CurrentSeasonKey or "live"),Count=1}
+	else trophy.Count=math.max(1,tonumber(trophy.Count)or 1)+1;trophy.LastWonAt=os.time();trophy.SeasonKey=tostring(dynasty.CurrentSeasonKey or "live") end
+	dynasty.ClubRecords.RankedHonors=rewardNumber
 	local rankedData=self:GetClientData(player)
 	local progressionData=self.Progression and self.Progression.GetClientData and self.Progression:GetClientData(player)or nil
 	local inventoryData=nil

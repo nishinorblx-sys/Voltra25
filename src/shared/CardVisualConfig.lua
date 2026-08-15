@@ -22,11 +22,11 @@ CardVisualConfig.Rarities = table.freeze({
 	Bronze = visual("6F3F24", "25170F", "C47C48", "D89561", "Brushed", "Double", 0.18, "Sweep"),
 	Silver = visual("A9B0B3", "33393C", "EDF1F2", "D9D9D9", "Brushed", "Double", 0.24, "Sweep"),
 	Gold = visual("B88712", "2D2206", "FFE084", "FFCB45", "Facet", "Double", 0.32, "Sweep"),
-	Rare = visual("80610C", "102407", "E6C24F", "B7FF1A", "Energy", "Double", 0.42, "Pulse"),
-	Elite = visual("401564", "0B1608", "B86DFF", "B7FF1A", "Prism", "Electric", 0.52, "Pulse"),
-	Legendary = visual("070707", "2C2105", "F2C14E", "FFCB45", "Lightning", "Electric", 0.68, "Sweep"),
+	Rare = visual("174C78", "102E49", "31D8FF", "54F2FF", "Energy", "Double", 0.42, "Pulse"),
+	Elite = visual("4A1D6D", "241031", "D455FF", "FF5BC8", "Prism", "Electric", 0.52, "Pulse"),
+	Legendary = visual("6A5A31", "373024", "FFE59A", "FFF7D6", "Lightning", "Electric", 0.68, "Sweep"),
 	Icon = visual("ECE8DC", "8D7B52", "E2BE63", "FFF3C7", "Prestige", "Double", 0.72, "Sweep"),
-	Mythic = visual("020302", "102405", "B7FF1A", "9FFF00", "Lightning", "Electric", 0.9, "Lightning"),
+	Mythic = visual("4B132D", "280D20", "FF3B83", "FF62D0", "Lightning", "Electric", 0.9, "Lightning"),
 })
 
 CardVisualConfig.Types = table.freeze({
@@ -40,8 +40,8 @@ CardVisualConfig.Types = table.freeze({
 	Spark = visual("071B18", "172344", "55F2D2", "B7FF1A", "Prism", "Electric", 0.3, "Pulse", "PrismSparks"),
 	Electrum = visual("120E22", "061B20", "80F7FF", "E8D27A", "Circuit", "Electric", 0.34, "Sweep", "PrismSparks"),
 	Limited = visual("290B18", "090909", "FF5C91", "B7FF1A", "Facet", "Electric", 0.4, "Lightning", "MagentaLightning"),
-	Storm = visual("020403", "162503", "B7FF1A", "57FFB0", "Lightning", "Electric", 0.58, "Lightning", "BurningElectric"),
-	Mythic = visual("020302", "102405", "B7FF1A", "9FFF00", "Lightning", "Electric", 0.72, "Lightning", "MagentaLightning"),
+	Storm = visual("3B102A", "24122F", "FF315F", "6FE8FF", "Lightning", "Electric", 0.58, "Lightning", "BurningElectric"),
+	Mythic = visual("4B132D", "280D20", "FF3B83", "FF62D0", "Lightning", "Electric", 0.72, "Lightning", "MagentaLightning"),
 })
 
 function CardVisualConfig.Get(rarity: string?, cardType: string?): any

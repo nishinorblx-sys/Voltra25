@@ -30,7 +30,24 @@ function Director.new(parent: Instance, props: any)
 		SkipStartedAt = nil,
 		SkipAvailableAt = 0,
 		Phase = "Preparing",
+		RunToken = 0,
 	}, Director)
+end
+
+function Director:_isActive(token: number?, phase: string?): boolean
+	if self.Completed or self.CleanedUp then return false end
+	if token ~= nil and token ~= self.RunToken then return false end
+	if phase ~= nil and self.Phase ~= phase then return false end
+	if not self.Scene or self.Scene.Destroyed or not self.Scene.Overlay or not self.Scene.Overlay.Parent then return false end
+	return true
+end
+
+function Director:_schedule(seconds: number, phase: string?, callback: () -> ())
+	local token = self.RunToken
+	task.delay(math.max(0, seconds), function()
+		if not self:_isActive(token, phase) then return end
+		callback()
+	end)
 end
 
 function Director:_complete()
@@ -41,22 +58,23 @@ function Director:_complete()
 end
 
 function Director:_showResults()
-	if self.ResultsShown or not self.Scene then return end
+	if self.ResultsShown or not self.Scene or self.Scene.Destroyed or self.CleanedUp then return end
 	self.ResultsShown = true
 	self.Phase = "Results"
-	self.Audio:Play("ResultsOpen")
-	self.Scene:ShowResults(function()
+	if self.Audio then self.Audio:Play("ResultsOpen") end
+	local ok = pcall(function() self.Scene:ShowResults(function()
 		self:_complete()
-	end)
+	end) end)
+	if not ok then self:_complete() end
 end
 
 function Director:_wait(seconds: number): boolean
 	local untilTime = os.clock() + math.max(0, seconds)
 	while os.clock() < untilTime do
-		if self.Cancelled then return false end
+		if self.Cancelled or self.CleanedUp or not self:_isActive(self.RunToken) then return false end
 		task.wait(math.min(0.05, untilTime - os.clock()))
 	end
-	return not self.Cancelled
+	return not self.Cancelled and not self.CleanedUp
 end
 
 function Director:_skip()
@@ -65,11 +83,9 @@ function Director:_skip()
 	self.Cancelled = true
 	if self.Scene then
 		self.Scene:SetPhase("Results")
-		self.Scene:RevealRating()
-		self.Scene:RevealName()
-		self.Scene:ShowRemaining()
 	end
 	task.defer(function()
+		if self.CleanedUp or self.Completed then return end
 		self.Cancelled = false
 		self:_showResults()
 	end)
@@ -114,21 +130,24 @@ function Director:_runPhase(phase: any): boolean
 		self.Audio:Play("AmbientHum")
 	elseif name == "Blackout" then
 		if self.Scene then self.Scene:Blackout() end
-	elseif name == "TunnelIgnition" then
+	elseif name == "RoomWake" or name == "TunnelIgnition" then
 		self.Audio:Play("TunnelIgnition")
-		if self.Scene then self.Scene:IgniteTunnel() end
-	elseif name == "PackEntrance" then
+		if self.Scene then self.Scene:RoomWake() end
+	elseif name == "CapsuleEntrance" or name == "PackEntrance" then
 		self.Audio:Play("LightTick")
 		if self.Scene then self.Scene:EnterPack() end
-	elseif name == "EnergyCharge" then
+	elseif name == "RarityTakeover" then
+		self.Audio:Play("ClueHit")
+		if self.Scene then self.Scene:RarityTakeover() end
+	elseif name == "PortalCharge" or name == "EnergyCharge" then
 		self.Audio:Play("EnergyChargeLoop")
-		if self.Scene then self.Scene:ChargePack(tonumber(self.Selection.Profile.Intensity) or 0.5) end
+		if self.Scene then self.Scene:PortalCharge(tonumber(self.Selection.Profile.Intensity) or 0.5) end
 	elseif name == "ClueSequence" then
 		local clues = self.Selection.Profile.Clues or {}
 		if self.Selection.Profile.Walkout ~= true and #clues > 3 then
 			clues = { clues[1], clues[2], clues[3] }
 		end
-		local minimumPerClue = self.Selection.ReducedMotion and 0.45 or 0.72
+		local minimumPerClue = self.Selection.ReducedMotion and 0.14 or 0.22
 		local per = #clues > 0 and math.max(duration / #clues, minimumPerClue) or duration
 		for _, clue in clues do
 			if self.Cancelled then return false end
@@ -137,7 +156,7 @@ function Director:_runPhase(phase: any): boolean
 			if not self:_wait(per) then return false end
 		end
 		return true
-	elseif name == "PackRupture" then
+	elseif name == "Rupture" or name == "PackRupture" then
 		self.Audio:Stop("EnergyChargeLoop")
 		self.Audio:Play("PackCrack")
 		self.Audio:Play("PackBurst")
@@ -148,9 +167,14 @@ function Director:_runPhase(phase: any): boolean
 	elseif name == "Walkout" then
 		self.Audio:Play("CrowdSwell")
 		local finished = false
+		local lastStep = -1
 		if self.Scene then
-			self.Scene.OnWalkoutStep = function()
-				self.Audio:Play("Footstep", { PitchVariation = 0.035 })
+			self.Scene.OnWalkoutStep = function(alpha: number)
+				local step = math.floor(alpha * 6)
+				if step ~= lastStep then
+					lastStep = step
+					self.Audio:Play("Footstep", { PitchVariation = 0.035 })
+				end
 			end
 			self.Scene:StartWalkout(function()
 				if self.Scene then self.Scene.OnWalkoutStep = nil end
@@ -179,14 +203,14 @@ function Director:_runPhase(phase: any): boolean
 			end
 			return not self.Cancelled
 		end
+	elseif name == "CardMaterialize" then
+		self.Audio:Play("CardShine")
+		if self.Scene then self.Scene:MaterializeCard() end
 	elseif name == "RatingReveal" then
 		self.Audio:Play("RatingTick")
 		if self.Scene then self.Scene:RevealRating() end
-		task.delay(math.max(0.05, duration - 0.08), function()
-			if not self.Completed and not self.Cancelled and self.Phase == "RatingReveal" then
-				self.Audio:Play("RatingFinalHit")
-				if self.Scene then self.Scene:RatingImpact(1) end
-			end
+		self:_schedule(math.max(0.05, duration - 0.12), "RatingReveal", function()
+			self.Audio:Play("RatingFinalHit")
 		end)
 	elseif name == "NameReveal" then
 		self.Audio:Play("NameReveal")
@@ -210,8 +234,15 @@ function Director:Play(): CanvasGroup
 		or (screenGui and screenGui:FindFirstChild("PremiumPackOpening"))
 	if previous then previous:Destroy() end
 	self.StartedAt = os.clock()
+	self.RunToken += 1
 	self.Audio = PackOpeningAudioService.new(self.Parent, self.Selection.ReducedMotion)
-	self.Scene = PackWalkoutScene.new(self.Parent, self.Props, self.Selection)
+	local sceneOk, sceneOrError = pcall(function() return PackWalkoutScene.new(self.Parent, self.Props, self.Selection) end)
+	if not sceneOk then
+		if self.Audio then self.Audio:Cleanup() end
+		self.CleanedUp = true
+		error(sceneOrError, 0)
+	end
+	self.Scene = sceneOrError
 	table.insert(self.Connections, self.Scene.Overlay.Destroying:Connect(function()
 		if not self.Completed then
 			self:Cleanup(false)
@@ -219,13 +250,15 @@ function Director:Play(): CanvasGroup
 	end))
 	self:_bindSkip()
 	task.spawn(function()
+		local token = self.RunToken
 		local ok = pcall(function()
 			for _, phase in PackOpeningConfig.PhaseTimeline(self.Selection) do
+				if not self:_isActive(token) then break end
 				if not self:_runPhase(phase) then break end
 			end
-			if not self.Completed and not self.ResultsShown then self:_showResults() end
+			if self:_isActive(token) and not self.ResultsShown then self:_showResults() end
 		end)
-		if not ok and not self.Completed then
+		if not ok and self:_isActive(token) then
 			self:_showResults()
 		end
 	end)
@@ -233,8 +266,10 @@ function Director:Play(): CanvasGroup
 end
 
 function Director:Cleanup(destroyOverlay: boolean?)
-	if self.CleanedUp and destroyOverlay ~= true then return end
+	if self.CleanedUp then return end
 	self.CleanedUp = true
+	self.RunToken += 1
+	self.Cancelled = true
 	ContextActionService:UnbindAction(ACTION)
 	for _, connection in self.Connections do
 		connection:Disconnect()

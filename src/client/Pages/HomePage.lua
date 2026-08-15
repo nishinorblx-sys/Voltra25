@@ -90,20 +90,20 @@ local function firstSessionHome(context: any, progression: any): Frame
 	local country = tostring(worldCup.Country or "")
 	local opponent = tostring(worldCup.Opponent or "")
 	local group, scroll = PageBase.new("Home", 700)
-	PageBase.heading(scroll, "VOLTRA WORLD CUP", "YOUR NEXT FOOTBALL MOMENT", "Choose your country, learn the pitch, and keep the run moving.")
+	PageBase.heading(scroll, "VOLTRA GLOBAL NATIONS CUP", "YOUR NEXT FOOTBALL MOMENT", "Choose your country, learn the pitch, and keep the run moving.")
 
 	local hero = Panel.new({Name = "FirstSessionHomeHero", Position = UDim2.fromOffset(0, 96), Size = UDim2.new(1, 0, 0, 310)})
 	hero.Parent = scroll
 	text(hero, country ~= "" and string.upper(country) or "CHOOSE YOUR COUNTRY", UDim2.fromOffset(28, 28), UDim2.new(.68, -28, 0, 48), 34, Theme.Colors.White, Theme.Fonts.Display)
-	text(hero, "VOLTRA WORLD CUP", UDim2.fromOffset(30, 78), UDim2.new(.6, 0, 0, 18), 10, Theme.Colors.Electric, Theme.Fonts.Strong)
-	local matchup = if opponent ~= "" then string.upper(country) .. "  VS  " .. string.upper(opponent) else "YOUR WORLD CUP STARTS HERE"
+	text(hero, "VOLTRA GLOBAL NATIONS CUP", UDim2.fromOffset(30, 78), UDim2.new(.6, 0, 0, 18), 10, Theme.Colors.Electric, Theme.Fonts.Strong)
+	local matchup = if opponent ~= "" then string.upper(country) .. "  VS  " .. string.upper(opponent) else "YOUR GLOBAL NATIONS CUP STARTS HERE"
 	text(hero, matchup, UDim2.fromOffset(30, 122), UDim2.new(1, -60, 0, 34), 19, Theme.Colors.Silver, Theme.Fonts.Display)
 	local stage = tostring(worldCup.Stage or "GROUP STAGE"):gsub("(%l)(%u)", "%1 %2")
 	local matchday = tonumber(worldCup.Matchday) or 0
 	text(hero, string.upper(stage) .. (matchday > 0 and "  /  MATCHDAY " .. tostring(matchday) or ""), UDim2.fromOffset(30, 160), UDim2.new(1, -60, 0, 20), 10, Theme.Colors.Muted, Theme.Fonts.Strong)
 	local objective = if completed == 0 then "MATCH 1  /  EARN YOUR FIRST PLAYER"
 		elseif completed == 1 then "MATCH 2  /  UNLOCK SQUAD + INVENTORY"
-		elseif completed == 2 then "MATCH 3  /  UNLOCK PACKS + CHEMISTRY + ASCENSION"
+		elseif completed == 2 then "MATCH 3  /  UNLOCK PACKS + CHEMISTRY + CLUB LEAGUE"
 		else "CONTINUE THE RUN  /  COMPLETE IT TO UNLOCK RANKED"
 	text(hero, objective, UDim2.fromOffset(30, 205), UDim2.new(.58, 0, 0, 22), 11, Theme.Colors.White, Theme.Fonts.Strong)
 	local progressBar = ProgressBar.new(math.clamp(completed / 3, 0, 1))
@@ -114,7 +114,7 @@ local function firstSessionHome(context: any, progression: any): Frame
 
 	local busy = false
 	local playButton: TextButton
-	playButton = Button.new({Text = worldCup.Active == true and worldCup.Complete ~= true and "PLAY NEXT WORLD CUP MATCH" or "OPEN WORLD CUP", Variant = "Primary", Size = UDim2.fromOffset(250, 54), OnActivated = function()
+	playButton = Button.new({Text = worldCup.Active == true and worldCup.Complete ~= true and "PLAY NEXT GLOBAL NATIONS CUP MATCH" or "OPEN GLOBAL NATIONS CUP", Variant = "Primary", Size = UDim2.fromOffset(250, 54), OnActivated = function()
 		if busy then return end
 		if worldCup.Active ~= true or worldCup.Complete == true then context.Navigate("WorldCup"); return end
 		busy = true
@@ -123,8 +123,8 @@ local function firstSessionHome(context: any, progression: any): Frame
 			local result = MatchSetupService:StartWorldCupMatch()
 			if not result or result.Success ~= true then
 				busy = false
-				playButton.Text = "PLAY NEXT WORLD CUP MATCH"
-				context.Toast({Title = "WORLD CUP", Message = result and result.Message or "The match could not start. Try again.", Kind = "Error"})
+				playButton.Text = "PLAY NEXT GLOBAL NATIONS CUP MATCH"
+				context.Toast({Title = "GLOBAL NATIONS CUP", Message = result and result.Message or "The match could not start. Try again.", Kind = "Error"})
 			end
 		end)
 	end})
@@ -164,7 +164,7 @@ function HomePage.new(context: any): Frame
 	local unopened = 0
 	for _, pack in progression.PackInventory or {} do if (pack.status or pack.Status) == "unopened" then unopened += 1 end end
 	local group, scroll = PageBase.new("Home", 790)
-	PageBase.heading(scroll, "VTR X", "WELCOME BACK, " .. string.upper(profile.Username), "Develop your club through Ascension, then prove it on the World Cup and Ranked stages.")
+	PageBase.heading(scroll, "VTR X", "WELCOME BACK, " .. string.upper(profile.Username), "Develop your club through the Club League, then prove it in global competition.")
 
 	local hero = Panel.new({Name = "LiteDashboard", Position = UDim2.fromOffset(0, 96), Size = UDim2.new(1, 0, 0, 242)})
 	hero.Parent = scroll
@@ -173,7 +173,7 @@ function HomePage.new(context: any): Frame
 	text(hero, "VOLTRA CLUB DASHBOARD", UDim2.fromOffset(26, 60), UDim2.new(.5, 0, 0, 18), 9, Theme.Colors.Electric, Theme.Fonts.Strong)
 	stat(hero, "TEAM OVR", tostring(squad.Rating or 0), UDim2.fromOffset(24, 100))
 	stat(hero, "CHEMISTRY", tostring(squad.Chemistry or 0), UDim2.new(.25, 24, 0, 100))
-	stat(hero, "ASCENSION", ascensionDivision, UDim2.new(.5, 24, 0, 100))
+	stat(hero, "CLUB LEAGUE", ascensionDivision, UDim2.new(.5, 24, 0, 100))
 	stat(hero, "PACKS", tostring(unopened), UDim2.new(.75, 24, 0, 100))
 	local ranked = text(hero, "RANKED PATH  " .. rankedSummary, UDim2.new(.62, 0, 0, 26), UDim2.new(.34, 0, 0, 24), 11, Theme.Colors.Electric, Theme.Fonts.Strong)
 	ranked.TextXAlignment = Enum.TextXAlignment.Right
@@ -188,7 +188,7 @@ function HomePage.new(context: any): Frame
 	text(quick, "QUICK START", UDim2.fromOffset(18, 14), UDim2.new(1, -36, 0, 22), 12, Theme.Colors.Electric, Theme.Fonts.Strong)
 	local actions = {
 		{ascensionAction, "Campaign"},
-		{"WORLD CUP", "WorldCup"},
+		{"GLOBAL NATIONS CUP", "WorldCup"},
 		{"ENTER RANKED", "Ranked"},
 		{"OPEN PACKS", "Inventory"},
 		{"EDIT SQUAD", "UltimateTeam"},

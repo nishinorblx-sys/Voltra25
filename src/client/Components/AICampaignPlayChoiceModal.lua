@@ -167,7 +167,7 @@ function Modal.Show(parent: Instance, callbacks: any)
 	local panel = Instance.new("Frame")
 	panel.AnchorPoint = Vector2.new(.5, .5)
 	panel.Position = UDim2.fromScale(.5, .54)
-	panel.Size = UDim2.fromOffset(910, 520)
+	panel.Size = UDim2.fromOffset(940, 650)
 	panel.BackgroundColor3 = Color3.fromRGB(3, 9, 8)
 	panel.BackgroundTransparency = .04
 	panel.BorderSizePixel = 0
@@ -196,14 +196,14 @@ function Modal.Show(parent: Instance, callbacks: any)
 	top.ZIndex = 103
 	top.Parent = panel
 
-	text(panel, "AI CAMPAIGN MATCH", UDim2.fromOffset(0, 52), UDim2.new(1, 0, 0, 22), 13, Theme.Colors.Electric, Theme.Fonts.Strong)
-	text(panel, "PLAY OR MANAGE", UDim2.fromOffset(0, 82), UDim2.new(1, 0, 0, 58), 39, Theme.Colors.White, Theme.Fonts.Display)
-	local hint = text(panel, "A / X SELECT     B / CIRCLE BACK", UDim2.fromOffset(0, 136), UDim2.new(1, 0, 0, 20), 10, Theme.Colors.Silver, Theme.Fonts.Strong)
+	text(panel, "CLUB LEAGUE MATCH", UDim2.fromOffset(0, 30), UDim2.new(1, 0, 0, 22), 13, Theme.Colors.Electric, Theme.Fonts.Strong)
+	text(panel, "CHOOSE HOW TO PLAY", UDim2.fromOffset(0, 58), UDim2.new(1, 0, 0, 52), 37, Theme.Colors.White, Theme.Fonts.Display)
+	local hint = text(panel, "A / X SELECT     B / CIRCLE BACK", UDim2.fromOffset(0, 108), UDim2.new(1, 0, 0, 20), 10, Theme.Colors.Silver, Theme.Fonts.Strong)
 	hint.TextTransparency = .08
 
 	local divider = Instance.new("Frame")
 	divider.AnchorPoint = Vector2.new(.5, 0)
-	divider.Position = UDim2.new(.5, 0, 0, 174)
+	divider.Position = UDim2.new(.5, 0, 0, 142)
 	divider.Size = UDim2.fromOffset(260, 3)
 	divider.BackgroundColor3 = Theme.Colors.Electric
 	divider.BorderSizePixel = 0
@@ -220,13 +220,21 @@ function Modal.Show(parent: Instance, callbacks: any)
 	notch.ZIndex = 102
 	notch.Parent = divider
 
-	local manual = makeButton(panel, "PLAY", "Control your squad on the pitch", true, Theme.Colors.Electric, "rbxassetid://136932491275794")
-	manual.Position = UDim2.fromOffset(76, 220)
-	manual.Size = UDim2.fromOffset(360, 212)
+	local manual = makeButton(panel, "FULL MATCH", "Control the full fixture", true, Theme.Colors.Electric, "rbxassetid://136932491275794")
+	manual.Position = UDim2.fromOffset(52, 172)
+	manual.Size = UDim2.fromOffset(398, 190)
 
-	local manage = makeButton(panel, "MANAGE", "AI plays while you manage tactics", false, Color3.fromHex("24C6B8"), "rbxassetid://94181255091137")
-	manage.Position = UDim2.fromOffset(474, 220)
-	manage.Size = UDim2.fromOffset(360, 212)
+	local manage = makeButton(panel, "MANAGE MATCH", "Direct tactics and substitutions", false, Color3.fromHex("24C6B8"), "rbxassetid://94181255091137")
+	manage.Position = UDim2.fromOffset(490, 172)
+	manage.Size = UDim2.fromOffset(398, 190)
+
+	local keyMoments = makeButton(panel, "KEY MOMENTS", "Enter a server-defined second-half scenario", false, Color3.fromHex("FFD84A"), "rbxassetid://136932491275794")
+	keyMoments.Position = UDim2.fromOffset(52, 382)
+	keyMoments.Size = UDim2.fromOffset(398, 190)
+
+	local quickSim = makeButton(panel, "QUICK SIM", "Server simulation with reduced rewards", false, Color3.fromHex("7EB1FF"), "rbxassetid://94181255091137")
+	quickSim.Position = UDim2.fromOffset(490, 382)
+	quickSim.Size = UDim2.fromOffset(398, 190)
 
 	local cancel = Instance.new("TextButton")
 	cancel.AutoButtonColor = false
@@ -238,7 +246,7 @@ function Modal.Show(parent: Instance, callbacks: any)
 	cancel.BackgroundTransparency = .05
 	cancel.BorderSizePixel = 0
 	cancel.AnchorPoint = Vector2.new(.5, 1)
-	cancel.Position = UDim2.new(.5, 0, 1, -20)
+	cancel.Position = UDim2.new(.5, 0, 1, -14)
 	cancel.Size = UDim2.fromOffset(250, 46)
 	cancel.ZIndex = 103
 	cancel.Parent = panel
@@ -246,12 +254,18 @@ function Modal.Show(parent: Instance, callbacks: any)
 	corner(cancel, 10)
 	stroke(cancel, Color3.fromRGB(120, 128, 138), .36, 1.2)
 	manual.NextSelectionRight = manage
-	manual.NextSelectionDown = cancel
+	manual.NextSelectionDown = keyMoments
 	manage.NextSelectionLeft = manual
-	manage.NextSelectionDown = cancel
-	cancel.NextSelectionUp = manual
-	cancel.NextSelectionLeft = manual
-	cancel.NextSelectionRight = manage
+	manage.NextSelectionDown = quickSim
+	keyMoments.NextSelectionUp = manual
+	keyMoments.NextSelectionRight = quickSim
+	keyMoments.NextSelectionDown = cancel
+	quickSim.NextSelectionUp = manage
+	quickSim.NextSelectionLeft = keyMoments
+	quickSim.NextSelectionDown = cancel
+	cancel.NextSelectionUp = keyMoments
+	cancel.NextSelectionLeft = keyMoments
+	cancel.NextSelectionRight = quickSim
 
 	local closing = false
 	local function close(run: (() -> ())?)
@@ -277,11 +291,19 @@ function Modal.Show(parent: Instance, callbacks: any)
 		close(callbacks and callbacks.OnManage)
 	end)
 
+	keyMoments.Activated:Connect(function()
+		close(callbacks and callbacks.OnKeyMoments)
+	end)
+
+	quickSim.Activated:Connect(function()
+		close(callbacks and callbacks.OnQuickSim)
+	end)
+
 	cancel.Activated:Connect(function()
 		close(callbacks and callbacks.OnCancel)
 	end)
 
-	local choices = {manual, manage, cancel}
+	local choices = {manual, manage, keyMoments, quickSim, cancel}
 	local selectedIndex = 1
 	local lastMoveAt = 0
 	local function selectIndex(index: number)
@@ -305,13 +327,13 @@ function Modal.Show(parent: Instance, callbacks: any)
 		elseif input.KeyCode == Enum.KeyCode.ButtonB then
 			close(callbacks and callbacks.OnCancel)
 		elseif input.KeyCode == Enum.KeyCode.DPadLeft then
-			selectIndex(1)
+			selectIndex(selectedIndex == 4 and 3 or 1)
 		elseif input.KeyCode == Enum.KeyCode.DPadRight then
-			selectIndex(2)
+			selectIndex(selectedIndex == 3 and 4 or 2)
 		elseif input.KeyCode == Enum.KeyCode.DPadDown then
-			selectIndex(3)
+			selectIndex(selectedIndex == 1 and 3 or selectedIndex == 2 and 4 or 5)
 		elseif input.KeyCode == Enum.KeyCode.DPadUp then
-			selectIndex(selectedIndex == 3 and 1 or selectedIndex)
+			selectIndex(selectedIndex == 3 and 1 or selectedIndex == 4 and 2 or 1)
 		end
 	end)
 	local stickConnection: RBXScriptConnection? = nil
@@ -324,13 +346,13 @@ function Modal.Show(parent: Instance, callbacks: any)
 		if math.abs(x) < .62 and math.abs(y) < .62 then return end
 		lastMoveAt = now
 		if y < -.62 then
-			selectIndex(3)
+			selectIndex(selectedIndex == 1 and 3 or selectedIndex == 2 and 4 or 5)
 		elseif y > .62 then
-			selectIndex(selectedIndex == 3 and 1 or selectedIndex)
+			selectIndex(selectedIndex == 3 and 1 or selectedIndex == 4 and 2 or 1)
 		elseif x < -.62 then
-			selectIndex(1)
+			selectIndex(selectedIndex == 4 and 3 or 1)
 		elseif x > .62 then
-			selectIndex(2)
+			selectIndex(selectedIndex == 3 and 4 or 2)
 		end
 	end)
 	overlay.Destroying:Connect(function()

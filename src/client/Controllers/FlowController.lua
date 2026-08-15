@@ -34,6 +34,7 @@ local WidePlayerCard=require(script.Parent.Parent.Components.WidePlayerCard)
 local CardSurface=require(script.Parent.Parent.Components.CardSurface)
 local PlayerDetailsModal=require(script.Parent.Parent.Components.PlayerDetailsModal)
 local PackOpeningSequence=require(script.Parent.Parent.Components.PackOpeningSequence)
+local PackOpeningPreviewService=require(script.Parent.Parent.Services.PackOpeningPreviewService)
 local PackService=require(script.Parent.Parent.Services.PackService)
 local UIMotionService=require(script.Parent.Parent.Services.UIMotionService)
 local FlowController={};FlowController.__index=FlowController
@@ -47,6 +48,7 @@ end
 
 function FlowController.new(root:Frame,toast:(any)->())
 	local self=setmetatable({Root=root,Toast=toast,Busy=false,ProductPurchaseLocks={}},FlowController)
+	self.PackOpeningPreviewConnection=PackOpeningPreviewService.Attach(self)
 	task.spawn(function()
 		local vtr=ReplicatedStorage:WaitForChild("VTR",10)
 		local remotes=vtr and vtr:WaitForChild("Remotes",10)
@@ -60,11 +62,15 @@ end
 function FlowController:SetPlayerDetailsHandler(handler:(string)->()) self.PlayerDetailsHandler=handler end
 function FlowController:SetNavigator(handler:(string)->()) self.Navigator=handler end
 function FlowController:SetInventoryNavigator(handler:()->()) self.InventoryNavigator=handler end
-local packOverlayNames={PackResults=true,PremiumPackOpening=true}
+local packOverlayNames={PackResults=true,PremiumPackOpening=true,PremiumPackResults=true}
 local function clearPackOverlays(root:Instance)
-	for name in packOverlayNames do
-		local existing=root:FindFirstChild(name)
-		if existing then existing:Destroy()end
+	local screenGui=root:FindFirstAncestorOfClass("ScreenGui")
+	for _,container in {root,screenGui}do
+		if not container then continue end
+		for name in packOverlayNames do
+			local existing=container:FindFirstChild(name)
+			if existing then existing:Destroy()end
+		end
 	end
 end
 
@@ -152,7 +158,7 @@ function FlowController:PackOpening(title:string,complete:()->(),reveals:any?,me
 	local packOpenClickedAt=self.LastPackOpenClickedAt
 	self.LastPackOpenClickedAt=nil
 	local packDefinition=metadata and metadata.PackDefinition or metadata and metadata.PackId and Catalog.Packs[metadata.PackId] or nil
-	local ok,overlay=pcall(function()return PackOpeningSequence.play(self.Root,{Title=title,Reveals=reveals,PackOpenClickedAt=packOpenClickedAt,PackId=metadata and metadata.PackId or nil,PackDefinition=packDefinition,PackSource=metadata and(metadata.PackSource or metadata.Source)or nil,PackCount=metadata and metadata.PackCount or nil,OpenAll=metadata and metadata.OpenAll==true or nil,ReducedMotion=metadata and metadata.ReducedMotion==true or nil,OnComplete=function()release();complete()end,OnViewPlayer=function(cardInstanceId:string) if self.PlayerDetailsHandler then self.PlayerDetailsHandler(cardInstanceId) end end,Toast=function(message:string,kind:string) self.Toast({Title="PACK CONTENTS",Message=message,Kind=kind}) end})end)
+	local ok,overlay=pcall(function()return PackOpeningSequence.play(self.Root,{Title=title,Reveals=reveals,PackOpenClickedAt=packOpenClickedAt,PackId=metadata and metadata.PackId or nil,PackDefinition=packDefinition,PackSource=metadata and(metadata.PackSource or metadata.Source)or nil,PackCount=metadata and metadata.PackCount or nil,OpenAll=metadata and metadata.OpenAll==true or nil,ReducedMotion=metadata and metadata.ReducedMotion==true or nil,Quality=metadata and metadata.Quality or nil,OnComplete=function()release();complete()end,OnViewPlayer=function(cardInstanceId:string) if self.PlayerDetailsHandler then self.PlayerDetailsHandler(cardInstanceId) end end,Toast=function(message:string,kind:string) self.Toast({Title="PACK CONTENTS",Message=message,Kind=kind}) end})end)
 	if not ok or not overlay then
 		release()
 		self:Error("PACK OPENING FAILED","The pack was opened, but the reveal screen could not start. Re-open Inventory to see the new players.")
@@ -160,6 +166,7 @@ function FlowController:PackOpening(title:string,complete:()->(),reveals:any?,me
 	end
 	overlay.Destroying:Once(release)
 end
+function FlowController:PreviewPackOpening(caseName:string):boolean return PackOpeningPreviewService.Preview(self,caseName)end
 function FlowController:OfferPackDelivery(delivered:any,onComplete:(()->())?,beforeOpen:(()->())?)
 	local quantity=tonumber(delivered.quantity)or 1
 	local localPlayer=Players.LocalPlayer

@@ -19,7 +19,7 @@ local function suppressDailyLogin(): boolean
 	if player and player:GetAttribute("VTRDailyLoginSuppressed") == true then return true end
 	local data = TeleportService:GetLocalPlayerTeleportData()
 	if type(data) ~= "table" then return false end
-	return data.MatchMode == "Ranked1v1" or data.MatchMode == "AICampaignSolo" or data.MatchMode == "WorldCupSolo" or data.WorldCup == true
+	return data.MatchMode == "Ranked1v1" or data.MatchMode == "AICampaignSolo" or data.MatchMode == "WorldCupSolo" or data.MatchMode == "CompetitionSolo" or data.WorldCup == true
 end
 
 function Client.Start()

@@ -25,7 +25,7 @@ end
 
 local function showMatchLoadSyncCover()
 	local data = TeleportService:GetLocalPlayerTeleportData()
-	local matchTeleport = type(data) == "table" and (data.MatchMode == "Ranked1v1" or data.MatchMode == "AICampaignSolo" or data.MatchMode == "WorldCupSolo" or data.MatchMode == "FiveVFive" or data.WorldCup == true)
+	local matchTeleport = type(data) == "table" and (data.MatchMode == "Ranked1v1" or data.MatchMode == "AICampaignSolo" or data.MatchMode == "WorldCupSolo" or data.MatchMode == "CompetitionSolo" or data.MatchMode == "FiveVFive" or data.WorldCup == true)
 	if not matchTeleport then return nil end
 	local playTeleport = type(data) == "table" and data.MatchMode == "FiveVFive"
 	local rankedTeleport = type(data) == "table" and data.MatchMode == "Ranked1v1"
@@ -54,7 +54,9 @@ local function showMatchLoadSyncCover()
 	elseif playTeleport then
 		title.Text = "LOADING PLAY MATCH"
 	elseif data.MatchMode == "WorldCupSolo" or data.WorldCup == true then
-		title.Text = "LOADING WORLD CUP MATCH"
+		title.Text = "LOADING GLOBAL NATIONS CUP MATCH"
+	elseif data.MatchMode == "CompetitionSolo" then
+		title.Text = "LOADING CLUB COMPETITION"
 	else
 		title.Text = "LOADING AI MATCH"
 	end
@@ -218,7 +220,7 @@ task.defer(function()
 end)
 
 local teleportData = TeleportService:GetLocalPlayerTeleportData()
-local reservedRankedBoot = type(teleportData) == "table" and (teleportData.MatchMode == "Ranked1v1" or teleportData.MatchMode == "AICampaignSolo" or teleportData.MatchMode == "WorldCupSolo" or teleportData.MatchMode == "FiveVFive" or teleportData.WorldCup == true)
+local reservedRankedBoot = type(teleportData) == "table" and (teleportData.MatchMode == "Ranked1v1" or teleportData.MatchMode == "AICampaignSolo" or teleportData.MatchMode == "WorldCupSolo" or teleportData.MatchMode == "CompetitionSolo" or teleportData.MatchMode == "FiveVFive" or teleportData.WorldCup == true)
 
 local function showReservedRankedBoot()
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
@@ -255,7 +257,9 @@ local function showReservedRankedBoot()
 	if teleportData.MatchMode == "AICampaignSolo" then
 		title.Text = "AI CAMPAIGN MATCH"
 	elseif teleportData.MatchMode == "WorldCupSolo" or teleportData.WorldCup == true then
-		title.Text = "WORLD CUP MATCH"
+		title.Text = "GLOBAL NATIONS CUP MATCH"
+	elseif teleportData.MatchMode == "CompetitionSolo" then
+		title.Text = "CLUB COMPETITION"
 	else
 		title.Text = "RANKED 1V1 MATCH"
 	end
@@ -272,6 +276,8 @@ local function showReservedRankedBoot()
 		sub.Text = "LOADING DIRECTLY INTO THE INTRO"
 	elseif teleportData.MatchMode == "WorldCupSolo" or teleportData.WorldCup == true then
 		sub.Text = "PREPARING GROUP STAGE BROADCAST  /  LOADING DIRECTLY INTO THE INTRO"
+	elseif teleportData.MatchMode == "CompetitionSolo" then
+		sub.Text = "PREPARING CLUB COMPETITION BROADCAST"
 	else
 		sub.Text = "SYNCING BOTH TEAMS  /  LOADING RESERVED MATCH"
 	end

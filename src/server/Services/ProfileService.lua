@@ -15,6 +15,7 @@ local CardInstanceFactory=require(script.Parent.Parent.Data.CardInstanceFactory)
 local PackInstanceFactory=require(script.Parent.Parent.Data.PackInstanceFactory)
 local DefaultProfile=require(script.Parent.Parent.Data.DefaultProfile)
 local CampaignMigration=require(script.Parent.CampaignMigration)
+local ClubDynastyMigration=require(script.Parent.ClubDynastyMigration)
 local ProfileService={};ProfileService.__index=ProfileService
 
 local function copy(value:any):any if type(value)~="table" then return value end;local result={};for key,child in value do result[key]=copy(child) end;return result end
@@ -58,6 +59,14 @@ local function applyStudioDefaultTeam(profile:any,player:Player)
 	onboarding.StarterPackClaimed=true
 	onboarding.StarterPackOpened=true
 	onboarding.SquadFilled=true
+	onboarding.TacticalIdentityConfigured=true
+	onboarding.GuidedDrillsCompleted=true
+	onboarding.ClubFoundationMatchCompleted=true
+	onboarding.GuidedMatchCompleted=true
+	onboarding.StarterTransferCompleted=true
+	onboarding.StarterTransferSelected=true
+	onboarding.DivisionIntroduced=true
+	onboarding.DivisionIntroductionAcknowledged=true
 	onboarding.ObjectivesActivated=true
 	profile.Onboarding=onboarding
 	profile.OnboardingCompleted=true
@@ -163,6 +172,14 @@ local migrations={
 	[15]=function(p:any)
 		p.CareerSaveSlots=PlayerCareerConfig.NormalizeSlots(p.CareerSaveSlots)
 		p.Version=16;p.SchemaVersion=16;return 16
+	end,
+	[16]=function(p:any)
+		ClubDynastyMigration.Normalize(p)
+		p.Version=17;p.SchemaVersion=17;return 17
+	end,
+	[17]=function(p:any)
+		ClubDynastyMigration.Normalize(p)
+		p.Version=18;p.SchemaVersion=18;return 18
 	end,
 }
 
@@ -332,31 +349,31 @@ function ProfileService:_migrate(profile:any):any
 	profile.PlayWeeklyStats.Matches=math.max(0,math.floor(tonumber(profile.PlayWeeklyStats.Matches)or 0))
 	profile.PlayWeeklyStats.Wins=math.max(0,math.floor(tonumber(profile.PlayWeeklyStats.Wins)or 0))
 	profile.PlayWeeklyStats.Goals=math.max(0,math.floor(tonumber(profile.PlayWeeklyStats.Goals)or 0))
-	profile.PlayabilityProgress=type(profile.PlayabilityProgress)=="table"and profile.PlayabilityProgress or copy(DefaultProfile.PlayabilityProgress);local playability=profile.PlayabilityProgress;local recordedMatches=math.max(0,math.floor(tonumber(profile.MatchStats and profile.MatchStats.Overall and profile.MatchStats.Overall.Played)or 0));local legacyAccess=playability.LegacyAccessGranted==true;playability.Version=2;playability.LegacyAccessGranted=legacyAccess;playability.CompletedMatches=math.max(legacyAccess and 3 or 0,recordedMatches,math.max(0,math.floor(tonumber(playability.CompletedMatches)or 0)));playability.FirstMatchCompleted=playability.FirstMatchCompleted==true or playability.CompletedMatches>=1;playability.SecondMatchCompleted=playability.SecondMatchCompleted==true or playability.CompletedMatches>=2;playability.FirstRewardGranted=playability.FirstRewardGranted==true or legacyAccess;playability.FirstRewardCardInstanceId=tostring(playability.FirstRewardCardInstanceId or"");playability.FirstRewardPlayerName=tostring(playability.FirstRewardPlayerName or"");playability.FirstWorldCupRunCompleted=playability.FirstWorldCupRunCompleted==true or legacyAccess or(type(profile.WorldCupHistory)=="table"and#profile.WorldCupHistory>0)
+	profile.PlayabilityProgress=type(profile.PlayabilityProgress)=="table"and profile.PlayabilityProgress or copy(DefaultProfile.PlayabilityProgress);local playability=profile.PlayabilityProgress;local recordedMatches=math.max(0,math.floor(tonumber(profile.MatchStats and profile.MatchStats.Overall and profile.MatchStats.Overall.Played)or 0));local legacyAccess=playability.LegacyAccessGranted==true;playability.Version=3;playability.LegacyAccessGranted=legacyAccess;playability.CompletedMatches=math.max(legacyAccess and 3 or 0,recordedMatches,math.max(0,math.floor(tonumber(playability.CompletedMatches)or 0)));playability.FirstMatchCompleted=playability.FirstMatchCompleted==true or playability.CompletedMatches>=1;playability.SecondMatchCompleted=playability.SecondMatchCompleted==true or playability.CompletedMatches>=2;playability.FirstRewardGranted=playability.FirstRewardGranted==true or legacyAccess;playability.FirstRewardCardInstanceId=tostring(playability.FirstRewardCardInstanceId or"");playability.FirstRewardPlayerName=tostring(playability.FirstRewardPlayerName or"");playability.FirstWorldCupRunCompleted=playability.FirstWorldCupRunCompleted==true or legacyAccess or(type(profile.WorldCupHistory)=="table"and#profile.WorldCupHistory>0);playability.ClubFoundationCompleted=playability.ClubFoundationCompleted==true or(profile.Onboarding and profile.Onboarding.Complete==true)
 	if profile.Settings.TutorialComplete ~= nil then profile.UIState.Settings.TutorialComplete = profile.Settings.TutorialComplete == true end
 	if tonumber(profile.Settings.TutorialStep) then profile.UIState.Settings.TutorialStep = math.clamp(math.floor(tonumber(profile.Settings.TutorialStep) or 1), 1, 20) end
 	if profile.Settings.TutorialDevice ~= nil then profile.UIState.Settings.TutorialDevice = tostring(profile.Settings.TutorialDevice or ""):sub(1, 32) end
 	local _,campaignChanged=CampaignMigration.Normalize(profile)
+	local _,dynastyChanged=ClubDynastyMigration.Normalize(profile)
 	if DeveloperConfig.InfiniteCoinsEveryone then profile.Currency.Coins=EconomyConfig.MaximumCoins end
-	return profile,campaignChanged
+	return profile,campaignChanged or dynastyChanged
 end
 function ProfileService:Start()
 	local function load(player:Player)
 		local ok,raw=pcall(function()return self.Store:LoadAsync(player.UserId)end)
 		if not ok or type(raw)~="table"then
 			warn("[VTR PROFILE] Load failed for "..player.Name..": "..tostring(raw))
-			raw=copy(DefaultProfile)
-			self.Store.Sessions[player.UserId]=raw
+			player:Kick("Your club data could not be loaded safely. Please rejoin.")
+			return
 		end
 		local isNew=type(raw.CreatedAt)~="number" or raw.CreatedAt<=0
 		local loadedVersion=math.min(tonumber(raw.Version)or 1,tonumber(raw.SchemaVersion)or 1)
 		local migrateOk,profileOrError,campaignChanged=pcall(function()return self:_migrate(raw)end)
 		if not migrateOk or type(profileOrError)~="table"then
 			warn("[VTR PROFILE] Migration failed for "..player.Name..": "..tostring(profileOrError))
-			raw=copy(DefaultProfile)
-			self.Store.Sessions[player.UserId]=raw
-			isNew=true
-			profileOrError,campaignChanged=self:_migrate(raw)
+			self.Store:Release(player.UserId)
+			player:Kick("Your club data needs a safe update. No progress was reset; please rejoin later.")
+			return
 		end
 		local profile=profileOrError
 		applyStudioDefaultTeam(profile,player)
@@ -370,6 +387,7 @@ function ProfileService:Start()
 		player:SetAttribute("VTRWalkout",equipped.Walkout or "")
 		player:SetAttribute("VTRBootStyle",equipped.BootStyle or "")
 		player:SetAttribute("VTRVIP",profile.StoreOwnership and type(profile.StoreOwnership.GamePasses)=="table" and table.find(profile.StoreOwnership.GamePasses,"vip_pass")~=nil)
+		player:SetAttribute("VTRClubFoundationMatchCompleted",profile.Onboarding and profile.Onboarding.ClubFoundationMatchCompleted==true)
 		player:SetAttribute("VTRNewProfile",isNew)
 		player:SetAttribute("VTRProfileReady",true)
 		if loadedVersion<Config.ProfileVersion or campaignChanged==true then self.Store:SaveAsync(player.UserId,true)end
@@ -424,7 +442,7 @@ function ProfileService:RecordMatchResult(player:Player,mode:string,resultId:str
 	end
 	profile.PlayabilityProgress=type(profile.PlayabilityProgress)=="table"and profile.PlayabilityProgress or copy(DefaultProfile.PlayabilityProgress)
 	local playability=profile.PlayabilityProgress
-	playability.Version=2
+	playability.Version=3
 	playability.CompletedMatches=math.max(tonumber(playability.CompletedMatches)or 0,tonumber(stats.Overall.Played)or 0)
 	playability.FirstMatchCompleted=playability.CompletedMatches>=1
 	playability.SecondMatchCompleted=playability.CompletedMatches>=2

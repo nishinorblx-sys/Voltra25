@@ -2,12 +2,12 @@
 
 local Config = {}
 
-Config.DataVersion = 1
-Config.ProfileMigrationVersion = 1
+Config.DataVersion = 2
+Config.ProfileMigrationVersion = 2
 Config.LeagueFixtureCount = 7
 Config.PromotionThreshold = 12
-Config.RecoveryFixtureCount = 3
-Config.RecoveryThreshold = 6
+Config.RecoveryFixtureCount = 1
+Config.RecoveryThreshold = 3
 Config.MaximumPromotionAttempts = 3
 Config.RecoveryRewardModifier = 0.7
 Config.HistoryLimit = 20
@@ -24,37 +24,61 @@ Config.Manager = {
 
 Config.Divisions = {
 	{
-		Id = "academy_circuit", Name = "ACADEMY CIRCUIT", Index = 1, Accent = Color3.fromHex("8D989E"), MinOverall = 50, MaxOverall = 62,
+		Id = "academy_circuit", Name = "ACADEMY CIRCUIT", Index = 1, DisplayNumber = 10, Accent = Color3.fromHex("8D989E"), MinOverall = 50, MaxOverall = 62,
 		Difficulty = "Beginner", MatchLength = 3, ScoutingMin = 60, ScoutingMax = 66, ScoutingChoices = 3,
 		Rewards = { Loss = { Coins = 350, XP = 70 }, Draw = { Coins = 500, XP = 90 }, Win = { Coins = 700, XP = 120 } },
 		ObjectiveCoins = 100, StarCoins = 1200, PackId = "bronze_pack", BadgeId = "ascension_academy_badge", PerfectCosmeticId = "ascension_academy_perfect",
 	},
 	{
-		Id = "street_league", Name = "STREET LEAGUE", Index = 2, Accent = Color3.fromHex("B77742"), MinOverall = 60, MaxOverall = 69,
+		Id = "rookie_league", Name = "ROOKIE LEAGUE", Index = 2, DisplayNumber = 9, Accent = Color3.fromHex("A07B55"), MinOverall = 56, MaxOverall = 65,
+		Difficulty = "Amateur", MatchLength = 3, ScoutingMin = 63, ScoutingMax = 68, ScoutingChoices = 3,
+		Rewards = { Loss = { Coins = 400, XP = 75 }, Draw = { Coins = 575, XP = 98 }, Win = { Coins = 800, XP = 130 } },
+		ObjectiveCoins = 120, StarCoins = 1500, PackId = "bronze_pack", BadgeId = "club_league_rookie_badge", PerfectCosmeticId = "club_league_rookie_perfect",
+	},
+	{
+		Id = "street_league", Name = "STREET LEAGUE", Index = 3, DisplayNumber = 8, Accent = Color3.fromHex("B77742"), MinOverall = 61, MaxOverall = 69,
 		Difficulty = "Amateur", MatchLength = 3, ScoutingMin = 66, ScoutingMax = 71, ScoutingChoices = 3,
 		Rewards = { Loss = { Coins = 450, XP = 80 }, Draw = { Coins = 650, XP = 105 }, Win = { Coins = 900, XP = 140 } },
 		ObjectiveCoins = 140, StarCoins = 1800, PackId = "silver_pack", BadgeId = "ascension_street_badge", PerfectCosmeticId = "ascension_street_perfect",
 	},
 	{
-		Id = "city_championship", Name = "CITY CHAMPIONSHIP", Index = 3, Accent = Color3.fromHex("C9D2D9"), MinOverall = 68, MaxOverall = 76,
+		Id = "district_championship", Name = "DISTRICT CHAMPIONSHIP", Index = 4, DisplayNumber = 7, Accent = Color3.fromHex("AEB9C2"), MinOverall = 65, MaxOverall = 73,
+		Difficulty = "Semi Pro", MatchLength = 4, ScoutingMin = 69, ScoutingMax = 74, ScoutingChoices = 3,
+		Rewards = { Loss = { Coins = 500, XP = 85 }, Draw = { Coins = 725, XP = 112 }, Win = { Coins = 1000, XP = 150 } },
+		ObjectiveCoins = 160, StarCoins = 2150, PackId = "silver_pack", BadgeId = "club_league_district_badge", PerfectCosmeticId = "club_league_district_perfect",
+	},
+	{
+		Id = "city_championship", Name = "CITY CHAMPIONSHIP", Index = 5, DisplayNumber = 6, Accent = Color3.fromHex("C9D2D9"), MinOverall = 69, MaxOverall = 77,
 		Difficulty = "Semi Pro", MatchLength = 4, ScoutingMin = 72, ScoutingMax = 76, ScoutingChoices = 3,
 		Rewards = { Loss = { Coins = 550, XP = 90 }, Draw = { Coins = 800, XP = 120 }, Win = { Coins = 1100, XP = 160 } },
 		ObjectiveCoins = 180, StarCoins = 2500, PackId = "gold_pack", BadgeId = "ascension_city_badge", PerfectCosmeticId = "ascension_city_perfect",
 	},
 	{
-		Id = "national_division", Name = "NATIONAL DIVISION", Index = 4, Accent = Color3.fromHex("E3B84D"), MinOverall = 75, MaxOverall = 83,
-		Difficulty = "Professional", MatchLength = 4, ScoutingMin = 77, ScoutingMax = 81, ScoutingChoices = 4,
+		Id = "regional_league", Name = "REGIONAL LEAGUE", Index = 6, DisplayNumber = 5, Accent = Color3.fromHex("D7C27B"), MinOverall = 73, MaxOverall = 81,
+		Difficulty = "Professional", MatchLength = 4, ScoutingMin = 75, ScoutingMax = 79, ScoutingChoices = 4,
+		Rewards = { Loss = { Coins = 625, XP = 98 }, Draw = { Coins = 900, XP = 132 }, Win = { Coins = 1250, XP = 175 } },
+		ObjectiveCoins = 200, StarCoins = 2950, PackId = "gold_pack", BadgeId = "club_league_regional_badge", PerfectCosmeticId = "club_league_regional_perfect",
+	},
+	{
+		Id = "national_division", Name = "NATIONAL DIVISION", Index = 7, DisplayNumber = 4, Accent = Color3.fromHex("E3B84D"), MinOverall = 77, MaxOverall = 85,
+		Difficulty = "Professional", MatchLength = 5, ScoutingMin = 77, ScoutingMax = 81, ScoutingChoices = 4,
 		Rewards = { Loss = { Coins = 700, XP = 105 }, Draw = { Coins = 1000, XP = 145 }, Win = { Coins = 1400, XP = 190 } },
 		ObjectiveCoins = 220, StarCoins = 3400, PackId = "rare_pack", BadgeId = "ascension_national_badge", PerfectCosmeticId = "ascension_national_perfect",
 	},
 	{
-		Id = "continental_elite", Name = "CONTINENTAL ELITE", Index = 5, Accent = Color3.fromHex("A58AC7"), MinOverall = 82, MaxOverall = 90,
+		Id = "premier_division", Name = "PREMIER DIVISION", Index = 8, DisplayNumber = 3, Accent = Color3.fromHex("8DB0D5"), MinOverall = 81, MaxOverall = 89,
+		Difficulty = "World Class", MatchLength = 5, ScoutingMin = 80, ScoutingMax = 84, ScoutingChoices = 4,
+		Rewards = { Loss = { Coins = 800, XP = 112 }, Draw = { Coins = 1125, XP = 155 }, Win = { Coins = 1575, XP = 205 } },
+		ObjectiveCoins = 240, StarCoins = 3950, PackId = "rare_pack", BadgeId = "club_league_premier_badge", PerfectCosmeticId = "club_league_premier_perfect",
+	},
+	{
+		Id = "continental_elite", Name = "CONTINENTAL ELITE", Index = 9, DisplayNumber = 2, Accent = Color3.fromHex("A58AC7"), MinOverall = 85, MaxOverall = 94,
 		Difficulty = "World Class", MatchLength = 6, ScoutingMin = 82, ScoutingMax = 86, ScoutingChoices = 4,
 		Rewards = { Loss = { Coins = 900, XP = 120 }, Draw = { Coins = 1250, XP = 165 }, Win = { Coins = 1750, XP = 220 } },
 		ObjectiveCoins = 260, StarCoins = 4500, PackId = "elite_pack", BadgeId = "ascension_continental_badge", PerfectCosmeticId = "ascension_continental_perfect",
 	},
 	{
-		Id = "voltra_masters", Name = "VOLTRA MASTERS", Index = 6, Accent = Color3.fromHex("F0E3AE"), MinOverall = 89, MaxOverall = 99,
+		Id = "voltra_masters", Name = "VOLTRA MASTERS", Index = 10, DisplayNumber = 1, Accent = Color3.fromHex("F0E3AE"), MinOverall = 89, MaxOverall = 99,
 		Difficulty = "Ultimate", MatchLength = 6, ScoutingMin = 87, ScoutingMax = 90, ScoutingChoices = 5,
 		Rewards = { Loss = { Coins = 1150, XP = 140 }, Draw = { Coins = 1600, XP = 190 }, Win = { Coins = 2200, XP = 260 } },
 		ObjectiveCoins = 300, StarCoins = 6000, PackId = "voltra_pack", BadgeId = "ascension_masters_badge", PerfectCosmeticId = "ascension_masters_perfect",
@@ -69,17 +93,23 @@ for _, division in Config.Divisions do
 end
 
 Config.LegacyTierMapping = {
-	[1] = 1, [2] = 1, [3] = 2, [4] = 2, [5] = 3, [6] = 3,
-	[7] = 4, [8] = 4, [9] = 5, [10] = 5, [11] = 6, [12] = 6,
+	[1] = 1, [2] = 1, [3] = 3, [4] = 3, [5] = 5, [6] = 5,
+	[7] = 7, [8] = 7, [9] = 9, [10] = 9, [11] = 10, [12] = 10,
 }
+
+Config.LegacyDivisionIndexMapping = { [1] = 1, [2] = 3, [3] = 5, [4] = 7, [5] = 9, [6] = 10 }
 
 Config.PlacementBands = {
 	{ Maximum = 62, Division = 1 },
-	{ Maximum = 69, Division = 2 },
-	{ Maximum = 76, Division = 3 },
-	{ Maximum = 83, Division = 4 },
-	{ Maximum = 89, Division = 5 },
-	{ Maximum = 99, Division = 6 },
+	{ Maximum = 65, Division = 2 },
+	{ Maximum = 69, Division = 3 },
+	{ Maximum = 73, Division = 4 },
+	{ Maximum = 77, Division = 5 },
+	{ Maximum = 81, Division = 6 },
+	{ Maximum = 85, Division = 7 },
+	{ Maximum = 89, Division = 8 },
+	{ Maximum = 94, Division = 9 },
+	{ Maximum = 99, Division = 10 },
 }
 
 Config.ScoutingFocuses = {
@@ -140,7 +170,7 @@ Config.Facilities = {
 	academy = { Id = "academy", Name = "ACADEMY", Levels = { [1] = { Cost = 1, Text = "Earn bonus Project XP from style objectives." }, [2] = { Cost = 2, Text = "Unlock secondary positions at 12 Project XP." }, [3] = { Cost = 3, Text = "Unlock the Ascended II Project node." } } },
 	tactical_lab = { Id = "tactical_lab", Name = "TACTICAL LAB", Levels = { [1] = { Cost = 1, Text = "Reveal opponent formations." }, [2] = { Cost = 2, Text = "Reveal opponent strengths and weaknesses." }, [3] = { Cost = 3, Text = "Reveal and apply a temporary counter plan." } } },
 	club_finance = { Id = "club_finance", Name = "CLUB FINANCE", Levels = { [1] = { Cost = 1, CoinBonus = 0.05, Text = "+5% Campaign coins." }, [2] = { Cost = 2, CoinBonus = 0.10, Text = "+10% Campaign coins." }, [3] = { Cost = 3, CoinBonus = 0.15, Text = "+15% Campaign coins." } } },
-	stadium = { Id = "stadium", Name = "STADIUM", Levels = { [1] = { Cost = 1, Text = "Display an Ascension match banner." }, [2] = { Cost = 2, Text = "Add club-color crowd treatment." }, [3] = { Cost = 3, Text = "Unlock a promotion entrance and trophy display." } } },
+	stadium = { Id = "stadium", Name = "STADIUM", Levels = { [1] = { Cost = 1, Text = "Display a Club League match banner." }, [2] = { Cost = 2, Text = "Add club-color crowd treatment." }, [3] = { Cost = 3, Text = "Unlock a promotion entrance and trophy display." } } },
 }
 Config.FacilityOrder = { "scouting", "academy", "tactical_lab", "club_finance", "stadium" }
 
@@ -198,11 +228,11 @@ Config.MasteryContracts = {
 Config.MasteryOrder = { "youth_revolution", "national_core", "no_superstars", "tactical_master", "giant_killer" }
 
 Config.UI = {
-	Title = "VOLTRA ASCENSION",
-	Subtitle = "BUILD THE CLUB. READ THE MATCH. RISE THROUGH SIX DIVISIONS.",
-	NoSquad = "Complete your Ultimate Team Starting XI before entering Ascension.",
+	Title = "CLUB LEAGUE",
+	Subtitle = "BUILD YOUR CLUB. WIN YOUR LEAGUE. RULE THE CONTINENT.",
+	NoSquad = "Complete your Starting XI before entering Club League.",
 	Placement = "One fixture sets your starting division. Your squad OVR and match performance both matter.",
-	ProjectSkip = "You can play without a Club Project, but this season will not build permanent card progression.",
+	ProjectSkip = "You can play without a Player Development Project, but this season will not build permanent card progression.",
 	ManagerPassive = "Make two valid changes, including one after halftime, to earn full manager eligibility.",
 }
 
@@ -214,6 +244,21 @@ end
 function Config.GetFinanceBonus(level: any): number
 	local definition = Config.Facilities.club_finance.Levels[math.clamp(math.floor(tonumber(level) or 0), 0, 3)]
 	return definition and definition.CoinBonus or 0
+end
+
+function Config.LeagueOutcome(divisionIndex: number, position: number): string
+	local division = math.clamp(math.floor(tonumber(divisionIndex) or 1), 1, #Config.Divisions)
+	local place = math.clamp(math.floor(tonumber(position) or 8), 1, 8)
+	if division == #Config.Divisions then
+		if place == 1 then return "Champion" end
+		if place <= 4 then return "Qualified" end
+		if place <= 6 then return "Retained" end
+		return "Recovery"
+	end
+	if place <= 2 then return "Promoted" end
+	if place <= 4 then return "PromotionFinal" end
+	if place <= 6 then return "Retained" end
+	return "Recovery"
 end
 
 function Config.CreateProgress(): any

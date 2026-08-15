@@ -41,6 +41,7 @@ end
 function Service:CanPickup(model: Model): boolean
 	local modelRoot = root(model)
 	return self.Owner == nil
+		and model:GetAttribute("VTRCannotPossessBall") ~= true
 		and modelRoot ~= nil
 		and alive(model)
 		and (self.Blocked[model] or 0) <= os.clock()
@@ -56,6 +57,7 @@ function Service:Pickup(model: Model): boolean
 end
 
 function Service:ForcePickup(model: Model, maxDistance: number?): boolean
+	if model:GetAttribute("VTRCannotPossessBall") == true then return false end
 	local modelRoot = root(model)
 	if not modelRoot or not alive(model) then return false end
 	if maxDistance and (modelRoot.Position - self.Ball.Position).Magnitude > math.max(0, maxDistance) then return false end

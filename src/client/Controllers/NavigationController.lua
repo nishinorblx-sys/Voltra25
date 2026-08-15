@@ -12,9 +12,11 @@ NavigationController.__index = NavigationController
 
 local DISPLAY_NAMES = {
 	UltimateTeam = "SQUAD",
-	WorldCup = "WORLD CUP",
-	Dynasty = "DYNASTY",
-	Campaign = "ASCENSION",
+	WorldCup = "GLOBAL NATIONS CUP",
+	Dynasty = "CLUB",
+	Campaign = "CLUB LEAGUE",
+	Club = "CLUB",
+	Compete = "COMPETE",
 }
 
 local function event(page: Instance, name: string): BindableEvent

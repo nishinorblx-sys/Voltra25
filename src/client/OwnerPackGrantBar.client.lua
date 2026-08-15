@@ -32,7 +32,7 @@ local selectedPack = 1
 local selectedPlayer = 1
 local quantity = 1
 local collapsed = false
-local suppressedForOnboarding = player:GetAttribute("VTRForceWorldCupOnboardingRoute") == true
+local suppressedForOnboarding = player:GetAttribute("VTRForceWorldCupOnboardingRoute") == true or player:GetAttribute("VTRClubFoundationActive") == true
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "OwnerPackGrantBar"
@@ -150,10 +150,13 @@ local function refresh()
 	end
 end
 
-player:GetAttributeChangedSignal("VTRForceWorldCupOnboardingRoute"):Connect(function()
-	suppressedForOnboarding = player:GetAttribute("VTRForceWorldCupOnboardingRoute") == true
+local function syncOnboardingSuppression()
+	suppressedForOnboarding = player:GetAttribute("VTRForceWorldCupOnboardingRoute") == true or player:GetAttribute("VTRClubFoundationActive") == true
 	gui.Enabled = not suppressedForOnboarding
-end)
+end
+
+player:GetAttributeChangedSignal("VTRForceWorldCupOnboardingRoute"):Connect(syncOnboardingSuppression)
+player:GetAttributeChangedSignal("VTRClubFoundationActive"):Connect(syncOnboardingSuppression)
 
 local function cyclePlayer(delta: number)
 	if #players == 0 then return end

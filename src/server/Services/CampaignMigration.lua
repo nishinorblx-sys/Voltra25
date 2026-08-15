@@ -2,6 +2,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.VTR.Shared.CampaignAscensionConfig)
+local ClubLeagueTable = require(ReplicatedStorage.VTR.Shared.ClubLeagueTable)
 local LegacyConfig = require(ReplicatedStorage.VTR.Shared.VTRLiteConfig)
 
 local CampaignMigration = {}
@@ -56,15 +57,53 @@ local function legacyIsMeaningful(unlocked: number, completedTeams: any, rewards
 	return unlocked > 1 or type(completedTeams) == "table" and next(completedTeams) ~= nil or type(rewardsClaimed) == "table" and next(rewardsClaimed) ~= nil
 end
 
+local function normalizeLeagueTable(profile: any, progress: any): boolean
+	local season = type(progress.ActiveSeason) == "table" and progress.ActiveSeason or nil
+	if not season or type(season.LeagueFixtures) ~= "table" or #season.LeagueFixtures ~= Config.LeagueFixtureCount or type(season.LeagueTable) == "table" then return false end
+	local userClubId = "user_club:" .. tostring(profile.Profile and profile.Profile.Avatar and profile.Profile.Avatar.UserId or 0)
+	local participants = { { ClubId = userClubId, ClubName = tostring(profile.ClubMembership and profile.ClubMembership.Name or "YOUR CLUB"), Abbreviation = tostring(profile.ClubMembership and profile.ClubMembership.Abbreviation or "YOU"), Overall = Config.GetDivision(season.DivisionId).MinOverall, IsUser = true } }
+	for _, fixture in season.LeagueFixtures do
+		table.insert(participants, { ClubId = fixture.OpponentTeamId, ClubName = fixture.OpponentTeamName, Abbreviation = "AI", Overall = fixture.OpponentOverall, IsUser = false })
+	end
+	local leagueTable = ClubLeagueTable.Create(participants, tonumber(season.Seed) or 1)
+	for day, matchday in leagueTable.Matchdays do
+		if day > Config.LeagueFixtureCount then break end
+		local scheduled = nil
+		for _, candidate in matchday.Fixtures do if candidate.HomeClubId == userClubId or candidate.AwayClubId == userClubId then scheduled = candidate break end end
+		local opponentId = scheduled.HomeClubId == userClubId and scheduled.AwayClubId or scheduled.HomeClubId
+		for _, fixture in season.LeagueFixtures do
+			if fixture.OpponentTeamId == opponentId then fixture.Index = day fixture.LeagueFixtureId = scheduled.FixtureId fixture.IsHome = scheduled.HomeClubId == userClubId break end
+		end
+	end
+	table.sort(season.LeagueFixtures, function(first, second) return first.Index < second.Index end)
+	season.UserClubId = userClubId
+	season.LeagueTable = leagueTable
+	for _, fixture in season.LeagueFixtures do
+		if fixture.Played == true then ClubLeagueTable.CommitMatchday(leagueTable, fixture.Index, userClubId, tonumber(fixture.HomeScore) or 0, tonumber(fixture.AwayScore) or 0) end
+	end
+	season.LeaguePosition = ClubLeagueTable.Position(leagueTable, userClubId)
+	return true
+end
+
 function CampaignMigration.Normalize(profile: any, timestamp: number?): (any, boolean)
 	local changed = false
 	local original = type(profile.CampaignProgress) == "table" and profile.CampaignProgress or {}
+	local originalDataVersion = math.max(0, math.floor(tonumber(original.Version) or 0))
 	local oldUnlocked = math.clamp(math.floor(tonumber(original.UnlockedDifficulty) or 1), 1, #LegacyConfig.CampaignDifficulties)
 	local oldCompleted = type(original.CompletedTeams) == "table" and original.CompletedTeams or {}
 	local oldRewards = type(original.RewardsClaimed) == "table" and original.RewardsClaimed or {}
 	local progress, merged = merge(original, Config.CreateProgress())
 	changed = changed or merged or type(profile.CampaignProgress) ~= "table"
 	profile.CampaignProgress = progress
+	if originalDataVersion == 1 then
+		local oldHighest = math.clamp(math.floor(tonumber(progress.HighestUnlockedDivision) or 1), 1, 6)
+		local mappedHighest = Config.LegacyDivisionIndexMapping[oldHighest] or 1
+		if progress.HighestUnlockedDivision ~= mappedHighest then progress.HighestUnlockedDivision = mappedHighest changed = true end
+		if type(progress.ActiveSeason) == "table" then
+			local activeDefinition = Config.GetDivision(progress.ActiveSeason.DivisionId)
+			if activeDefinition and progress.ActiveSeason.DivisionIndex ~= activeDefinition.Index then progress.ActiveSeason.DivisionIndex = activeDefinition.Index changed = true end
+		end
+	end
 	local version = Config.DataVersion
 	if progress.Version ~= version then progress.Version = version changed = true end
 	local highest = math.clamp(math.floor(tonumber(progress.HighestUnlockedDivision) or 1), 1, #Config.Divisions)
@@ -98,6 +137,7 @@ function CampaignMigration.Normalize(profile: any, timestamp: number?): (any, bo
 			if lifetime.PromotedSeasons ~= promotedSeasons then lifetime.PromotedSeasons = promotedSeasons changed = true end
 		end
 	end
+	changed = normalizeLeagueTable(profile, progress) or changed
 	local activeMastery = progress.Mastery and progress.Mastery.Active
 	if type(activeMastery) == "table" then
 		if type(activeMastery.Formations) ~= "table" then activeMastery.Formations = {} changed = true end
@@ -135,7 +175,7 @@ function CampaignMigration.Normalize(profile: any, timestamp: number?): (any, bo
 		end
 		if progress.LegacyHistoryGranted ~= true then
 			table.insert(progress.History, 1, {
-				Type = "LegacyMigration", Badge = "ASCENSION LEGACY", LegacyTier = highestCleared,
+				Type = "LegacyMigration", Badge = "CLUB LEAGUE LEGACY", LegacyTier = highestCleared,
 				DivisionId = Config.Divisions[divisionIndex].Id, FacilityPoints = legacyPoints, CompletedAt = progress.Legacy.MigratedAt,
 			})
 			progress.LegacyHistoryGranted = true

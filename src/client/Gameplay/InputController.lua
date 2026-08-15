@@ -250,6 +250,10 @@ function Controller:SetActionCommittedCallback(callback: any)
 	self.ActionCommittedCallback = callback
 end
 
+function Controller:SetShootingFocusToggleCallback(callback: any)
+	self.ShootingFocusToggleCallback = callback
+end
+
 function Controller:SetActiveModel(model: Model?)
 	if self.ActionModel == model then
 		return
@@ -563,7 +567,9 @@ function Controller:_switchPlayer()
 end
 
 function Controller:BeginMobileAction(kind: string, options: any?, token: number?): boolean
-	return self:_chargeStart(kind, options, token)
+	local started=self:_chargeStart(kind,options,token)
+	if started and kind=="Shot"and self.ShootingFocusToggleCallback then self.ShootingFocusToggleCallback(true)end
+	return started
 end
 
 function Controller:EndMobileAction(kind: string, token: number?)
@@ -597,6 +603,7 @@ function Controller:TriggerMobileAction(action: string)
 		self.Remote:FireServer({Type = "DribbleMove", Direction = aim.Direction})
 	elseif action == "ShotAngle" then
 		self:ToggleShotAngleMode()
+		if self.ShootingFocusToggleCallback then self.ShootingFocusToggleCallback(false)end
 	end
 end
 

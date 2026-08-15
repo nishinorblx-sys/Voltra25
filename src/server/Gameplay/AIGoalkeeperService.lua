@@ -126,6 +126,7 @@ function Service.PositionTarget(context: any, keeper: any): Vector3
 	local ballPitch = context.BallTeam[keeper.Side]
 	local owner = context.Owner
 	local ownPossession = owner ~= nil and owner:GetAttribute("VTRTeam") == keeper.Side
+	local opponentPossession = owner ~= nil and not ownPossession
 	local halfLength = PitchConfig.PITCH_LENGTH * 0.5
 	local frontEdge = PitchConfig.Zones.OwnBox.ZMax + 42
 	local lineDepth = 18
@@ -144,17 +145,20 @@ function Service.PositionTarget(context: any, keeper: any): Vector3
 	elseif ownPossession then
 		state = keeper.Model:GetAttribute("VTRGoalkeeperHolding") == true and "HoldBall" or "ShiftWithBall"
 		z = math.clamp(42 + ballPitch.Z * .25, lineDepth, PitchConfig.Zones.OwnBox.ZMax + 10)
-	elseif ballPitch.Z <= PitchConfig.Zones.OwnBox.ZMax + 105 then
+	elseif opponentPossession and ballPitch.Z <= 72 then
 		state = "DefendApproach"
-		z = math.clamp(24 + ballPitch.Z * .28, lineDepth, PitchConfig.Zones.OwnBox.ZMax - 10)
+		z = lineDepth + math.clamp((72 - ballPitch.Z) / 72, 0, 1) * 18
+	elseif opponentPossession then
+		state = "GoalkeeperReady"
+		z = lineDepth
 	else
 		state = "RecoverPosition"
-		z = math.clamp(32 + math.max(0, ballPitch.Z - halfLength) * .12, lineDepth, PitchConfig.Zones.OwnBox.ZMax)
+		z = lineDepth
 	end
 	local ballToCenter = ballPitch.X - PitchConfig.HALF_WIDTH
-	local coverScale = ownPossession and 0.34 or state == "SaveAttempt" and 0.82 or 0.64
+	local coverScale = ownPossession and 0.34 or state == "SaveAttempt" and 0.82 or state == "DefendApproach" and 0.32 or 0.18
 	local x = PitchConfig.HALF_WIDTH + ballToCenter * coverScale
-	local targetPitch = Vector3.new(math.clamp(x, 132, 292), 3, math.clamp(z, lineDepth, frontEdge))
+	local targetPitch = Vector3.new(math.clamp(x, 176, 248), 3, math.clamp(z, lineDepth, frontEdge))
 	local targetWorld = PitchConfig.TeamPitchPositionToWorld(targetPitch, keeper.Side, context.Options)
 	setDebug(keeper, "GKState", state)
 	setDebug(keeper, "GKPositionTarget", targetWorld)

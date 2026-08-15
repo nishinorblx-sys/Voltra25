@@ -606,7 +606,11 @@ function MatchSetupService:StartWorldCupMatch(player, payload)
 	if onboarding and profile and results[1] == true then
 		local session = self.Runtime and self.Runtime:GetSession(player) or nil
 		if session and session.WorldCupTutorial == true then
-			session.OnTutorialCompleted = function()
+			local completed = session.OnCompleted
+			session.OnCompleted = function(ended)
+				if completed then
+					completed(ended)
+				end
 				if session.TutorialOnboardingPersisted == true then
 					return
 				end
@@ -665,7 +669,7 @@ function RuntimeService:_startWorldCupTutorial(session)
 		session.BallService:SetOffsideService(nil)
 	end
 	self:_setTutorialDrillMode(session, true)
-	self:_restartWorldCupTutorialStage(session, 1)
+	self:StartTutorialPhase(session, tostring(session.Setup and session.Setup.TutorialResumePhase or "Movement"))
 end
 
 local originalCompleteWorldCupTutorial = RuntimeService._completeWorldCupTutorial
@@ -707,6 +711,7 @@ function RuntimeService:_completeWorldCupTutorial(session)
 		session.SetPieces.OnboardingNoAutoKickoff = false
 	end
 	self:_resetForSecondHalfKickoff(session)
+	self:_restoreTutorialFullMatchFormation(session, "Away")
 	ensureCanonicalBall(session)
 	fireSession(self, session, {Type = "Info", Message = "TUTORIAL COMPLETE. SECOND HALF STARTS 1-1.", Important = true})
 	local clockPayload = session.Clock and session.Clock:Payload() or {}
@@ -721,8 +726,9 @@ function RuntimeService:_completeWorldCupTutorial(session)
 		Away = 1,
 	})
 	self:_startSetPiece(session, "Kickoff", "Away", session.World.PitchCFrame.Position)
+	local tutorialAttemptId = session.TutorialAttemptId
 	task.delay(3.25, function()
-		if not session.Ended and session.HalfTimeResuming == true then
+		if not session.Ended and session.HalfTimeResuming == true and self:_tutorialSessionCurrent(session, nil, tutorialAttemptId) then
 			self:_forceSecondHalfKickoffLive(session, "TutorialSecondHalf")
 		end
 	end)
@@ -741,6 +747,14 @@ function RuntimeService:_resolveWorldCupKnockoutTiebreak(session)
 	if session and session.TutorialMatchRequirePenalties == true then
 		if not self:_scoreTied(session) then
 			return false
+		end
+		if session.Setup and session.Setup.ClubFoundationTutorial == true then
+			if not self:_ensureTutorialPenaltyCheckpoint(session) then
+				return true
+			end
+			session.ExtraTimeStarted = true
+			session.ExtraTimeCompleted = true
+			return self:_startRankedPenaltyShootout(session)
 		end
 		session.ExtraTimeStarted = true
 		session.ExtraTimeCompleted = true

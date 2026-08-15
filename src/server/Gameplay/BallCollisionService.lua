@@ -9,6 +9,8 @@ local function isGoalDetector(instance: Instance): boolean
 	return instance:GetAttribute("VTRGoalDetector") == true
 		or instance.Name == "HomeGoal"
 		or instance.Name == "AwayGoal"
+		or instance.Name == "HomeDetection"
+		or instance.Name == "AwayDetection"
 		or string.find(name, "goaldetector", 1, true) ~= nil
 		or string.find(name, "goalhitbox", 1, true) ~= nil
 		or string.find(name, "goallinevolume", 1, true) ~= nil

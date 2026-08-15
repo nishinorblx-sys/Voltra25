@@ -235,7 +235,7 @@ function Tests.Run(): any
 	test("pack walkout vignette leaves center readable", function()
 		local vignette = WalkoutPresentation.LineBandForNormalVignette()
 		expect(vignette.CenterTransparency >= 0.98, "Vignette center is still too dark for premium hero hold")
-		expect(vignette.EdgeTransparency >= 0.38 and vignette.EdgeTransparency <= 0.48, "Vignette edge should be bright enough for the arena reference")
+		expect(vignette.EdgeTransparency >= 0.78 and vignette.EdgeTransparency <= 0.9, "Vignette edge should remain soft enough for the visible arena")
 	end)
 
 	test("pack walkout pack entrance visibly travels to pedestal", function()
@@ -253,7 +253,7 @@ function Tests.Run(): any
 	test("pack walkout hero layout leaves card space", function()
 		local layout = WalkoutPresentation.HeroLayout()
 		expect(layout.PlayerScreenCenterX >= 0.42 and layout.PlayerScreenCenterX <= 0.46, "Player hero position should stay slightly left of center")
-		expect(layout.CardScreenCenterX >= 0.76 and layout.CardScreenCenterX <= 0.82, "Hero card should occupy the right side")
+		expect(layout.CardScreenCenterX >= 0.72 and layout.CardScreenCenterX <= 0.78, "Hero card should occupy the right side")
 		expect(layout.CardScreenCenterX - layout.PlayerScreenCenterX >= layout.CardMinClearance, "Hero player/card composition is too crowded")
 	end)
 
@@ -1088,7 +1088,7 @@ function Tests.Run(): any
 		expect((counter.Attack.CounterattackingTrap or 0) >= .45, "counter_attack did not make CounterattackingTrap a major attack identity")
 	end)
 
-	test("opponent observation separates attack and defence confidence with hysteresis", function()
+		test("opponent observation separates attack and defence confidence with hysteresis", function()
 		local observer = AIOpponentObservationService.new()
 		local function info(side: string, name: string, pitch: Vector3): any
 			local model = Instance.new("Model")
@@ -1145,8 +1145,38 @@ function Tests.Run(): any
 		local defended = observer:ForSide("Home")
 		expect((defended.OpponentDefenseConfidence.CollectiveHunt or 0) > (defended.OpponentDefenseConfidence.BoxProtection or 0), "Sustained high pressing did not increase CollectiveHunt defence confidence")
 		expect(defended.OpponentAttackConfidence ~= defended.OpponentDefenseConfidence, "Opponent attack and defence confidence were not separate tables")
-		for _, item in {awayA, awayB, awayWide, homeA} do item.Model:Destroy() end
-	end)
+			for _, item in {awayA, awayB, awayWide, homeA} do item.Model:Destroy() end
+		end)
+
+		test("opponent observation records left-wing passes as numeric samples", function()
+			local observer = AIOpponentObservationService.new()
+			local function info(name: string, pitch: Vector3): any
+				local model = Instance.new("Model")
+				model.Name = name
+				local root = Instance.new("Part")
+				root.Name = "HumanoidRootPart"
+				root.Position = pitch
+				root.Parent = model
+				return {Model = model, Root = root, Side = "Away", OpponentSide = "Home", Role = "CM", Pitch = pitch, World = pitch, Stats = {pace = 70}, Stamina = 80}
+			end
+			local central = info("CentralPasser", Vector3.new(212, 3, 260))
+			local wide = info("LeftWingReceiver", Vector3.new(70, 3, 330))
+			local home = info("HomeObserver", Vector3.new(212, 3, 390))
+			home.Side = "Home"
+			home.OpponentSide = "Away"
+			local context = {Now = 1, Owner = central.Model, OwnerSide = "Away", BallWorld = central.World, Ball = nil, BallTeam = {Home = Vector3.new(212, 3, 482), Away = central.Pitch}, Teams = {Home = {List = {home}}, Away = {List = {central, wide}}}, Players = {[central.Model] = central, [wide.Model] = wide, [home.Model] = home}}
+			observer:Observe(context, nil)
+			context.Now = 1.2
+			context.Owner = wide.Model
+			context.BallWorld = wide.World
+			context.BallTeam.Away = wide.Pitch
+			local ok, result = pcall(function() return observer:Observe(context, nil) end)
+			expect(ok, "Left-wing pass produced a non-numeric opponent observation sample")
+			expect(type(result.Home.OpponentAttackConfidence.WideOverload) == "number", "Wide overload confidence was not numeric")
+			central.Model:Destroy()
+			wide.Model:Destroy()
+			home.Model:Destroy()
+		end)
 
 	test("observed reactions alter defensive block shape", function()
 		local style = {Ratio = function(_, key: string) if key == "DefensiveWidth" then return .5 elseif key == "DefensiveDepth" then return .55 elseif key == "BackLineCompactness" then return .52 elseif key == "ZoneDiscipline" then return .55 elseif key == "BoxProtection" then return .45 elseif key == "LaneBlocking" then return .42 elseif key == "PressingIntensity" then return .45 end return .5 end}
@@ -2739,16 +2769,17 @@ function Tests.Run(): any
 	end)
 
 	test("profile progression schema", function()
-		expectEqual(DefaultProfile.Version, 15, "Profile version")
-		expectEqual(DefaultProfile.PlayabilityProgress.Version, 2, "Playability gate version")
+		expectEqual(DefaultProfile.Version, 18, "Profile version")
+		expectEqual(DefaultProfile.PlayabilityProgress.Version, 3, "Playability gate version")
 		expect(DefaultProfile.PlayabilityProgress.CompletedMatches == 0 and DefaultProfile.PlayabilityProgress.LegacyAccessGranted == false, "Fresh profile is not fresh")
 		expectEqual(DefaultProfile.Settings.ReceiverAssistMode, "Newcomer", "Fresh receiver default")
 		expectEqual(DefaultProfile.Settings.PassReceiverAutoSwitch, "Newcomer", "Fresh switch default")
 	end)
 
 	test("three-match progression unlocks", function()
-		local fresh = {CompletedMatches = 0, FirstWorldCupRunCompleted = false, LegacyAccessGranted = false}
-		expect(PlayabilityUnlocks.RouteUnlocked(fresh, "WorldCup"), "Fresh World Cup route was locked")
+		local fresh = {CompletedMatches = 0, CompletedClubLeagueMatches = 0, FirstWorldCupRunCompleted = false, LegacyAccessGranted = false}
+		expect(PlayabilityUnlocks.RouteUnlocked(fresh, "WorldCup"), "Hidden national-event route was locked")
+		expect(not PlayabilityUnlocks.RouteUnlocked(fresh, "Compete"), "Compete unlocked before three Club League fixtures")
 		expect(not PlayabilityUnlocks.FeatureUnlocked(fresh, "PlayerDetails"), "Fresh reward details unlocked early")
 		fresh.CompletedMatches = 1
 		expect(PlayabilityUnlocks.FeatureUnlocked(fresh, "PlayerDetails"), "First-match reward details remained locked")
@@ -2758,10 +2789,13 @@ function Tests.Run(): any
 		expect(not PlayabilityUnlocks.FeatureUnlocked(fresh, "Packs"), "Packs unlocked before match three")
 		fresh.CompletedMatches = 3
 		expect(PlayabilityUnlocks.FeatureUnlocked(fresh, "Packs") and PlayabilityUnlocks.FeatureUnlocked(fresh, "Chemistry"), "Match-three systems remained locked")
-		expect(PlayabilityUnlocks.RouteUnlocked(fresh, "Campaign"), "Ascension remained locked after match three")
-		expect(not PlayabilityUnlocks.RouteUnlocked(fresh, "Ranked"), "Ranked unlocked before the first World Cup run")
+		expect(PlayabilityUnlocks.RouteUnlocked(fresh, "Campaign"), "Club League remained locked after match three")
+		expect(not PlayabilityUnlocks.RouteUnlocked(fresh, "Ranked"), "Ranked unlocked before three Club League fixtures")
+		fresh.CompletedClubLeagueMatches = 3
+		expect(PlayabilityUnlocks.RouteUnlocked(fresh, "Compete") and PlayabilityUnlocks.RouteUnlocked(fresh, "Ranked"), "Competitive routes remained locked after three Club League fixtures")
+		fresh.CompletedClubLeagueMatches = 0
 		fresh.FirstWorldCupRunCompleted = true
-		expect(PlayabilityUnlocks.RouteUnlocked(fresh, "Ranked") and PlayabilityUnlocks.FeatureUnlocked(fresh, "AdvancedCompetitiveSettings"), "World Cup completion did not unlock competitive systems")
+		expect(PlayabilityUnlocks.RouteUnlocked(fresh, "Ranked") and PlayabilityUnlocks.FeatureUnlocked(fresh, "AdvancedCompetitiveSettings"), "Legacy national-event completion did not preserve competitive access")
 		local legacy = {CompletedMatches = 0, FirstWorldCupRunCompleted = false, LegacyAccessGranted = true}
 		expect(PlayabilityUnlocks.RouteUnlocked(legacy, "Ranked") and PlayabilityUnlocks.FeatureUnlocked(legacy, "Packs"), "Legacy access was removed")
 	end)

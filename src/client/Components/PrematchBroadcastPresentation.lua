@@ -1628,7 +1628,7 @@ function Presentation.Play(data: any, onComplete: (() -> ())?)
 		bannerStroke.Thickness = stadiumLevel >= 3 and 2 or 1
 		bannerStroke.Transparency = 0.12
 		bannerStroke.Parent = ascensionBanner
-		local bannerTitle = setup.AscensionPromotionFinal == true and stadiumLevel >= 3 and "ASCENSION  |  PROMOTION FINAL" or "VOLTRA ASCENSION"
+		local bannerTitle = setup.AscensionPromotionFinal == true and stadiumLevel >= 3 and "CLUB LEAGUE  |  PROMOTION FINAL" or "CLUB LEAGUE"
 		local banner = label(ascensionBanner, bannerTitle, UDim2.fromScale(0.04, 0.05), UDim2.fromScale(0.92, 0.45), touch and 12 or 18, Theme.Colors.White, Theme.Fonts.Display)
 		banner.TextXAlignment = Enum.TextXAlignment.Center
 		local bannerMeta = label(ascensionBanner, "STADIUM LEVEL " .. tostring(stadiumLevel) .. "  |  " .. string.upper(tostring(setup.AscensionObjective or "CLUB DEVELOPMENT")), UDim2.fromScale(0.04, 0.51), UDim2.fromScale(0.92, 0.37), touch and 7 or 9, stadiumLevel >= 3 and Color3.fromHex("F2C94C") or Theme.Colors.Electric, Theme.Fonts.Strong)

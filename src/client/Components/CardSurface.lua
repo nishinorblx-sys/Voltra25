@@ -213,7 +213,7 @@ function CardSurface.decorateAscension(root: GuiObject, card: any, layout: strin
 	tag.BackgroundColor3 = Theme.Colors.Black
 	tag.BackgroundTransparency = 0.18
 	tag.BorderSizePixel = 0
-	tag.Text = "ASCENSION"
+	tag.Text = "CLUB LEAGUE"
 	tag.TextColor3 = visualTier == "AscendedII" and Theme.Colors.White or Theme.Colors.Electric
 	tag.TextSize = layout == "Compact" and 5 or 6
 	tag.Font = Theme.Fonts.Strong

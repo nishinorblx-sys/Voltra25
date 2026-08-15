@@ -122,7 +122,7 @@ function Service:ClaimWorldCupQuest(questId:string):any invalidateWorldCupCache(
 function Service:StartWorldCupMatch(onboarding:boolean?):any
 	invalidateWorldCupCache()
 	task.spawn(function()request("PlayabilityTelemetry",{Event="TeleportRequested",Scope=game.JobId,Properties={mode="WorldCup"}})end)
-	return VoltraMatchTeleport.Run("World Cup Match",function()
+	return VoltraMatchTeleport.Run("Global Nations Cup Match",function()
 		return request("StartWorldCupMatch",{AIMatchTeleport=true,Onboarding=onboarding==true})
 	end)
 end

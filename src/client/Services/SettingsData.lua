@@ -73,7 +73,7 @@ return Factory.new({
 			{Title = "CROSS-PLAY", Subtitle = "ENABLED", Meta = "All supported platforms", Action = {Label = "TOGGLE", Operation = "Toggle", Key = "Crossplay"}},
 			{Title = "SAVE SETTINGS", Subtitle = "PROFILE SETTINGS", Meta = "Saved for your next session", Action = {Label = "SAVE CHANGES", Operation = "Save", Confirm = true}},
 			{Title = "RESET LAUNCH PROFILE", Subtitle = "FRESH SAVE", Meta = "Studio only", Action = {Label = "RESET PROFILE", Operation = "Developer", ServerAction = "DeveloperResetProfile", Confirm = true}},
-			{Title = "WORLD CUP ONBOARDING", Subtitle = "GUIDED START", Meta = "Replay the direct World Cup first-match guide", Action = {Label = "OPEN GUIDE", Operation = "ShowTutorial"}},
+			{Title = "GLOBAL NATIONS CUP ONBOARDING", Subtitle = "GUIDED START", Meta = "Replay the direct Global Nations Cup first-match guide", Action = {Label = "OPEN GUIDE", Operation = "ShowTutorial"}},
 		}},
 	},
 }, {

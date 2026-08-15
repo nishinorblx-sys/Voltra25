@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterPlayer = game:GetService("StarterPlayer")
 
 local Config = require(ReplicatedStorage.VTR.Shared.CampaignAscensionConfig)
+local ClubLeagueTable = require(ReplicatedStorage.VTR.Shared.ClubLeagueTable)
 local Resolver = require(ReplicatedStorage.VTR.Shared.CardProgressionResolver)
 local Migration = require(script.Parent.Parent.Services.CampaignMigration)
 local Generator = require(script.Parent.Parent.Services.CampaignSeasonGenerator)
@@ -175,6 +176,7 @@ local function publicState(status: string?, variant: string?): any
 	elseif variant == "Signing" then season.PendingPromotionChoice = { ChoiceId = "signing", Claimed = false, Options = {} }
 	elseif variant == "Focus" then season.ScoutingFocus = nil
 	elseif variant == "ProjectDecision" then season.ProjectDecision = nil end
+	season.LeagueTable = ClubLeagueTable.Sorted(season.LeagueTable)
 	local divisions = {}
 	for _, division in Config.Divisions do table.insert(divisions, { Id = division.Id, Name = division.Name, Index = division.Index, Accent = division.Accent, PromotionThreshold = Config.PromotionThreshold, ScoutingMin = division.ScoutingMin, ScoutingMax = division.ScoutingMax, ScoutingChoices = division.ScoutingChoices, Unlocked = true }) end
 	return {
@@ -267,7 +269,7 @@ function Tests.Run(): any
 		local finalTier = LegacyConfig.CampaignDifficulties[12]
 		local profile = { CampaignProgress = { UnlockedDifficulty = 12, CompletedTeams = false, RewardsClaimed = { ["campaign_tier_clear_" .. finalTier.Id] = true }, Facilities = "bad", History = "bad" } }
 		local progress = Migration.Normalize(profile, 505)
-		expectEqual(progress.HighestUnlockedDivision, 6, "Max legacy division")
+		expectEqual(progress.HighestUnlockedDivision, 10, "Max legacy division")
 		expectEqual(progress.FacilityPoints, 6, "Max legacy facility points")
 		expectEqual(progress.Legacy.HighestClearedLegacyTier, 12, "Max legacy clear")
 	end)
@@ -291,8 +293,34 @@ function Tests.Run(): any
 			seen[fixture.OpponentTeamId] = true
 		end
 		expect(not seen[first.PromotionFinal.OpponentTeamId], "Promotion opponent duplicated")
+		expectEqual(Config.GetDivision("national_division").MatchLength, 5, "Division 4 match length")
 		Generator.LockModeObjective(first.LeagueFixtures[1], "Manage", first.Seed)
 		expect(Config.Objectives[first.LeagueFixtures[1].ObjectiveId].Modes.Manage == true, "Incompatible manager objective")
+	end)
+
+	test("key moments and decisive playoffs build real runtime setup", function()
+		local context = mockCommit("Win", nil)
+		context.Profile.CampaignProgress.PendingMatch = nil
+		context.Fixture.Mode = nil
+		local coordinator: any = {}
+		function coordinator:StartCampaignAscension(): (boolean, string, any) return true, "Launch ready.", {} end
+		context.Service:SetMatchSetup(coordinator)
+		local started = context.Service:_startFixture(context.Player :: any, context.Profile, context.Profile.CampaignProgress, context.Fixture, "KeyMoments", false, false)
+		expect(started == true, "Key Moments fixture did not start")
+		local pending = context.Profile.CampaignProgress.PendingMatch
+		expect(type(pending.SetupSnapshot.KeyMomentsScenarioId) == "string" and pending.SetupSnapshot.StartingHalf == 2, "Key Moments template was not persisted")
+		expect(type(pending.SetupSnapshot.PossessionSide) == "string" and type(pending.SetupSnapshot.RestartType) == "string", "Key Moments restart state missing")
+		local built, _, runtime = context.Service:BuildPendingRuntime(context.Player :: any, pending.PendingId)
+		expect(built and runtime.Setup.KeyMomentsScenario.Id == pending.SetupSnapshot.KeyMomentsScenarioId, "Key Moments runtime setup was not reconstructed")
+		local decisive = mockCommit("Win", function(profile, season, fixture)
+			season.Status = "PromotionFinal"
+			profile.CampaignProgress.PendingMatch.FixtureId = season.PromotionFinal.FixtureId
+			profile.CampaignProgress.PendingMatch.SetupSnapshot.OpponentTeamId = season.PromotionFinal.OpponentTeamId
+			fixture.Mode = nil
+			season.PromotionFinal.Mode = "Manual"
+		end)
+		local decisiveBuilt, _, decisiveRuntime = decisive.Service:BuildPendingRuntime(decisive.Player :: any, decisive.Pending.PendingId)
+		expect(decisiveBuilt and decisiveRuntime.Setup.RequireWinner and decisiveRuntime.Setup.ExtraTime and decisiveRuntime.Setup.Penalties and decisiveRuntime.Setup.ManualPenaltyDecider, "Promotion playoff tiebreak setup incomplete")
 	end)
 
 	test("season generation covers widening placement recovery and mastery", function()
@@ -416,7 +444,7 @@ function Tests.Run(): any
 		local choice = Scouting.Generate(profile, season, false)
 		expect(choice ~= nil, "Scouting choice generation failed")
 		expectEqual(#choice.Options, math.min(5, Config.Divisions[3].ScoutingChoices + 1), "Scouting facility choice count")
-		expectEqual(choice.MinimumOverall, Config.Divisions[3].ScoutingMin + 1, "Scouting quality bonus")
+		expectEqual(choice.MinimumOverall, Config.GetDivision(season.DivisionId).ScoutingMin + 1, "Scouting quality bonus")
 		local previous = {}
 		for _, option in choice.Options do
 			expect(option.overall >= choice.MinimumOverall and option.overall <= choice.MaximumOverall, "Scouting OVR range")
@@ -599,7 +627,7 @@ function Tests.Run(): any
 		end)
 		recoveryStart.Service:CommitResult(recoveryStart.Player :: any, recoveryStart.Session)
 		expectEqual(recoveryStart.Season.Status, "Recovery", "Recovery was not opened")
-		expectEqual(#recoveryStart.Season.RecoveryFixtures, 3, "Recovery schedule missing")
+		expectEqual(#recoveryStart.Season.RecoveryFixtures, Config.RecoveryFixtureCount, "Recovery schedule missing")
 
 		local promoted = mockCommit("Win", function(profile, season, fixture)
 			season.Status = "PromotionFinal"
@@ -699,8 +727,8 @@ function Tests.Run(): any
 		local cases = {
 			{ "PLAY PLACEMENT", nil, "Placement", true }, { "START FIRST SEASON", nil, "NoSeason", false },
 			{ "CHOOSE SCOUTING FOCUS", "Preseason", "Focus", false }, { "SELECT CLUB PROJECT", "Preseason", "ProjectDecision", false },
-			{ "PLAY MATCH", "Active", nil, false }, { "PLAY RECOVERY MATCH", "Recovery", "Recovery", false },
-			{ "PLAY PROMOTION FINAL", "PromotionFinal", "Final", false }, { "CHOOSE PROJECT UPGRADE", "Active", "Project", false },
+			{ "CHOOSE MATCH MODE", "Active", nil, false }, { "PLAY SURVIVAL PLAYOFF", "Recovery", "Recovery", false },
+			{ "PLAY PROMOTION PLAYOFF", "PromotionFinal", "Final", false }, { "CHOOSE PROJECT UPGRADE", "Active", "Project", false },
 			{ "CHOOSE YOUR SIGNING", "Active", "Signing", false }, { "START NEXT DIVISION", "Promoted", nil, false },
 			{ "START NEW SEASON", "Failed", nil, false }, { "RESUME MATCH", "Active", "Pending", false },
 		}
@@ -710,7 +738,7 @@ function Tests.Run(): any
 			if entry[3] == "NoSeason" then state.ActiveSeason = nil state.CurrentFixture = nil end
 			local fakeService: any = {}
 			function fakeService:GetState(): any return { Success = true, Message = "Loaded", Data = state } end
-			local root = Page.new({ CampaignService = fakeService, ViewportWidth = entry[1] == "PLAY RECOVERY MATCH" and 390 or 1280, Toast = function() end, Navigate = function() end })
+			local root = Page.new({ CampaignService = fakeService, ViewportWidth = entry[1] == "PLAY SURVIVAL PLAYOFF" and 390 or 1280, Toast = function() end, Navigate = function() end })
 			task.wait()
 			local found = false
 			for _, descendant in root:GetDescendants() do if descendant:IsA("TextButton") and descendant.Text == entry[1] then found = true break end end

@@ -121,9 +121,20 @@ local function setMenuVisible(visible:boolean)
 	root.BackgroundTransparency=visible and 0 or 1
 	local energy=root:FindFirstChild("BackgroundEnergy")
 	if energy and energy:IsA("GuiObject")then energy.Visible=visible end
-	for _,name in{"Sidebar","Topbar","Content"}do
+	for _,name in{"Sidebar","Topbar","Content","BottomNavigation"}do
 		local item=root:FindFirstChild(name)
-		if item and item:IsA("GuiObject")then item.Visible=visible end
+		if item and item:IsA("GuiObject")then
+			if visible then
+				local previous=item:GetAttribute("VTRMatchPreviousVisible")
+				item:SetAttribute("VTRHiddenForMatch",nil)
+				item:SetAttribute("VTRMatchPreviousVisible",nil)
+				item.Visible=typeof(previous)=="boolean"and previous or true
+			else
+				if item:GetAttribute("VTRHiddenForMatch")~=true then item:SetAttribute("VTRMatchPreviousVisible",item.Visible)end
+				item:SetAttribute("VTRHiddenForMatch",true)
+				item.Visible=false
+			end
+		end
 	end
 end
 local TACTIC_DEBUG_GROUPS:{[string]:string}={
@@ -993,7 +1004,7 @@ function Controller:_aimPayload(kind:string?,shotCharge:number?):any
 	local goalTarget=kind=="Shot"and self.MouseAim:IsAimingAtGoal()
 	position=goalTarget and self.MouseAim:GetGoalAimPoint(shotCharge or 0)or wallTarget and self.MouseAim:GetWallAimPoint()or position
 	if wallTarget then goalTarget=true end
-	if (self.PracticeMode or self.TutorialShootingMode==true) and kind=="Shot"then local practiceTarget,practiceOnTarget=self:_practiceGoalPoint(shotCharge or 0);if practiceTarget then position=practiceTarget;goalTarget=practiceOnTarget==true end end
+	if self.PracticeMode and kind=="Shot"then local practiceTarget,practiceOnTarget=self:_practiceGoalPoint(shotCharge or 0);if practiceTarget then position=practiceTarget;goalTarget=practiceOnTarget==true end end
 	if kind=="Shot"and self.SetPieceMode=="DirectShotFreeKick"and self.SetPieceGoalSign and position and self.Camera and self.Camera.PitchCFrame then
 		local rectangle=GoalModelResolver.ResolveByAttackSign(self.SetPieceGoalSign,self.Camera.PitchCFrame,self.Camera.Width,self.Camera.Length)
 		position=GoalModelResolver.ClampPoint(rectangle,position)
@@ -1380,7 +1391,7 @@ function Controller:_showTutorialOverlay(message:any,action:any,count:any,target
 		local vignette=Instance.new("Frame");vignette.Name="Panel";vignette.AnchorPoint=Vector2.new(.5,.5);vignette.BackgroundColor3=Color3.fromHex("050505");vignette.BackgroundTransparency=.08;vignette.BorderSizePixel=0;vignette.Position=UDim2.fromScale(.5,.5);vignette.Size=UDim2.fromOffset(560,190);vignette.ZIndex=221;vignette.Parent=overlay
 		local corner=Instance.new("UICorner");corner.CornerRadius=UDim.new(0,10);corner.Parent=vignette
 		local stroke=Instance.new("UIStroke");stroke.Color=Color3.fromHex("B7FF1A");stroke.Thickness=2;stroke.Transparency=.18;stroke.Parent=vignette
-		local title=Instance.new("TextLabel");title.Name="Title";title.BackgroundTransparency=1;title.Position=UDim2.fromOffset(24,22);title.Size=UDim2.new(1,-48,0,26);title.Text="WORLD CUP TRAINING";title.TextColor3=Color3.fromHex("B7FF1A");title.TextSize=13;title.Font=Enum.Font.GothamBlack;title.TextXAlignment=Enum.TextXAlignment.Left;title.ZIndex=222;title.Parent=vignette
+		local title=Instance.new("TextLabel");title.Name="Title";title.BackgroundTransparency=1;title.Position=UDim2.fromOffset(24,22);title.Size=UDim2.new(1,-48,0,26);title.Text="GLOBAL NATIONS CUP TRAINING";title.TextColor3=Color3.fromHex("B7FF1A");title.TextSize=13;title.Font=Enum.Font.GothamBlack;title.TextXAlignment=Enum.TextXAlignment.Left;title.ZIndex=222;title.Parent=vignette
 		local body=Instance.new("TextLabel");body.Name="Body";body.BackgroundTransparency=1;body.Position=UDim2.fromOffset(24,58);body.Size=UDim2.new(1,-48,0,58);body.TextColor3=Color3.fromHex("FFFFFF");body.TextSize=27;body.Font=Enum.Font.GothamBlack;body.TextWrapped=true;body.ZIndex=222;body.Parent=vignette
 		local key=Instance.new("TextLabel");key.Name="Key";key.AnchorPoint=Vector2.new(.5,1);key.BackgroundColor3=Color3.fromHex("B7FF1A");key.BorderSizePixel=0;key.Position=UDim2.new(.5,0,1,-24);key.Size=UDim2.fromOffset(180,38);key.TextColor3=Color3.fromHex("050505");key.TextSize=16;key.Font=Enum.Font.GothamBlack;key.ZIndex=222;key.Parent=vignette
 		local keyCorner=Instance.new("UICorner");keyCorner.CornerRadius=UDim.new(1,0);keyCorner.Parent=key
@@ -1895,6 +1906,14 @@ function Controller:_renderTacticalPanel()
 		y+=56
 	end
 end
+function Controller:_toggleShootingFocusCamera(ensureActive:boolean?):boolean?
+	if not self.Camera or not self.Camera.ToggleShootingFocus or not self.MatchInPlay or self.Paused or self.WatchMode==true then return nil end
+	if ensureActive==true and self.Camera.ShootingFocus==true then return true end
+	local enabled=ensureActive==true and self.Camera.SetShootingFocus and self.Camera:SetShootingFocus(true)or self.Camera:ToggleShootingFocus()
+	if self.HUD then self.HUD:Flash(enabled and"SHOOTING FOCUS CAMERA"or"WIDE BROADCAST CAMERA",.75)end
+	return enabled
+end
+
 function Controller:_activate(data:any)
 	MatchVisualCleanupService.Apply(workspace:FindFirstChild(tostring(data.WorldName or"")))
 	local activationKey=matchStartKey(data)
@@ -1976,6 +1995,7 @@ function Controller:_activate(data:any)
 	self.Input:SetCancellationCallback(function()self.LockedPassTarget=nil;self.GamepadShotAimPoint=nil;if self.GoalTarget then self.GoalTarget:Unlock()end end)
 	self.Input:SetActionCommittedCallback(function(payload)self:_predictRankedAction(payload)end)
 	self.WorldCupOnboardingTrainer=data.Setup and data.Setup.WorldCupOnboarding==true or false
+	if self.Input.SetShootingFocusToggleCallback then self.Input:SetShootingFocusToggleCallback(function()self:_toggleShootingFocusCamera()end)end
 	if not playMatchStarting then
 		self.HUD:SetPauseButtonCallback(function()self:_setPaused(true)end)
 	elseif self.HUD and self.HUD.PauseButton then
@@ -2038,14 +2058,7 @@ function Controller:_activate(data:any)
 		if not self.Active then return end
 		if input.KeyCode==(self.PauseKey or Enum.KeyCode.M) then if not playMatchStarting then self:_setPaused(not self.Paused)end;return end
 		if input.KeyCode==Enum.KeyCode.One and not processed and self.Camera and self.Camera.ToggleShootingFocus and self.MatchInPlay and not self.Paused and self.WatchMode~=true then
-			local enabled:boolean
-			if self.WorldCupOnboardingTrainer and self.Camera.SetShootingFocus then
-				enabled=self.Camera:SetShootingFocus(true)
-			else
-				enabled=self.Camera:ToggleShootingFocus()
-			end
-			if self.HUD then self.HUD:Flash(enabled and"SHOOTING FOCUS CAMERA"or"WIDE BROADCAST CAMERA",.75)end
-			if self.WorldCupOnboardingTrainer and self.Action then self.Action:FireServer({Type="ShootingFocus"})end
+			self:_toggleShootingFocusCamera()
 			return
 		end
 		if (input.KeyCode==Enum.KeyCode.Space or input.KeyCode==Enum.KeyCode.ButtonA) and self.PrematchActive and not self.PrematchSkipRequested then local remaining=math.ceil((tonumber(self.PrematchSkipUnlockAt)or 0)-os.clock());if remaining>0 then if self.HUD then self.HUD:Flash("SKIP IN "..tostring(remaining),.55)end;return end;self.PrematchSkipRequested=true;self.Action:FireServer({Type="PrematchSkip"});self:_setPrematchSkipProgress(1,self.Ranked and 2 or 1);if self.HUD then self.HUD:Flash(self.Ranked and"SKIP QUEUED"or"SKIPPING INTRO",.9)end;return end
@@ -2328,7 +2341,7 @@ function Controller:_update(dt:number)
 	local goalPoint=self.MouseAim:GetGoalAimPoint(chargeKind=="Shot"and charge or 0)
 	local aimPosition=aimingAtGoal and goalPoint or aimingAtWall and self.MouseAim:GetWallAimPoint()or self.MouseAim:GetAimWorldPosition()
 	local shotOnTarget:boolean?=aimingAtGoal
-	if (self.PracticeMode or self.TutorialShootingMode==true) and root and hasBall then
+	if self.PracticeMode and root and hasBall then
 		local practiceTarget,practiceOnTarget=self:_practiceGoalPoint(chargeKind=="Shot"and charge or 0)
 		if practiceTarget then goalPoint=practiceTarget;aimPosition=practiceTarget;aimingAtGoal=practiceOnTarget==true;shotOnTarget=practiceOnTarget==true end
 	end
@@ -2354,7 +2367,7 @@ function Controller:_update(dt:number)
 			shotOnTarget=stickPreview.GoalTarget==true
 		end
 	end
-	if (self.PracticeMode or self.TutorialShootingMode==true) and root and hasBall and not aimingAtGoal then
+	if self.PracticeMode and root and hasBall and not aimingAtGoal then
 		local practiceTarget,practiceOnTarget=self:_practiceGoalPoint(chargeKind=="Shot"and charge or 0)
 		if practiceTarget then goalPoint=practiceTarget;aimPosition=practiceTarget;aimingAtGoal=practiceOnTarget==true;shotOnTarget=practiceOnTarget==true end
 	end
@@ -2930,6 +2943,8 @@ function Controller:_state(payload:any)
 	elseif payload.Type=="Clearance"then self.PendingKickoffSound=false;self.PendingFoulRestartWhistle=false;local controller=self.AnimationCache and self.AnimationCache[payload.Actor];if controller then controller:Play("Shoot")end;if payload.Actor==self.ActiveModel and payload.Actor:GetAttribute("position")~="GK"then self.HUD:Flash("BALL CLEARED",.55)end
 	elseif payload.Type=="Foul"then self.FoulRestartWhistlePending=true;self.HUD:ShowFoulBanner(payload)
 	elseif payload.Type=="Offside"then self.HUD:Flash("OFFSIDE",1.1)
+	elseif payload.Type=="SubstitutionQueued"then if self.HUD then self.HUD:Flash(payload.Message or"SUBSTITUTION QUEUED FOR THE NEXT STOPPAGE",1.5)end
+	elseif payload.Type=="SubstitutionCancelled"then if self.HUD then self.HUD:Flash(payload.Message or"SUBSTITUTION CANCELLED",1.3)end
 	elseif payload.Type=="Substitution"then self.HUD:ShowSubstitution(payload)
 	elseif payload.Type=="GoalkeeperSave"then if self.HUD then self.HUD:ResolveShotChance(false)end;if self.Visual then self.Visual:StopShotTrail();self.Visual:SnapTo(self.Ball.Position,Vector3.zero,.18);self:_delayMatchTask(.08,function()if self.Visual and self.Ball then self.Visual:SnapTo(self.Ball.Position,Vector3.zero,.14)end end)end;if self.GoalTarget then self.GoalTarget:Unlock()end;if self.Camera and self.Camera.EndCutscene then self:_delayMatchTask(self.SetPieceKind=="Penalty"and .65 or 1.5,function()if self.Camera then self.Camera:EndCutscene()end end)end;self.HUD:Flash("GREAT SAVE",.9)
 	elseif payload.Type=="GoalkeeperClaim"then if self.Visual then self.Visual:StopShotTrail();self.Visual:SnapTo(self.Ball.Position,Vector3.zero,.18);self:_delayMatchTask(.08,function()if self.Visual and self.Ball then self.Visual:SnapTo(self.Ball.Position,Vector3.zero,.14)end end)end;if self.GoalTarget then self.GoalTarget:Unlock()end

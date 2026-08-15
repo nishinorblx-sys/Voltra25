@@ -62,10 +62,10 @@ Config.GamePasses = {
 	},
 	world_cup_2x_speed = {
 		Id = "world_cup_2x_speed",
-		Name = "WORLD CUP 2X SPEED",
+		Name = "2X TOURNAMENT SIM SPEED",
 		GamePassId = 1906308331,
 		Icon = gamePassIcon(1906308331),
-		Description = "Permanent World Cup simulation convenience pass. Speeds up World Cup simulation playback without changing match rewards or competitive player statistics.",
+		Description = "Permanent tournament simulation convenience pass. Speeds up Global Nations Cup playback without changing match rewards or competitive player statistics.",
 		Unlocks = {},
 	},
 }

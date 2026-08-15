@@ -1,7 +1,6 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local FreeKickTrajectory = require(ReplicatedStorage.VTR.Shared.FreeKickTrajectory)
-local FinesseShotTrajectory = require(ReplicatedStorage.VTR.Shared.FinesseShotTrajectory)
 local Physics = require(ReplicatedStorage.VTR.Shared.BallPhysicsConfig)
 
 local Service = {}
@@ -59,8 +58,8 @@ function Service:StartShot(model:Model,direction:Vector3,flightTime:number,targe
 			return solved.Compensation
 		end
 	end
-	if finesse then self.Active=nil;return Vector3.zero end
-	local lateral=flat.Unit:Cross(Vector3.yAxis)*footSign;local duration=math.clamp(flightTime,.28,1.35);local strength=(7+curve*.085)*(userCurve and math.clamp(math.abs(userCurve),0,2.5) or 1);local decay=.9
+	local lateral=flat.Unit:Cross(Vector3.yAxis)*(finesse and -footSign or footSign);local duration=math.clamp(flightTime,.28,1.35);local strength=(7+curve*.085)*(userCurve and math.clamp(math.abs(userCurve),0,2.5) or 1);local decay=.9
+	if finesse then strength=(18+curve*.34)*(2.1+curveAlpha*2.35)*(1+practiceFinesseCurve*4.5);duration=math.clamp(duration*(1.52+curveAlpha*.5+practiceFinesseCurve*.42),.78,2.8);decay=math.max(.09,.2-curveAlpha*.07-practiceFinesseCurve*.1)end
 	local horizontalSpeed=Vector3.new(self.Ball.AssemblyLinearVelocity.X,0,self.Ball.AssemblyLinearVelocity.Z).Magnitude
 	local guided=finesse and practiceFinesseCurve>.01
 	local displacement=strength/decay*duration-strength/(decay*decay)*(1-math.exp(-decay*duration))
@@ -89,16 +88,6 @@ function Service:StartShot(model:Model,direction:Vector3,flightTime:number,targe
 	return compensation
 end
 
-function Service:StartFinessePlan(plan:any):Vector3
-	if not FinesseShotTrajectory.ValidatePlan(plan) then self.Active=nil;return Vector3.zero end
-	self.Active={Kind="TargetedFinesse",Plan=plan,Age=0,Remaining=plan.Duration,LastExpectedOffset=Vector3.zero,MaxObservedOffset=0,Interrupted=false,ActionId=plan.ActionId,TargetTolerance=plan.TargetTolerance}
-	local spin=math.clamp(tonumber(plan.Spin) or 0,-65,65)
-	local angular=self.Ball.AssemblyAngularVelocity+Vector3.new(0,spin,0)
-	if angular.Magnitude>65 then angular=angular.Unit*65 end
-	self.Ball.AssemblyAngularVelocity=angular
-	return Vector3.zero
-end
-
 function Service:Stop()
 	self.Active = nil
 end
@@ -106,47 +95,6 @@ end
 function Service:Step(dt: number)
 	local active = self.Active
 	if not active then return end
-	if active.Kind=="TargetedFinesse" then
-		local plan=active.Plan
-		if not FinesseShotTrajectory.ValidatePlan(plan) then self.Active=nil;return end
-		local motion=tostring(self.Ball:GetAttribute("VTRMotionKind") or "")
-		if motion~="" and motion~="Shot" then FinesseShotTrajectory.MarkInterrupted(plan,motion);self.Active=nil;return end
-		if active.ActionId and self.Ball:GetAttribute("VTRShotActionId")~=active.ActionId then FinesseShotTrajectory.MarkInterrupted(plan,"ActionChanged");self.Active=nil;return end
-		if self.Ball:GetAttribute("VTRGoalkeeperHeld")==true or self.Ball:GetAttribute("VTRGoalkeeperSaving")==true then FinesseShotTrajectory.MarkInterrupted(plan,"Goalkeeper");self.Active=nil;return end
-		active.Age+=dt
-		active.Remaining=math.max(plan.Duration-active.Age,0)
-		local velocity=self.Ball.AssemblyLinearVelocity
-		local horizontal=Vector3.new(velocity.X,0,velocity.Z)
-		if horizontal.Magnitude<4 then FinesseShotTrajectory.MarkInterrupted(plan,"LowSpeed");self.Active=nil;return end
-		local u=math.clamp(active.Age/math.max(plan.Duration,.001),0,1)
-		local actualOffset=(self.Ball.Position-plan.Origin):Dot(plan.Outward)
-		local expectedOffset=FinesseShotTrajectory.SampleOffset(plan,active.Age):Dot(plan.Outward)
-		local desiredLateralVelocity=FinesseShotTrajectory.SampleLateralVelocity(plan,active.Age):Dot(plan.Outward)
-		local currentLateralVelocity=velocity:Dot(plan.Outward)
-		local error=expectedOffset-actualOffset
-		active.MaxObservedOffset=math.max(active.MaxObservedOffset or 0,math.abs(actualOffset))
-		local closing=math.clamp((u-.8)/.2,0,1)
-		local gain=5.8+closing*4.2
-		local damping=.48+closing*.2
-		local correction=desiredLateralVelocity+error*gain-(currentLateralVelocity-desiredLateralVelocity)*damping
-		if math.abs(error)<=math.max(plan.TargetTolerance*.35,.28) and math.abs(desiredLateralVelocity-currentLateralVelocity)<.9 then
-			correction=desiredLateralVelocity
-		end
-		local lateralLimit=math.max(plan.MaximumLateralVelocity,1.5)
-		correction=math.clamp(correction,-lateralLimit,lateralLimit)
-		local withoutLateral=velocity-plan.Outward*currentLateralVelocity
-		local budget=math.sqrt(math.max(Physics.MAX_BALL_SPEED*Physics.MAX_BALL_SPEED-withoutLateral.Magnitude*withoutLateral.Magnitude,0))
-		if budget>0 then
-			correction=math.clamp(correction,-math.min(lateralLimit,budget),math.min(lateralLimit,budget))
-		else
-			correction=0
-		end
-		self.Ball.AssemblyLinearVelocity=withoutLateral+plan.Outward*correction
-		local angular=self.Ball.AssemblyAngularVelocity
-		if angular.Magnitude>65 then self.Ball.AssemblyAngularVelocity=angular.Unit*65 end
-		if active.Age>=plan.Duration+.05 then self.Active=nil end
-		return
-	end
 	active.Remaining -= dt
 	if active.Remaining <= 0 then self.Active = nil;return end
 	local velocity = self.Ball.AssemblyLinearVelocity

@@ -2,6 +2,7 @@
 local VTRPendingPackAnimation = require(script.Parent:WaitForChild("PendingPackAnimationService"))
 local ReplicatedStorage=game:GetService("ReplicatedStorage")
 local HttpService=game:GetService("HttpService")
+local AnalyticsService=game:GetService("AnalyticsService")
 local Catalog=require(ReplicatedStorage.VTR.Shared.Catalog)
 local ClubIdentityConfig=require(ReplicatedStorage.VTR.Shared.ClubIdentityConfig)
 local Schema=require(ReplicatedStorage.VTR.Shared.UIStateSchema)
@@ -18,6 +19,7 @@ local AIPlaystyleResolver=require(ReplicatedStorage.VTR.Shared.AIPlaystyleResolv
 local PlayerCareerConfig=require(ReplicatedStorage.VTR.Shared.PlayerCareerConfig)
 local ClubNameFilterService=require(script.Parent.ClubNameFilterService)
 local LaunchService={};LaunchService.__index=LaunchService
+local function analytics(player:Player,eventName:string,properties:any?)pcall(function()AnalyticsService:LogCustomEvent(player,eventName,1,properties or{})end)end
 local function find(list:any,id:string):any? for _,item in list do if item.Id==id then return item end end;return nil end
 local function has(list:any,value:string):boolean return table.find(list,value)~=nil end
 local function recordItem(profile:any,id:string,kind:string,quantity:number) profile.Inventory=profile.Inventory or {Items={}};for _,item in profile.Inventory.Items do if item.Id==id and item.Kind==kind then item.Quantity+=quantity;return end end;table.insert(profile.Inventory.Items,{Id=id,Kind=kind,Quantity=quantity,AcquiredAt=os.time()}) end
@@ -36,9 +38,27 @@ local function identityDesign(payload:any):(boolean,any)
 end
 local function applyIdentity(target:any,design:any)for key,value in design do target[key]=value end end
 local function autoFill(profile:any)
-	local slots={{"GK","GK"},{"LB","LB"},{"CB1","CB"},{"CB2","CB"},{"RB","RB"},{"CDM","CM"},{"CM1","CM"},{"CM2","CM"},{"LW","LW"},{"ST","ST"},{"RW","RW"}};local used={}
-	for _,slot in slots do local best=nil;for _,card in profile.PlayerCardInventory do if not used[card.Id] and card.Position==slot[2] and (not best or card.Rating>best.Rating) then best=card end end;if not best then for _,card in profile.PlayerCardInventory do if not used[card.Id] and (not best or card.Rating>best.Rating) then best=card end end end;if best then used[best.Id]=true;profile.UIState.SelectedSquad[slot[1]]=best.Name;profile.Squad[slot[1]]=best.Name end end
-	profile.Bench={};profile.Reserves={};local remaining={};for _,card in profile.PlayerCardInventory do if not used[card.Id] then table.insert(remaining,card) end end;table.sort(remaining,function(a,b) return a.Rating>b.Rating end);for index,card in remaining do if index<=7 then profile.Bench[index]=card.Id else table.insert(profile.Reserves,card.Id) end end
+	local slots={{"GK","GK"},{"LB","LB"},{"CB1","CB"},{"CB2","CB"},{"RB","RB"},{"CDM","CM"},{"CM1","CM"},{"CM2","CM"},{"LW","LW"},{"ST","ST"},{"RW","RW"}}
+	local used={}
+	profile.Squad={}
+	profile.UIState.SelectedSquad={}
+	for _,slot in slots do
+		local best=nil
+		for _,card in profile.PlayerCardInventory do if not used[card.Id] and card.Position==slot[2] and (not best or card.Rating>best.Rating) then best=card end end
+		if not best then for _,card in profile.PlayerCardInventory do if not used[card.Id] and (not best or card.Rating>best.Rating) then best=card end end end
+		if best then used[best.Id]=true;profile.UIState.SelectedSquad[slot[1]]=best.Name;profile.Squad[slot[1]]=best.Id end
+	end
+	profile.Bench={};profile.Reserves={}
+	local remaining={}
+	for _,card in profile.PlayerCardInventory do if not used[card.Id] then table.insert(remaining,card) end end
+	table.sort(remaining,function(a,b) return a.Rating>b.Rating end)
+	for index,card in remaining do if index<=7 then profile.Bench[index]=card.Id else table.insert(profile.Reserves,card.Id) end end
+	profile.SquadState=type(profile.SquadState)=="table"and profile.SquadState or{}
+	profile.SquadState.startingXI=table.clone(profile.Squad)
+	profile.SquadState.bench={}
+	for index=1,7 do profile.SquadState.bench["slot"..index]=profile.Bench[index]end
+	profile.SquadState.reserves=table.clone(profile.Reserves)
+	profile.SquadState.transferList=profile.SquadState.transferList or{}
 end
 local function copy(value:any):any
 	if type(value)~="table"then return value end
@@ -137,10 +157,11 @@ local function assignedRef(playstyle:any):any
 	return{PlaystyleId=playstyle.PlaystyleId,Version=playstyle.Version,Name=playstyle.Name}
 end
 
-function LaunchService.new(profiles:any,progression:any,publish:(Player,string,any)->(),inventory:any,packs:any) return setmetatable({Profiles=profiles,Progression=progression,Publish=publish,Inventory=inventory,Packs=packs,RankedProfiles=nil,MatchRuntime=nil},LaunchService) end
+function LaunchService.new(profiles:any,progression:any,publish:(Player,string,any)->(),inventory:any,packs:any) return setmetatable({Profiles=profiles,Progression=progression,Publish=publish,Inventory=inventory,Packs=packs,RankedProfiles=nil,MatchRuntime=nil,TutorialProgress=nil},LaunchService) end
 function LaunchService:SetRankedProfiles(rankedProfiles:any) self.RankedProfiles=rankedProfiles end
 function LaunchService:SetSquads(squads:any) self.Squads=squads end
 function LaunchService:SetMatchRuntime(matchRuntime:any) self.MatchRuntime=matchRuntime end
+function LaunchService:SetTutorialProgress(tutorialProgress:any) self.TutorialProgress=tutorialProgress end
 function LaunchService:_push(player:Player,p:any) if self.Profiles.Save then self.Profiles:Save(player) end;self.Publish(player,"Progression",self.Progression:GetClientData(player));if self.Inventory and self.Inventory.GetClientData then self.Publish(player,"Inventory",self.Inventory:GetClientData(player))end;if self.Packs and self.Packs.GetClientData then self.Publish(player,"PackInventory",self.Packs:GetClientData(player))end;self.Publish(player,"UIState",p.UIState);self.Publish(player,"Currency",{Coins=p.Currency.Coins,Bolts=p.Currency.Bolts,VoltraPoints=p.Currency.VoltraPoints or 0});self.Publish(player,"PlayerProfile",self.Profiles:GetClientData(player)) end
 function LaunchService:Handle(player:Player,action:string,payload:any):(boolean,string,any?)
 	if action=="DeveloperResetProfile"then if not RunService:IsStudio()then return false,"Developer reset is only available in Studio.",nil end;local reset=self.Profiles:ResetProfile(player);if not reset then return false,"Profile reset failed.",nil end;self:_push(player,reset);return true,"Profile reset to fresh launch state. Restart Play to run onboarding.",{Reset=true}
@@ -329,22 +350,58 @@ function LaunchService:Handle(player:Player,action:string,payload:any):(boolean,
 		local tactic=normalizeAIProfile(tacticPayload or payload, p.TeamTactics)
 		local ok,message,data=self.MatchRuntime:ApplyAIBehaviorLive(player, tostring(payload.Side or"Home"), tactic)
 		return ok,message,data
-	elseif action=="SaveTeamTactics"then if payload.PresetId~=nil and not AITacticConfig.IsKnown(payload.PresetId)then return false,"Unknown tactic preset.",nil end;p.TeamTactics=sanitizeTactics(payload);responseMessage="AI tactics saved.";responseData={TeamTactics=p.TeamTactics}
+	elseif action=="SaveTeamTactics"then if payload.PresetId~=nil and not AITacticConfig.IsKnown(payload.PresetId)then return false,"Unknown tactic preset.",nil end;p.TeamTactics=sanitizeTactics(payload);if o.Complete~=true then o.TacticalIdentityConfigured=true;o.TacticalIdentity=tostring(p.TeamTactics.Identity or"Balanced");o.Step=math.max(tonumber(o.Step)or 1,9)end;responseMessage="Tactical identity saved.";responseData={TeamTactics=p.TeamTactics}
 	elseif action=="SetClubName" then if o.Complete or o.StarterPackClaimed then return false,"Club identity is locked.",nil end;local valid,result=cleanClubName(player,payload.Name);if not valid then return false,result,nil end;o.ClubName=result;p.Profile.SelectedClub=result;p.ClubMembership.Name=result;o.Step=math.max(o.Step,2);responseData={Name=result}
 	elseif action=="SetAbbreviation" then local tagOk,tag=cleanClubTag(player,payload.Value);if o.ClubName=="" or o.StarterPackClaimed or not tagOk then return false,tag,nil end;o.Abbreviation=tag;p.ClubMembership.Abbreviation=tag;o.Step=math.max(o.Step,3);responseData={Tag=tag}
 	elseif action=="SetIdentityDesign"then if o.Abbreviation==""or o.StarterPackClaimed then return false,"Club design cannot be changed during this step.",nil end;local valid,design=identityDesign(payload);if not valid then return false,design,nil end;applyIdentity(o,design);applyIdentity(p.ClubMembership,design);o.IdentityConfigured=true;o.Step=math.max(o.Step,5)
 	elseif action=="SaveClubIdentity"then local nameOk,name=cleanClubName(player,payload.Name);local tagOk,abbreviation=cleanClubTag(player,payload.Abbreviation);if not nameOk then return false,name,nil end;if not tagOk then return false,abbreviation,nil end;local designOk,design=identityDesign(payload);if not designOk then return false,design,nil end;p.ClubMembership.ClubId=p.ClubMembership.ClubId~=""and p.ClubMembership.ClubId or("identity_"..player.UserId);p.ClubMembership.Name=name;p.ClubMembership.Abbreviation=abbreviation;p.ClubMembership.Role=p.ClubMembership.Role=="FREE AGENT"and"FOUNDER"or p.ClubMembership.Role;p.ClubMembership.Members=math.max(1,p.ClubMembership.Members or 0);p.ClubMembership.Reputation=p.ClubMembership.Reputation=="UNRANKED"and"ROOKIE"or p.ClubMembership.Reputation;applyIdentity(p.ClubMembership,design);p.Profile.SelectedClub=name;responseMessage="Club identity saved."
 	elseif action=="SetColors" then local primary=find(Catalog.ColorPresets,payload.Primary);local secondary=find(Catalog.ColorPresets,payload.Secondary);if not primary or not secondary or primary.Id==secondary.Id or o.Abbreviation=="" or o.StarterPackClaimed then return false,"Choose two different preset colors.",nil end;o.PrimaryColor=primary.Id;o.SecondaryColor=secondary.Id;p.ClubMembership.PrimaryColor=primary.Id;p.ClubMembership.SecondaryColor=secondary.Id;o.Step=math.max(o.Step,4)
 	elseif action=="SetKitStyle" then local style=find(Catalog.StarterKitStyles,payload.Id);if not style or o.PrimaryColor=="" or o.StarterPackClaimed then return false,"Invalid starter kit style.",nil end;o.KitStyle=style.Id;p.ClubMembership.KitStyle=style.Id;o.Step=math.max(o.Step,5)
-	elseif action=="ClaimStarterPack" then if o.ClubName=="" or o.Abbreviation==""or not o.IdentityConfigured or o.PrimaryColor=="" or o.SecondaryColor==""or o.AccentColor==""or o.BadgeShape==""or o.BadgeSymbol==""or o.KitStyle=="" or o.StarterPackClaimed then return false,"Starter pack unavailable.",nil end;if not self.Inventory:AddPack(player,"starter_launch",Catalog.Packs.starter_launch.Name,"Onboarding",1) then return false,"Starter pack grant failed.",nil end;o.StarterPackClaimed=true;o.Step=6
+	elseif action=="ClaimStarterPack" then if o.ClubName=="" or o.Abbreviation==""or not o.IdentityConfigured or o.PrimaryColor=="" or o.SecondaryColor==""or o.AccentColor==""or o.BadgeShape==""or o.BadgeSymbol==""or o.KitStyle=="" or o.StarterPackClaimed then return false,"Starter pack unavailable.",nil end;if not self.Inventory:AddPack(player,"starter_launch",Catalog.Packs.starter_launch.Name,"Onboarding",1) then return false,"Starter pack grant failed.",nil end;o.StarterPackClaimed=true;o.Step=6;analytics(player,"club_identity_completed",{Step=6})
 	elseif action=="OpenStarterPack" then
 		if not o.StarterPackClaimed or o.StarterPackOpened then return false,"Starter pack cannot be opened.",nil end;if not self.Inventory:ConsumePack(player,"starter_launch") then return false,"Starter pack missing.",nil end
 		local reveals={};local required={"GK","LB","CB","CB","RB","CM","CM","CM","LW","ST","RW"};local usedPlayers={}
 		for _,position in required do local candidates={};for _,definition in PlayerDatabase.Pools.Starter do if definition.bestPosition==position and not usedPlayers[definition.playerId] then table.insert(candidates,definition) end end;local definition=candidates[math.random(1,#candidates)];usedPlayers[definition.playerId]=true;local added,instance=self.Inventory:AddCard(player,definition);if added and instance then table.insert(reveals,instance);recordItem(p,instance.cardInstanceId,"PlayerCard",1) end end
 		while #reveals<18 do local pool=math.random(1,100)<=94 and PlayerDatabase.Pools.Starter or PlayerDatabase.Pools.Rare;local definition=pool[math.random(1,#pool)];if not usedPlayers[definition.playerId] then usedPlayers[definition.playerId]=true;local added,instance=self.Inventory:AddCard(player,definition);if added and instance then table.insert(reveals,instance);recordItem(p,instance.cardInstanceId,"PlayerCard",1) end end end
-		local bestRating=0;for _,card in reveals do bestRating=math.max(bestRating,math.floor(tonumber(card.Rating or card.overall)or 0))end;if self.RankedProfiles and self.RankedProfiles.RecordPackRating then self.RankedProfiles:RecordPackRating(player,bestRating)end;autoFill(p);o.StarterPackOpened=true;o.SquadFilled=true;o.ObjectivesActivated=true;o.Step=8;for _,objective in p.Objectives do if objective.groupId=="starter_journey" then if objective.objectiveId=="build_first_xi" then objective.progress=11;objective.status="claimable" elseif objective.objectiveId=="open_first_pack" then objective.progress=1 end elseif objective.status=="locked" then objective.status=objective.progress>=objective.target and "claimable" or "active" end end;self:_push(player,p);return true,"Starter pack opened and best XI selected.",reveals
-	elseif action=="AutoFillSquad" then if not o.StarterPackOpened then return false,"Open the starter pack first.",nil end;autoFill(p);o.SquadFilled=true
-	elseif action=="CompleteOnboarding" then if not o.SquadFilled or not o.ObjectivesActivated or o.ClubName=="" or o.Abbreviation=="" or o.PrimaryColor=="" or o.SecondaryColor==""or o.AccentColor==""or o.KitStyle=="" then return false,"Onboarding requirements are incomplete.",nil end;o.Complete=true;o.Step=10;p.OnboardingCompleted=true;p.ClubMembership.ClubId=p.ClubMembership.ClubId~=""and p.ClubMembership.ClubId or("identity_"..player.UserId);p.ClubMembership.Role="FOUNDER";p.ClubMembership.Members=math.max(1,p.ClubMembership.Members or 0);p.ClubMembership.Reputation="ROOKIE"
+		local bestRating=0
+		for _,card in reveals do bestRating=math.max(bestRating,math.floor(tonumber(card.Rating or card.overall)or 0))end
+		if self.RankedProfiles and self.RankedProfiles.RecordPackRating then self.RankedProfiles:RecordPackRating(player,bestRating)end
+		local built=false
+		if self.Squads and self.Squads.AutoBuildSquad then local accepted=self.Squads:AutoBuildSquad(player);built=accepted==true end
+		if not built then autoFill(p)end
+		local filled=0
+		for _,slot in {"GK","LB","CB1","CB2","RB","CDM","CM1","CM2","LW","ST","RW"}do if p.Squad[slot]then filled+=1 end end
+		if filled<11 then autoFill(p);filled=0;for _,slot in {"GK","LB","CB1","CB2","RB","CDM","CM1","CM2","LW","ST","RW"}do if p.Squad[slot]then filled+=1 end end end
+		o.StarterPackOpened=true;o.SquadFilled=filled==11;o.ObjectivesActivated=true;o.Step=8
+		for _,objective in p.Objectives do if objective.groupId=="starter_journey" then if objective.objectiveId=="build_first_xi" then objective.progress=filled;objective.status=filled>=11 and"claimable"or"active" elseif objective.objectiveId=="open_first_pack" then objective.progress=1 end elseif objective.status=="locked" then objective.status=objective.progress>=objective.target and "claimable" or "active" end end
+		analytics(player,"starter_pack_opened",{Cards=#reveals,BestOverallBand=math.floor(bestRating/5)*5});self:_push(player,p)
+		if filled<11 then return false,"Starter cards opened, but the automatic Starting XI could not be completed.",reveals end
+		return true,"Starter pack opened and a valid Starting XI was selected automatically.",reveals
+	elseif action=="AutoFillSquad" then
+		if not o.StarterPackOpened then return false,"Open the starter pack first.",nil end
+		local built=false
+		if self.Squads and self.Squads.AutoBuildSquad then local accepted=self.Squads:AutoBuildSquad(player);built=accepted==true end
+		if not built then autoFill(p)end
+		o.SquadFilled=true
+	elseif action=="AcknowledgeDivisionIntroduction"then if o.StarterTransferCompleted~=true and o.StarterTransferSelected~=true then return false,"Choose your starter transfer first.",nil end;o.DivisionIntroduced=true;o.DivisionIntroductionAcknowledged=true;o.Step=14;responseMessage="Division 10 introduction acknowledged."
+	elseif action=="CompleteOnboarding" then
+		if not o.SquadFilled or not o.ObjectivesActivated or o.TacticalIdentityConfigured~=true or o.ClubFoundationMatchCompleted~=true or(o.StarterTransferCompleted~=true and o.StarterTransferSelected~=true)or(o.DivisionIntroduced~=true and o.DivisionIntroductionAcknowledged~=true)or o.ClubName=="" or o.Abbreviation=="" or o.PrimaryColor=="" or o.SecondaryColor==""or o.AccentColor==""or o.KitStyle=="" then return false,"Club foundation requirements are incomplete.",nil end
+		local firstCompletion=o.Complete~=true
+		local membership={ClubId=p.ClubMembership.ClubId,Role=p.ClubMembership.Role,Members=p.ClubMembership.Members,Reputation=p.ClubMembership.Reputation}
+		o.StarterTransferCompleted=true
+		o.DivisionIntroduced=true
+		p.ClubMembership.ClubId=p.ClubMembership.ClubId~=""and p.ClubMembership.ClubId or("identity_"..player.UserId)
+		p.ClubMembership.Role="FOUNDER"
+		p.ClubMembership.Members=math.max(1,p.ClubMembership.Members or 0)
+		p.ClubMembership.Reputation="ROOKIE"
+		if self.TutorialProgress then
+			local completed,message,state=self.TutorialProgress:CompleteOnboarding(player)
+			if not completed then for key,value in membership do p.ClubMembership[key]=value end return false,message,state end
+			responseData={Tutorial=state}
+		else
+			o.Complete=true;o.Step=15;p.OnboardingCompleted=true;p.PlayabilityProgress.ClubFoundationCompleted=true
+		end
+		if firstCompletion then analytics(player,"club_foundation_completed",{Step=15})end
 	elseif action=="ClaimInbox" then local reward=find(p.RewardsInbox,payload.Id);if not reward or reward.Claimed then return false,"Reward unavailable.",nil end;reward.Claimed=true;if reward.Id=="launch_welcome" then p.Currency.Coins+=500;p.Currency.Bolts+=50 end;setObjectiveProgress(p,"claim_daily_reward",1)
 	elseif action=="OpenPack" then local opened,result=self.Packs:Open(player,payload.PackInstanceId or payload.Id);if not opened then return false,result,nil end;local reveals=result::any;for _,instance in reveals do instance.location="club";instance.Location="club";instance.RosterLocation="Club";recordItem(p,instance.cardInstanceId,"PlayerCard",1) end;setObjectiveProgress(p,"open_first_pack",1);local squadSnapshot=nil;if self.Squads and self.Squads.GetSquad then squadSnapshot=self.Squads:GetSquad(player);if squadSnapshot then self.Publish(player,"Squad",squadSnapshot)end end;self:_push(player,p);return true,"Pack opened on server.",reveals
 	elseif action=="BuyCoins" then local bundle=Catalog.CoinBundles[payload.Id or payload.BundleId];if not bundle then return false,"Unknown coin bundle.",nil end;p.Currency.Coins=math.min(EconomyConfig.MaximumCoins,p.Currency.Coins+(bundle.Coins or 0));recordItem(p,bundle.Id,"Currency",bundle.Coins or 0);self:_push(player,p);return true,(bundle.Coins or 0).." coins added.",{Coins=p.Currency.Coins,Bundle=bundle.Id,Robux=bundle.Robux,ProductId=bundle.ProductId}

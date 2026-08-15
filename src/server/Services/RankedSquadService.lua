@@ -1,6 +1,6 @@
 --!strict
 local ReplicatedStorage=game:GetService("ReplicatedStorage")
-local PlayerDatabase=require(script.Parent.Parent.Data.PlayerDatabase)
+local CardInstanceFactory=require(script.Parent.Parent.Data.CardInstanceFactory)
 local ClubIdentityConfig=require(ReplicatedStorage.VTR.Shared.ClubIdentityConfig)
 local FormationConfig=require(ReplicatedStorage.VTR.Shared.FormationConfig)
 local AIPlayerInstructionConfig=require(ReplicatedStorage.VTR.Shared.AIPlayerInstructionConfig)
@@ -22,7 +22,7 @@ local POSITION_ALIASES={
 
 local function findCard(profile:any,reference:any):any?
 	if type(reference)~="string"then return nil end
-	for _,card in profile.PlayerCardInventory or{}do if card.Id==reference or card.cardInstanceId==reference then return card end end
+	for _,card in profile.PlayerCardInventory or{}do if card.Id==reference or card.cardInstanceId==reference or card.Name==reference or card.displayName==reference then return card end end
 	return nil
 end
 
@@ -41,7 +41,7 @@ local function matchdayIdentity(card:any):string
 end
 
 local function matchPlayer(card:any,meta:any?):any?
-	local definition=PlayerDatabase.Get(card.playerId or card.PlayerId or"");if not definition then return nil end
+	local definition=CardInstanceFactory.GetDetails(card);if not definition then return nil end
 	local result=table.clone(definition);result.appearance=table.clone(definition.appearance or card.appearance or{});result.mainStats=table.clone(definition.mainStats or{});result.detailedStats=table.clone(definition.detailedStats or{});result.cardInstanceId=card.cardInstanceId or card.Id;result.Id=result.cardInstanceId;result.PlayerId=definition.playerId;result.Rating=definition.overall;result.MainStats=table.clone(result.mainStats);return CardProgressionResolver.Resolve(result,meta)
 end
 

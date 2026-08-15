@@ -305,8 +305,8 @@ local function scoreboardModeTitle(data: any, playMode: boolean): string
 	local setup = type(data.Setup) == "table" and data.Setup or {}
 	if playMode then return playSideMode(data.HomeLineup, data.AwayLineup, setup.TeamSize or data.TeamSize) .. " MATCH" end
 	if data.Ranked == true or setup.Ranked == true then return "RANKED MATCH" end
-	if setup.WorldCup == true or data.WorldCup == true then return "WORLD CUP MATCH" end
-	if setup.CampaignAscension == true then return "ASCENSION MATCH" end
+	if setup.WorldCup == true or data.WorldCup == true then return "GLOBAL NATIONS CUP MATCH" end
+	if setup.CampaignAscension == true then return "CLUB LEAGUE MATCH" end
 	if data.PracticeMode == true then return "PRACTICE MATCH" end
 	return "FRIENDLY MATCH"
 end
@@ -2081,36 +2081,57 @@ function Controller:ShowPauseQueue(playerName:string,queued:boolean)
 end
 
 function Controller:ShowSubstitution(payload:any)
-	if self.SubstitutionBanner then self.SubstitutionBanner:Destroy();self.SubstitutionBanner=nil end
-	local overlay=Instance.new("Frame")
+	if self.SubstitutionBanner and self.SubstitutionBanner.Parent then
+		self.SubstitutionPresentationQueue=self.SubstitutionPresentationQueue or{}
+		table.insert(self.SubstitutionPresentationQueue,payload)
+		return
+	elseif self.SubstitutionBanner then
+		self.SubstitutionBanner:Destroy();self.SubstitutionBanner=nil
+	end
+	local overlay=Instance.new("CanvasGroup")
 	overlay.Name="SubstitutionBanner"
 	overlay.AnchorPoint=Vector2.new(.5,0)
-	overlay.Position=UDim2.new(.5,0,0,88)
-	overlay.Size=UDim2.fromOffset(560,92)
+	overlay.Position=UDim2.new(.5,0,0,54)
+	overlay.Size=UDim2.fromOffset(650,126)
 	overlay.BackgroundColor3=Theme.Colors.Black
-	overlay.BackgroundTransparency=.1
+	overlay.BackgroundTransparency=.04
 	overlay.BorderSizePixel=0
-	overlay.ZIndex=52
+	overlay.GroupTransparency=1
+	overlay.ZIndex=152
 	overlay.Parent=self.Gui
-	corner(overlay,10);stroke(overlay,Theme.Colors.Electric,.35)
+	corner(overlay,12);local outerStroke=stroke(overlay,Theme.Colors.Electric,.12);outerStroke.Thickness=2;glassGradient(overlay,"SubstitutionGradient",8)
 	self.SubstitutionBanner=overlay
-	local tag=label(overlay,"SUBSTITUTION",UDim2.fromOffset(18,9),UDim2.new(1,-36,0,16),9);tag.TextColor3=Theme.Colors.Electric;tag.TextXAlignment=Enum.TextXAlignment.Center
-	local outCard=panel(overlay,UDim2.fromOffset(24,30),UDim2.fromOffset(230,46));outCard.ZIndex=53;outCard.BackgroundTransparency=.18
-	local inCard=panel(overlay,UDim2.new(1,-254,0,30),UDim2.fromOffset(230,46));inCard.ZIndex=53;inCard.BackgroundTransparency=.18
-	local outLabel=label(outCard,"OUT  "..string.upper(tostring(payload.Outgoing or"PLAYER")),UDim2.fromOffset(12,8),UDim2.new(1,-24,0,28),11);outLabel.TextColor3=Color3.fromHex("FF6975")
-	local inLabel=label(inCard,"IN  "..string.upper(tostring(payload.Incoming or"PLAYER")),UDim2.fromOffset(12,8),UDim2.new(1,-24,0,28),11);inLabel.TextColor3=Theme.Colors.Electric
-	local arrow=label(overlay,"⇄",UDim2.new(.5,-22,0,34),UDim2.fromOffset(44,38),28);arrow.TextXAlignment=Enum.TextXAlignment.Center;arrow.TextColor3=Theme.Colors.White
-	local flip=Instance.new("UIScale");flip.Scale=.18;flip.Parent=arrow
-	TweenService:Create(flip,TweenInfo.new(.32,Enum.EasingStyle.Back,Enum.EasingDirection.Out),{Scale=1}):Play()
-	local outScale=Instance.new("UIScale");outScale.Parent=outCard
-	local inScale=Instance.new("UIScale");inScale.Scale=.75;inScale.Parent=inCard
-	TweenService:Create(outScale,TweenInfo.new(.22,Enum.EasingStyle.Quad,Enum.EasingDirection.InOut),{Scale=.86}):Play()
-	task.delay(.18,function()if inScale.Parent then TweenService:Create(inScale,TweenInfo.new(.28,Enum.EasingStyle.Back,Enum.EasingDirection.Out),{Scale=1}):Play()end end)
-	task.delay(2.35,function()
+	local side=string.upper(tostring(payload.Side or"HOME"))
+	local stoppage=string.upper(string.gsub(tostring(payload.Stoppage or"STOPPAGE"),"(%l)(%u)","%1 %2"))
+	local tag=label(overlay,side.." TEAM  /  SUBSTITUTION",UDim2.fromOffset(22,10),UDim2.new(.55,-22,0,18),10);tag.TextColor3=Theme.Colors.Electric;tag.Font=Theme.Fonts.Strong
+	local timing=label(overlay,"CHANGE MADE AT "..stoppage,UDim2.new(.55,0,0,10),UDim2.new(.45,-22,0,18),8);timing.TextColor3=Theme.Colors.Silver;timing.TextXAlignment=Enum.TextXAlignment.Right
+	local outCard=panel(overlay,UDim2.fromOffset(-28,36),UDim2.fromOffset(274,72));outCard.ZIndex=153;outCard.BackgroundTransparency=.08
+	local inCard=panel(overlay,UDim2.new(1,28,0,36),UDim2.fromOffset(274,72));inCard.AnchorPoint=Vector2.new(1,0);inCard.ZIndex=153;inCard.BackgroundTransparency=.08
+	local function playerCard(card:Frame,status:string,name:string,number:any,position:any,color:Color3)
+		local accent=Instance.new("Frame");accent.BackgroundColor3=color;accent.BorderSizePixel=0;accent.Size=UDim2.fromOffset(5,72);accent.ZIndex=155;accent.Parent=card;corner(accent,4)
+		local numberDisc=Instance.new("Frame");numberDisc.AnchorPoint=Vector2.new(0,.5);numberDisc.BackgroundColor3=color;numberDisc.BorderSizePixel=0;numberDisc.Position=UDim2.fromOffset(18,36);numberDisc.Size=UDim2.fromOffset(46,46);numberDisc.ZIndex=155;numberDisc.Parent=card;corner(numberDisc,23)
+		local numberLabel=label(numberDisc,tostring(number or 0),UDim2.fromScale(0,0),UDim2.fromScale(1,1),19);numberLabel.TextXAlignment=Enum.TextXAlignment.Center;numberLabel.TextColor3=Theme.Colors.Black;numberLabel.ZIndex=156
+		local statusLabel=label(card,status,UDim2.fromOffset(78,10),UDim2.new(1,-90,0,16),9);statusLabel.TextColor3=color;statusLabel.Font=Theme.Fonts.Strong
+		local nameLabel=label(card,string.upper(name),UDim2.fromOffset(78,27),UDim2.new(1,-90,0,25),15);nameLabel.TextTruncate=Enum.TextTruncate.AtEnd
+		local positionLabel=label(card,string.upper(tostring(position or"--")),UDim2.fromOffset(78,52),UDim2.new(1,-90,0,13),7);positionLabel.TextColor3=Theme.Colors.Silver
+	end
+	playerCard(outCard,"PLAYER OFF",tostring(payload.Outgoing or"PLAYER"),payload.OutgoingNumber,payload.OutgoingPosition,Color3.fromHex("FF6975"))
+	playerCard(inCard,"PLAYER ON",tostring(payload.Incoming or"PLAYER"),payload.IncomingNumber,payload.IncomingPosition,Theme.Colors.Electric)
+	local arrow=label(overlay,"→",UDim2.new(.5,-38,0,48),UDim2.fromOffset(76,48),34);arrow.TextXAlignment=Enum.TextXAlignment.Center;arrow.TextColor3=Theme.Colors.White;arrow.ZIndex=157
+	local flip=Instance.new("UIScale");flip.Scale=.2;flip.Parent=arrow
+	TweenService:Create(overlay,TweenInfo.new(.22,Enum.EasingStyle.Quad,Enum.EasingDirection.Out),{GroupTransparency=0,Position=UDim2.new(.5,0,0,76)}):Play()
+	TweenService:Create(outCard,TweenInfo.new(.34,Enum.EasingStyle.Back,Enum.EasingDirection.Out),{Position=UDim2.fromOffset(18,36)}):Play()
+	TweenService:Create(inCard,TweenInfo.new(.34,Enum.EasingStyle.Back,Enum.EasingDirection.Out),{Position=UDim2.new(1,-18,0,36)}):Play()
+	TweenService:Create(flip,TweenInfo.new(.34,Enum.EasingStyle.Back,Enum.EasingDirection.Out),{Scale=1}):Play()
+	task.delay(3.05,function()
 		if self.SubstitutionBanner==overlay then
-			TweenService:Create(overlay,TweenInfo.new(.22),{BackgroundTransparency=1,Position=UDim2.new(.5,0,0,64)}):Play()
-			overlay:Destroy()
-			self.SubstitutionBanner=nil
+			TweenService:Create(overlay,TweenInfo.new(.24,Enum.EasingStyle.Quad,Enum.EasingDirection.In),{GroupTransparency=1,Position=UDim2.new(.5,0,0,52)}):Play()
+			task.delay(.25,function()
+				if self.SubstitutionBanner~=overlay then return end
+				overlay:Destroy();self.SubstitutionBanner=nil
+				local queued=self.SubstitutionPresentationQueue and table.remove(self.SubstitutionPresentationQueue,1)or nil
+				if queued then task.defer(function()if self.Gui and self.Gui.Parent then self:ShowSubstitution(queued)end end)end
+			end)
 		end
 	end)
 end
@@ -2374,6 +2395,12 @@ function Controller:SetPaused(paused: boolean, cameraController: any, onReturn: 
 		local stamina=tonumber(entry.Stamina or entry.stamina or 100)or 100
 		local energyTrack=Instance.new("Frame");energyTrack.BackgroundColor3=Theme.Colors.Gunmetal;energyTrack.BackgroundTransparency=.1;energyTrack.BorderSizePixel=0;energyTrack.Position=UDim2.new(0,6,1,-5);energyTrack.Size=UDim2.new(1,-12,0,3);energyTrack.ZIndex=102;energyTrack.Parent=card;corner(energyTrack,2)
 		local energyFill=Instance.new("Frame");energyFill.BackgroundColor3=stamina<45 and Theme.Colors.Warning or Theme.Colors.Electric;energyFill.BorderSizePixel=0;energyFill.Size=UDim2.fromScale(math.clamp(stamina/100,0,1),1);energyFill.ZIndex=103;energyFill.Parent=energyTrack;corner(energyFill,2)
+		if entry.Used==true or entry.Pending==true then
+			card:SetAttribute("VTRSubstitutionUnavailable",true)
+			card.BackgroundTransparency=.42
+			cardStroke.Color=entry.Pending==true and Theme.Colors.Warning or Theme.Colors.Silver
+			local stateLabel=label(card,entry.Pending==true and"QUEUED"or"USED",UDim2.fromScale(0,.36),UDim2.new(1,0,0,22),9);stateLabel.TextXAlignment=Enum.TextXAlignment.Center;stateLabel.TextColor3=entry.Pending==true and Theme.Colors.Warning or Theme.Colors.Silver;stateLabel.ZIndex=106
+		end
 		if onClick then card.Activated:Connect(function()onClick(entry)end)end
 		return card
 	end
@@ -2694,6 +2721,7 @@ function Controller:SetPaused(paused: boolean, cameraController: any, onReturn: 
 				end
 			end
 			card.InputBegan:Connect(function(input)
+				if card:GetAttribute("VTRSubstitutionUnavailable")==true then return end
 				if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
 					disconnectDrag();clearHover();dragging=true;startPos=card.Position;startParent=card.Parent::GuiObject
 					local pointer=pointerPosition(input);local abs=card.AbsolutePosition;dragOffset=pointer-abs
@@ -3451,7 +3479,7 @@ function Controller:ShowResult(payload: any, onReturn: () -> ())
 			local reducedMotion=workspace:GetAttribute("VTRReducedMotion")==true
 			local reward=panel(overlay,UDim2.new(.08,0,.88,-8),UDim2.new(.84,0,0,170));reward.AnchorPoint=Vector2.new(0,1);reward.ZIndex=70;reward.BackgroundTransparency=.05
 			local rewardScale=Instance.new("UIScale");rewardScale.Scale=reducedMotion and 1 or .7;rewardScale.Parent=reward
-			local division=tostring(rewardData.Division or"VOLTRA ASCENSION")
+			local division=tostring(rewardData.Division or"CLUB LEAGUE")
 			local summary=division.."  /  +"..tostring(rewardData.LeaguePoints or 0).." PTS  /  "..tostring(rewardData.SeasonPoints or 0).." SEASON PTS  /  "..tostring(rewardData.SeasonStars or 0).." STARS"
 			local heading=label(reward,summary,UDim2.fromOffset(14,6),UDim2.new(1,-28,0,18),9);heading.TextColor3=Theme.Colors.Electric;heading.TextXAlignment=Enum.TextXAlignment.Center;heading.TextTruncate=Enum.TextTruncate.AtEnd
 			local stars=type(rewardData.Stars)=="table"and rewardData.Stars or{}
@@ -3477,7 +3505,7 @@ function Controller:ShowResult(payload: any, onReturn: () -> ())
 			if (tonumber(rewardData.ProjectXP)or 0)>0 then footer..="  /  PROJECT +"..tostring(rewardData.ProjectXP).." XP"end
 			if rewardData.ProjectMilestone then footer..="  /  PROJECT NODE "..tostring(rewardData.ProjectMilestone)end
 			local starMilestones=type(rewardData.StarMilestones)=="table"and rewardData.StarMilestones or{};if #starMilestones>0 then footer..="  /  STAR REWARD "..tostring(starMilestones[#starMilestones].Stars)end
-			footer..="  /  "..string.upper(tostring(rewardData.NextCTA or"RETURN TO ASCENSION"))
+			footer..="  /  "..string.upper(tostring(rewardData.NextCTA or"RETURN TO CLUB"))
 			local footerLabel=label(reward,footer,UDim2.fromOffset(14,122),UDim2.new(1,-28,0,38),8);footerLabel.TextColor3=Theme.Colors.Silver;footerLabel.TextXAlignment=Enum.TextXAlignment.Center;footerLabel.TextWrapped=true
 			if not reducedMotion then TweenService:Create(rewardScale,TweenInfo.new(.32,Enum.EasingStyle.Back,Enum.EasingDirection.Out),{Scale=1}):Play()end
 		else

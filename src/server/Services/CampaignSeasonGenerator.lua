@@ -2,6 +2,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.VTR.Shared.CampaignAscensionConfig)
+local ClubLeagueTable = require(ReplicatedStorage.VTR.Shared.ClubLeagueTable)
 local TeamDatabase = require(script.Parent.Parent.Data.TeamDatabase)
 
 local Generator = {}
@@ -151,7 +152,7 @@ function Generator.Seed(userId: number, seasonId: string, divisionId: string): n
 	return hash(tostring(userId) .. ":" .. seasonId .. ":" .. divisionId)
 end
 
-function Generator.CreateSeason(userId: number, divisionIndex: number, seasonNumber: number, ownTeamId: string?): any?
+function Generator.CreateSeason(userId: number, divisionIndex: number, seasonNumber: number, ownTeamId: string?, ownOverall: number?, ownClubName: string?): any?
 	local division = Config.GetDivision(divisionIndex)
 	if not division then return nil end
 	local seasonId = string.format("asc_%d_%s_%d", userId, division.Id, seasonNumber)
@@ -160,14 +161,31 @@ function Generator.CreateSeason(userId: number, divisionIndex: number, seasonNum
 	local pool = candidatePool(division, ownTeamId, false)
 	local chosen = chooseTeams(random, pool, Config.LeagueFixtureCount)
 	if #chosen ~= Config.LeagueFixtureCount then return nil end
+	local userClubId = "user_club:" .. tostring(userId)
+	local participants = { { ClubId = userClubId, ClubName = tostring(ownClubName or "YOUR CLUB"), Abbreviation = "YOU", Overall = math.clamp(math.floor(tonumber(ownOverall) or division.MinOverall), 1, 99), IsUser = true } }
+	local teamLookup = {}
+	for _, team in chosen do
+		teamLookup[team.teamId] = team
+		table.insert(participants, { ClubId = team.teamId, ClubName = team.teamName, Abbreviation = team.logo, Overall = team.overall, IsUser = false })
+	end
+	local leagueTable = ClubLeagueTable.Create(participants, seed)
 	local usedTeams = {}
 	local usedIdentities = {}
 	local fixtures = {}
-	for index, team in chosen do
+	for index, matchday in leagueTable.Matchdays do
+		if index > Config.LeagueFixtureCount then break end
+		local scheduled = nil
+		for _, candidate in matchday.Fixtures do if candidate.HomeClubId == userClubId or candidate.AwayClubId == userClubId then scheduled = candidate break end end
+		local opponentId = scheduled and (scheduled.HomeClubId == userClubId and scheduled.AwayClubId or scheduled.HomeClubId) or chosen[index].teamId
+		local team = teamLookup[opponentId]
+		if not team then return nil end
 		usedTeams[team.teamId] = true
 		local identity = pickIdentity(random, usedIdentities, false)
 		local objective = objectiveFor(random, identity, nil)
-		table.insert(fixtures, fixtureFrom(team, identity, objective, seasonId, division, index, "league"))
+		local fixture = fixtureFrom(team, identity, objective, seasonId, division, index, "league")
+		fixture.LeagueFixtureId = scheduled.FixtureId
+		fixture.IsHome = scheduled.HomeClubId == userClubId
+		table.insert(fixtures, fixture)
 	end
 	local finalPool = candidatePool(division, ownTeamId, true, usedTeams)
 	if #finalPool == 0 then finalPool = candidatePool(division, ownTeamId, false, usedTeams) end
@@ -181,6 +199,7 @@ function Generator.CreateSeason(userId: number, divisionIndex: number, seasonNum
 		Status = "Preseason", StartedAt = os.time(), UpdatedAt = os.time(), ScoutingFocus = nil, ScoutingLocked = false,
 		ScoutingQualityBonus = 0, ScoutingRerollsUsed = 0, Points = 0, Wins = 0, Draws = 0, Losses = 0,
 		GoalsFor = 0, GoalsAgainst = 0, LeagueFixtures = fixtures, RecoveryFixtures = {}, PromotionFinal = final,
+		UserClubId = userClubId, LeagueTable = leagueTable, LeaguePosition = 1, RivalClubId = chosen[(seed % #chosen) + 1].teamId,
 		CurrentFixtureId = fixtures[1].FixtureId, LeagueFixturesCompleted = 0, RecoveryPoints = 0, PromotionFinalAttempts = 0,
 		Stars = 0, ClaimedStarMilestones = {}, PendingProjectUpgrade = nil, PendingPromotionChoice = nil, RewardLedger = {},
 		ProjectDecision = nil,
@@ -221,7 +240,7 @@ end
 
 function Generator.CreateMasteryFixtures(userId: number, contractId: string, masteryWeek: string, squadOverall: number, ownTeamId: string?): { any }?
 	local definition = Config.MasteryContracts[contractId]
-	local division = Config.GetDivision(6)
+	local division = Config.GetDivision(#Config.Divisions)
 	if not definition or not division then return nil end
 	local seed = hash(string.format("mastery:%d:%s:%s:%d", userId, masteryWeek, contractId, math.floor(squadOverall)))
 	local random = Random.new(seed)

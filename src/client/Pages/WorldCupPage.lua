@@ -71,7 +71,7 @@ local function vtrWorldCupRequire2xPass(context:any?):boolean
 	end)
 
 	if context and context.Toast then
-		context.Toast({Title="WORLD CUP",Message="2x match simulation speed requires the 2x Speed pass.",Kind="Info"})
+		context.Toast({Title="GLOBAL NATIONS CUP",Message="2x match simulation speed requires the 2x Speed pass.",Kind="Info"})
 	end
 
 	return false
@@ -203,15 +203,15 @@ local function renderWorldCupTicker(parent:Instance,state:any)
 	local overlay=Panel.new({Name="TournamentTickerOverlay",Position=UDim2.fromScale(0,0),Size=UDim2.fromScale(1,1)})
 	overlay.ZIndex=30
 	overlay.Parent=parent
-	local title=text(overlay,"WORLD CUP LIVE",UDim2.fromOffset(18,14),UDim2.new(1,-36,0,30),22,Theme.Colors.White,Theme.Fonts.Display);title.ZIndex=31
+	local title=text(overlay,"GLOBAL NATIONS CUP LIVE",UDim2.fromOffset(18,14),UDim2.new(1,-36,0,30),22,Theme.Colors.White,Theme.Fonts.Display);title.ZIndex=31
 	local day=tonumber(state.GroupMatchIndex)or 1
 	local stage=tostring(state.Stage or"GROUP")
 	local sub=text(overlay,string.format("GAMEDAY %d  /  %s SIMULATION FEED",math.clamp(day,1,3),string.upper(stage)),UDim2.fromOffset(20,46),UDim2.new(1,-40,0,20),9,Theme.Colors.Electric,Theme.Fonts.Strong);sub.ZIndex=31
 	local ticker=Instance.new("Frame");ticker.Name="TickerStrip";ticker.BackgroundColor3=Theme.Colors.Black;ticker.BackgroundTransparency=.08;ticker.BorderSizePixel=0;ticker.Position=UDim2.fromOffset(18,78);ticker.Size=UDim2.new(1,-36,0,42);ticker.ZIndex=31;ticker.Parent=overlay;corner(ticker,6)
 	local latest=type(state.News)=="table"and state.News[1]or nil
 	local function newsHeadline(item:any):string
-		if type(item)=="table"then return tostring(item.Headline or item.Title or"World Cup update")end
-		return tostring(item or"World Cup update")
+		if type(item)=="table"then return tostring(item.Headline or item.Title or"Global Nations Cup update")end
+		return tostring(item or"Global Nations Cup update")
 	end
 	local function newsSummary(item:any):string
 		if type(item)=="table"then return tostring(item.Description or item.Summary or item.Headline or item.Title or"Match details are still coming in.")end
@@ -350,7 +350,7 @@ local function renderBracket(parent:Instance,state:any)
 		label.TextWrapped=false
 	end
 	local cupIcon=Instance.new("ImageLabel");cupIcon.Name="WorldCupIcon";cupIcon.BackgroundTransparency=1;cupIcon.Image=WORLD_CUP_ICON;cupIcon.AnchorPoint=Vector2.new(.5,0);cupIcon.Position=UDim2.new(.5,0,0,45);cupIcon.Size=UDim2.fromOffset(52,52);cupIcon.ZIndex=5;cupIcon.Parent=canvas
-	local finalTitle=text(canvas,"WORLD CUP FINAL",UDim2.new(.425,0,0,105),UDim2.new(.15,0,0,28),15,Theme.Colors.Electric,Theme.Fonts.Display);finalTitle.TextXAlignment=Enum.TextXAlignment.Center
+	local finalTitle=text(canvas,"GLOBAL NATIONS CUP FINAL",UDim2.new(.425,0,0,105),UDim2.new(.15,0,0,28),15,Theme.Colors.Electric,Theme.Fonts.Display);finalTitle.TextXAlignment=Enum.TextXAlignment.Center
 	local function currentFixture(fixture:any):boolean
 		return nextFixture and fixture and fixture.Home==nextFixture.Home and fixture.Away==nextFixture.Away or false
 	end
@@ -423,14 +423,14 @@ local function renderBracket(parent:Instance,state:any)
 		winner.TextXAlignment=Enum.TextXAlignment.Center
 	end
 	if state and(state.Stage=="Champion"or state.Stage=="Eliminated")then
-		local status=text(canvas,state.Stage=="Champion"and"WORLD CUP CHAMPIONS"or"ELIMINATED",UDim2.new(.39,0,0,270),UDim2.new(.22,0,0,28),16,state.Stage=="Champion"and Theme.Colors.Electric or Theme.Colors.Danger,Theme.Fonts.Display)
+		local status=text(canvas,state.Stage=="Champion"and"GLOBAL NATIONS CUP CHAMPIONS"or"ELIMINATED",UDim2.new(.39,0,0,270),UDim2.new(.22,0,0,28),16,state.Stage=="Champion"and Theme.Colors.Electric or Theme.Colors.Danger,Theme.Fonts.Display)
 		status.TextXAlignment=Enum.TextXAlignment.Center
 	end
 end
 
 local function showGroupDrawOverlay(root:Instance,state:any,selected:string,done:()->())
 	local overlay=Instance.new("Frame");overlay.Name="WorldCupGroupDrawOverlay";overlay.BackgroundColor3=Theme.Colors.Black;overlay.BackgroundTransparency=.04;overlay.BorderSizePixel=0;overlay.Size=UDim2.fromScale(1,1);overlay.ZIndex=220;overlay.Parent=root
-	text(overlay,"WORLD CUP GROUP DRAW",UDim2.fromOffset(34,26),UDim2.new(1,-68,0,46),34,Theme.Colors.White,Theme.Fonts.Display).ZIndex=221
+	text(overlay,"GLOBAL NATIONS CUP GROUP DRAW",UDim2.fromOffset(34,26),UDim2.new(1,-68,0,46),34,Theme.Colors.White,Theme.Fonts.Display).ZIndex=221
 	local sub=text(overlay,"DRAWING TEAMS INTO GROUPS A-H",UDim2.fromOffset(38,72),UDim2.new(1,-76,0,22),10,Theme.Colors.Electric,Theme.Fonts.Strong);sub.ZIndex=221
 	local stage=Instance.new("Frame");stage.BackgroundTransparency=1;stage.Position=UDim2.fromOffset(34,116);stage.Size=UDim2.new(1,-68,1,-190);stage.ZIndex=221;stage.Parent=overlay
 	local layout=Instance.new("UIGridLayout");layout.CellPadding=UDim2.fromOffset(14,14);layout.CellSize=UDim2.new(.25,-11,0,168);layout.SortOrder=Enum.SortOrder.LayoutOrder;layout.Parent=stage
@@ -454,7 +454,7 @@ local function showGroupDrawOverlay(root:Instance,state:any,selected:string,done
 			end)
 		end
 	end
-	local continue=Instance.new("TextButton");continue.Name="Continue";continue.AnchorPoint=Vector2.new(1,1);continue.BackgroundColor3=Theme.Colors.Electric;continue.BorderSizePixel=0;continue.Position=UDim2.new(1,-34,1,-28);continue.Size=UDim2.fromOffset(190,44);continue.Text="CONTINUE";continue.TextColor3=Theme.Colors.Black;continue.TextSize=12;continue.Font=Theme.Fonts.Strong;continue.Visible=false;continue.ZIndex=230;continue.Parent=overlay;corner(continue,7)
+	local continueButton=Instance.new("TextButton");continueButton.Name="Continue";continueButton.AnchorPoint=Vector2.new(1,1);continueButton.BackgroundColor3=Theme.Colors.Electric;continueButton.BorderSizePixel=0;continueButton.Position=UDim2.new(1,-34,1,-28);continueButton.Size=UDim2.fromOffset(190,44);continueButton.Text="CONTINUE";continueButton.TextColor3=Theme.Colors.Black;continueButton.TextSize=12;continueButton.Font=Theme.Fonts.Strong;continueButton.Visible=false;continueButton.ZIndex=230;continueButton.Parent=overlay;corner(continueButton,7)
 	local finished=false
 	local function finish()
 		if finished then return end
@@ -462,8 +462,8 @@ local function showGroupDrawOverlay(root:Instance,state:any,selected:string,done
 		if overlay.Parent then overlay:Destroy()end
 		done()
 	end
-	task.delay(math.max(1.3,delayTime+.45),function()if continue.Parent then continue.Visible=true;TweenService:Create(continue,TweenInfo.new(.2),{BackgroundTransparency=0}):Play()end end)
-	continue.Activated:Connect(finish)
+	task.delay(math.max(1.3,delayTime+.45),function()if continueButton.Parent then continueButton.Visible=true;TweenService:Create(continueButton,TweenInfo.new(.2),{BackgroundTransparency=0}):Play()end end)
+	continueButton.Activated:Connect(finish)
 end
 
 local function showQualifiedOverlay(root:Instance,state:any,done:()->())
@@ -473,11 +473,11 @@ local function showQualifiedOverlay(root:Instance,state:any,done:()->())
 	local flagImage=circleFlag(overlay,selected,UDim2.fromScale(.5,.24),124,true);flagImage.AnchorPoint=Vector2.new(.5,.5);flagImage.ZIndex=236
 	local title=text(overlay,"QUALIFIED",UDim2.fromScale(.15,.38),UDim2.fromScale(.7,.09),52,Theme.Colors.Electric,Theme.Fonts.Display);title.TextXAlignment=Enum.TextXAlignment.Center;title.ZIndex=236
 	local sub=text(overlay,string.format("%s  /  GROUP %s  /  %s PLACE",string.upper(selected),tostring(state.UserGroup or""),rank==1 and"1ST"or"2ND"),UDim2.fromScale(.18,.49),UDim2.fromScale(.64,.04),13,Theme.Colors.White,Theme.Fonts.Strong);sub.TextXAlignment=Enum.TextXAlignment.Center;sub.ZIndex=236
-	local continue=Button.new({Text="ENTER KNOCKOUTS",Variant="Primary",Size=UDim2.fromOffset(210,44),OnActivated=function()
+	local continueButton=Button.new({Text="ENTER KNOCKOUTS",Variant="Primary",Size=UDim2.fromOffset(210,44),OnActivated=function()
 		if overlay.Parent then overlay:Destroy()end
 		done()
 	end})
-	continue.Position=UDim2.fromScale(.5,.64);continue.AnchorPoint=Vector2.new(.5,.5);continue.ZIndex=238;continue.Parent=overlay
+	continueButton.Position=UDim2.fromScale(.5,.64);continueButton.AnchorPoint=Vector2.new(.5,.5);continueButton.ZIndex=238;continueButton.Parent=overlay
 	overlay.BackgroundTransparency=1;title.TextTransparency=1;sub.TextTransparency=1;flagImage.ImageTransparency=1
 	TweenService:Create(overlay,TweenInfo.new(.28),{BackgroundTransparency=.02}):Play()
 	TweenService:Create(flagImage,TweenInfo.new(.38,Enum.EasingStyle.Back,Enum.EasingDirection.Out),{ImageTransparency=0,Size=UDim2.fromOffset(138,138)}):Play()
@@ -497,7 +497,7 @@ end
 local function renderQuestPanel(parent:Instance,quests:{any},context:any,onClaimed:(any)->())
 	for _,child in parent:GetChildren()do if child:IsA("GuiObject")then child:Destroy()end end
 	text(parent,"QUESTS",UDim2.fromOffset(18,12),UDim2.new(.35,0,0,30),22,Theme.Colors.White,Theme.Fonts.Display)
-	text(parent,"World Cup achievements with pack rewards. Progress updates after played and simulated tournament matches.",UDim2.fromOffset(20,42),UDim2.new(1,-40,0,22),9,Theme.Colors.Muted,Theme.Fonts.Strong)
+	text(parent,"Global Nations Cup achievements with pack rewards. Progress updates after played and simulated tournament matches.",UDim2.fromOffset(20,42),UDim2.new(1,-40,0,22),9,Theme.Colors.Muted,Theme.Fonts.Strong)
 	local total=#quests;local completed=0;local claimed=0
 	for _,quest in quests do if(tonumber(quest.Progress)or 0)>=(tonumber(quest.Target)or 1)then completed+=1 end;if quest.Claimed==true then claimed+=1 end end
 	local summary=text(parent,string.format("%d/%d COMPLETE  /  %d CLAIMED",completed,total,claimed),UDim2.new(1,-260,0,16),UDim2.fromOffset(240,28),11,Theme.Colors.Electric,Theme.Fonts.Strong);summary.TextXAlignment=Enum.TextXAlignment.Right
@@ -508,7 +508,7 @@ local function renderQuestPanel(parent:Instance,quests:{any},context:any,onClaim
 		local row=Instance.new("Frame");row.Name="Quest_"..tostring(quest.Id or index);row.BackgroundColor3=done and Color3.fromHex("172211")or Theme.Colors.Raised;row.BackgroundTransparency=done and .05 or .14;row.BorderSizePixel=0;row.Size=UDim2.new(1,-6,0,82);row.LayoutOrder=quest.Claimed==true and 3000+index or done and index or 1000+index;row.Parent=list;corner(row,7)
 		local stroke=Instance.new("UIStroke");stroke.Color=done and Theme.Colors.Electric or Theme.Colors.Border;stroke.Transparency=done and .22 or .45;stroke.Parent=row
 		text(row,string.upper(tostring(quest.Title or"QUEST")),UDim2.fromOffset(14,8),UDim2.new(.42,0,0,20),12,Theme.Colors.White,Theme.Fonts.Display)
-		text(row,string.upper(tostring(quest.Category or"WORLD CUP")),UDim2.new(.42,0,0,8),UDim2.new(.18,0,0,20),8,Theme.Colors.Muted,Theme.Fonts.Strong)
+		text(row,string.upper(tostring(quest.Category or"GLOBAL NATIONS CUP")),UDim2.new(.42,0,0,8),UDim2.new(.18,0,0,20),8,Theme.Colors.Muted,Theme.Fonts.Strong)
 		text(row,tostring(quest.Description or""),UDim2.fromOffset(14,30),UDim2.new(.58,-20,0,22),9,Theme.Colors.Silver,Theme.Fonts.Body)
 		local barBack=Instance.new("Frame");barBack.BackgroundColor3=Theme.Colors.Gunmetal;barBack.BorderSizePixel=0;barBack.Position=UDim2.fromOffset(14,60);barBack.Size=UDim2.new(.58,-20,0,8);barBack.Parent=row;corner(barBack,4)
 		local bar=Instance.new("Frame");bar.BackgroundColor3=done and Theme.Colors.Electric or Color3.fromHex("7B2DFF");bar.BorderSizePixel=0;bar.Size=UDim2.fromScale(math.clamp(progress/target,0,1),1);bar.Parent=barBack;corner(bar,4)
@@ -518,11 +518,11 @@ local function renderQuestPanel(parent:Instance,quests:{any},context:any,onClaim
 			if quest.Claimed==true or not done then return end
 			local result=MatchSetupService:ClaimWorldCupQuest(tostring(quest.Id or""))
 			if result and result.Success then
-				context.Toast({Title="WORLD CUP QUEST",Message=result.Message or"Quest reward claimed.",Kind="Reward"})
+				context.Toast({Title="GLOBAL NATIONS CUP QUEST",Message=result.Message or"Quest reward claimed.",Kind="Reward"})
 				local newQuests=result.Data and result.Data.WorldCup and result.Data.WorldCup.Quests
 				if type(newQuests)=="table"then onClaimed(newQuests)end
 			else
-				context.Toast({Title="WORLD CUP QUEST",Message=result and(result.Message or result.Error)or"Quest claim failed.",Kind="Error"})
+				context.Toast({Title="GLOBAL NATIONS CUP QUEST",Message=result and(result.Message or result.Error)or"Quest claim failed.",Kind="Error"})
 			end
 		end})
 		claim.Position=UDim2.new(1,-126,.5,-17);claim.Parent=row;claim.Active=done and quest.Claimed~=true
@@ -547,7 +547,7 @@ local function showWorldCupMatchLoading(message:string?):ScreenGui
 	overlay.Size=UDim2.fromScale(1,1)
 	overlay.ZIndex=980
 	overlay.Parent=gui
-	local title=text(overlay,"LOADING WORLD CUP MATCH",UDim2.fromScale(.1,.38),UDim2.fromScale(.8,.08),38,Theme.Colors.White,Theme.Fonts.Display)
+	local title=text(overlay,"LOADING GLOBAL NATIONS CUP MATCH",UDim2.fromScale(.1,.38),UDim2.fromScale(.8,.08),38,Theme.Colors.White,Theme.Fonts.Display)
 	title.TextXAlignment=Enum.TextXAlignment.Center
 	title.ZIndex=981
 	local subtitle=text(overlay,string.upper(message or"LOCKING TOURNAMENT AND PREPARING MATCH"),UDim2.fromScale(.16,.48),UDim2.fromScale(.68,.04),11,Theme.Colors.Electric,Theme.Fonts.Strong)
@@ -704,7 +704,7 @@ local function showWorldCupOnboardingRoute(root:Instance,initialCountry:string,o
 	overlay.Name="WorldCupOnboardingRoute";overlay.Active=true;overlay.BackgroundColor3=Color3.fromHex("020402");overlay.BackgroundTransparency=1;overlay.BorderSizePixel=0;overlay.GroupTransparency=0;overlay.Size=UDim2.fromScale(1,1);overlay.ZIndex=940;overlay.Parent=root
 	local top=Instance.new("Frame");top.Name="WorldCupQuickHeader";top.BackgroundColor3=Theme.Colors.Black;top.BackgroundTransparency=.18;top.BorderSizePixel=0;top.Position=UDim2.fromScale(.035,.05);top.Size=UDim2.fromScale(.35,.105);top.ZIndex=941;top.Parent=overlay;corner(top,8)
 	local topStroke=Instance.new("UIStroke");topStroke.Color=Theme.Colors.Electric;topStroke.Transparency=.22;topStroke.Thickness=1;topStroke.Parent=top
-	local brand=text(top,"VOLTRA  /  WORLD CUP",UDim2.fromScale(.055,.13),UDim2.fromScale(.9,.25),11,Theme.Colors.Electric,Theme.Fonts.Strong);brand.ZIndex=942
+	local brand=text(top,"VOLTRA  /  GLOBAL NATIONS CUP",UDim2.fromScale(.055,.13),UDim2.fromScale(.9,.25),11,Theme.Colors.Electric,Theme.Fonts.Strong);brand.ZIndex=942
 	local heading=text(top,"SELECT NATIONAL TEAM",UDim2.fromScale(.055,.39),UDim2.fromScale(.9,.44),22,Theme.Colors.White,Theme.Fonts.Display);heading.ZIndex=942
 	local chooser=Instance.new("Frame");chooser.Name="CountryChooser";chooser.BackgroundColor3=Theme.Colors.Black;chooser.BackgroundTransparency=.25;chooser.BorderSizePixel=0;chooser.Position=UDim2.fromScale(.035,.68);chooser.Size=UDim2.fromScale(.70,.22);chooser.ZIndex=943;chooser.Parent=overlay;corner(chooser,8)
 	local chooserStroke=Instance.new("UIStroke");chooserStroke.Color=Theme.Colors.Electric;chooserStroke.Transparency=.36;chooserStroke.Thickness=1;chooserStroke.Parent=chooser
@@ -744,7 +744,7 @@ local function showWorldCupOnboardingRoute(root:Instance,initialCountry:string,o
 		fullSelector=panel
 		TweenService:Create(panel,TweenInfo.new(.16),{GroupTransparency=0}):Play()
 		local header=Instance.new("Frame");header.BackgroundTransparency=1;header.Position=UDim2.fromScale(.055,.045);header.Size=UDim2.fromScale(.89,.12);header.ZIndex=971;header.Parent=panel
-		local kicker=text(header,"VOLTRA  /  WORLD CUP",UDim2.fromScale(0,0),UDim2.fromScale(.48,.24),11,Theme.Colors.Electric,Theme.Fonts.Strong);kicker.ZIndex=972
+		local kicker=text(header,"VOLTRA  /  GLOBAL NATIONS CUP",UDim2.fromScale(0,0),UDim2.fromScale(.48,.24),11,Theme.Colors.Electric,Theme.Fonts.Strong);kicker.ZIndex=972
 		local title=text(header,"CHOOSE YOUR NATIONAL TEAM",UDim2.fromScale(0,.24),UDim2.fromScale(.58,.52),30,Theme.Colors.White,Theme.Fonts.Display);title.ZIndex=972
 		local search=Instance.new("TextBox");search.Name="CountrySearch";search.AnchorPoint=Vector2.new(1,.5);search.BackgroundColor3=Color3.fromHex("071008");search.BackgroundTransparency=.04;search.BorderSizePixel=0;search.ClearTextOnFocus=false;search.Font=Theme.Fonts.Strong;search.PlaceholderText="SEARCH TEAMS";search.PlaceholderColor3=Theme.Colors.Muted;search.Position=UDim2.fromScale(1,.53);search.Size=UDim2.fromOffset(360,46);search.Text="";search.TextColor3=Theme.Colors.White;search.TextSize=13;search.TextXAlignment=Enum.TextXAlignment.Left;search.ZIndex=972;search.Parent=header;corner(search,8)
 		local searchPad=Instance.new("UIPadding");searchPad.PaddingLeft=UDim.new(0,16);searchPad.PaddingRight=UDim.new(0,16);searchPad.Parent=search
@@ -839,7 +839,7 @@ local function showWorldCupRewardOverlay(reward:any,granted:any,done:()->())
 	overlay.GroupTransparency=1
 	overlay.Size=UDim2.fromScale(1,1)
 	overlay.Parent=gui
-	local title=text(overlay,"WORLD CUP REWARDS",UDim2.fromScale(.08,.07),UDim2.fromScale(.84,.07),38,Theme.Colors.White,Theme.Fonts.Display)
+	local title=text(overlay,"GLOBAL NATIONS CUP REWARDS",UDim2.fromScale(.08,.07),UDim2.fromScale(.84,.07),38,Theme.Colors.White,Theme.Fonts.Display)
 	title.TextXAlignment=Enum.TextXAlignment.Center;title.ZIndex=11
 	local reached=text(overlay,string.upper("FINISH  /  "..tostring(reward.Reached or"TOURNAMENT COMPLETE")),UDim2.fromScale(.18,.15),UDim2.fromScale(.64,.04),11,Theme.Colors.Electric,Theme.Fonts.Strong)
 	reached.TextXAlignment=Enum.TextXAlignment.Center;reached.ZIndex=11
@@ -877,7 +877,7 @@ local function showWorldCupRewardOverlay(reward:any,granted:any,done:()->())
 	end})
 	claim.AnchorPoint=Vector2.new(.5,.5);claim.Position=UDim2.fromScale(.5,.88);claim.ZIndex=13;claim.Parent=overlay;claim.Visible=false
 	TweenService:Create(overlay,TweenInfo.new(.25),{GroupTransparency=0}):Play()
-	local story=tostring(reward.Analysis or"Your World Cup run has been reviewed. Rewards are ready.")
+	local story=tostring(reward.Analysis or"Your Global Nations Cup run has been reviewed. Rewards are ready.")
 	task.spawn(function()
 		for index=1,#story do
 			if not analysis.Parent then return end
@@ -901,7 +901,7 @@ local function showWorldCupRewardOverlay(reward:any,granted:any,done:()->())
 end
 
 local function showWorldCupCompleteOverlay(root:Instance,state:any,done:()->())
-	local winner=tostring(state and state.WorldCupWinner or state and state.SelectedCountry or"World Cup Winner")
+	local winner=tostring(state and state.WorldCupWinner or state and state.SelectedCountry or"Global Nations Cup Winner")
 	local boards=type(state)=="table"and type(state.Leaderboards)=="table"and state.Leaderboards or{}
 	local function topEntries(board:any):{any}
 		local result={}
@@ -917,7 +917,7 @@ local function showWorldCupCompleteOverlay(root:Instance,state:any,done:()->())
 	local overlay=Instance.new("CanvasGroup");overlay.Name="WorldCupCompleteOverlay";overlay.BackgroundColor3=Theme.Colors.Black;overlay.BackgroundTransparency=.03;overlay.BorderSizePixel=0;overlay.GroupTransparency=1;overlay.Size=UDim2.fromScale(1,1);overlay.ZIndex=240;overlay.Parent=root
 	local cup=Instance.new("ImageLabel");cup.BackgroundTransparency=1;cup.Image=WORLD_CUP_ICON;cup.AnchorPoint=Vector2.new(.5,.5);cup.Position=UDim2.fromScale(.5,.13);cup.Size=UDim2.fromOffset(88,88);cup.ZIndex=241;cup.Parent=overlay
 	local winnerFlag=circleFlag(overlay,winner,UDim2.fromScale(.5,.30),142,true);winnerFlag.AnchorPoint=Vector2.new(.5,.5);winnerFlag.ZIndex=241
-	local title=text(overlay,"WORLD CUP CHAMPIONS",UDim2.fromScale(.12,.43),UDim2.fromScale(.76,.06),40,Theme.Colors.White,Theme.Fonts.Display);title.TextXAlignment=Enum.TextXAlignment.Center;title.ZIndex=241
+	local title=text(overlay,"GLOBAL NATIONS CUP CHAMPIONS",UDim2.fromScale(.12,.43),UDim2.fromScale(.76,.06),40,Theme.Colors.White,Theme.Fonts.Display);title.TextXAlignment=Enum.TextXAlignment.Center;title.ZIndex=241
 	local winnerName=text(overlay,string.upper(winner),UDim2.fromScale(.18,.50),UDim2.fromScale(.64,.05),28,Theme.Colors.Electric,Theme.Fonts.Display);winnerName.TextXAlignment=Enum.TextXAlignment.Center;winnerName.ZIndex=241
 	local columns=Instance.new("Frame");columns.BackgroundTransparency=1;columns.Position=UDim2.fromScale(.08,.61);columns.Size=UDim2.fromScale(.84,.24);columns.ZIndex=241;columns.Parent=overlay
 	local layout=Instance.new("UIListLayout");layout.FillDirection=Enum.FillDirection.Horizontal;layout.HorizontalAlignment=Enum.HorizontalAlignment.Center;layout.VerticalAlignment=Enum.VerticalAlignment.Center;layout.Padding=UDim.new(0,14);layout.Parent=columns
@@ -933,11 +933,11 @@ local function showWorldCupCompleteOverlay(root:Instance,state:any,done:()->())
 			local count=text(row,tostring(entry.Count),UDim2.new(1,-30,0,0),UDim2.fromOffset(22,24),10,Theme.Colors.Electric,Theme.Fonts.Display);count.TextXAlignment=Enum.TextXAlignment.Center;count.ZIndex=244
 		end
 	end
-	local continue=Button.new({Text="CONTINUE",Variant="Primary",Size=UDim2.fromOffset(190,44),OnActivated=function()
+	local continueButton=Button.new({Text="CONTINUE",Variant="Primary",Size=UDim2.fromOffset(190,44),OnActivated=function()
 		TweenService:Create(overlay,TweenInfo.new(.18),{GroupTransparency=1}):Play()
 		task.delay(.2,function()if overlay.Parent then overlay:Destroy()end;done()end)
 	end})
-	continue.AnchorPoint=Vector2.new(.5,.5);continue.Position=UDim2.fromScale(.5,.92);continue.ZIndex=245;continue.Parent=overlay
+	continueButton.AnchorPoint=Vector2.new(.5,.5);continueButton.Position=UDim2.fromScale(.5,.92);continueButton.ZIndex=245;continueButton.Parent=overlay
 	winnerFlag.Size=UDim2.fromOffset(104,104);cup.Size=UDim2.fromOffset(54,54)
 	TweenService:Create(overlay,TweenInfo.new(.25),{GroupTransparency=0}):Play()
 	TweenService:Create(cup,TweenInfo.new(.42,Enum.EasingStyle.Back,Enum.EasingDirection.Out),{Size=UDim2.fromOffset(88,88)}):Play()
@@ -1186,10 +1186,10 @@ local function showSimulatedMatchOverlay(score:any,done:()->())
 			local label=text(statsPanel,row[1],UDim2.new(.22,0,y,0),UDim2.fromScale(.56,.105),9,Theme.Colors.Silver,Theme.Fonts.Strong);label.TextXAlignment=Enum.TextXAlignment.Center;label.ZIndex=1013
 			local right=text(statsPanel,format(rightValue),UDim2.new(.82,0,y,0),UDim2.fromScale(.18,.105),13,Theme.Colors.White,Theme.Fonts.Display);right.TextXAlignment=Enum.TextXAlignment.Right;right.ZIndex=1013
 		end
-		local continue=Instance.new("TextButton");continue.Name="Continue";continue.AnchorPoint=Vector2.new(.5,1);continue.BackgroundColor3=Theme.Colors.Electric;continue.BorderSizePixel=0;continue.Position=UDim2.fromScale(.5,.93);continue.Size=UDim2.fromOffset(210,44);continue.Text="CONTINUE";continue.TextColor3=Theme.Colors.Black;continue.TextSize=13;continue.Font=Theme.Fonts.Strong;continue.ZIndex=1014;continue.Parent=panel;corner(continue,7)
+		local continueButton=Instance.new("TextButton");continueButton.Name="Continue";continueButton.AnchorPoint=Vector2.new(.5,1);continueButton.BackgroundColor3=Theme.Colors.Electric;continueButton.BorderSizePixel=0;continueButton.Position=UDim2.fromScale(.5,.93);continueButton.Size=UDim2.fromOffset(210,44);continueButton.Text="CONTINUE";continueButton.TextColor3=Theme.Colors.Black;continueButton.TextSize=13;continueButton.Font=Theme.Fonts.Strong;continueButton.ZIndex=1014;continueButton.Parent=panel;corner(continueButton,7)
 		TweenService:Create(result,TweenInfo.new(.22),{GroupTransparency=0}):Play()
-		continue.Activated:Connect(function()
-			continue.Active=false
+		continueButton.Activated:Connect(function()
+			continueButton.Active=false
 			TweenService:Create(result,TweenInfo.new(.22),{GroupTransparency=1}):Play()
 			task.delay(.24,function()
 				if gui.Parent then gui:Destroy()end
@@ -1491,7 +1491,7 @@ function Page.new(context:any):Frame
 		end
 		table.clear(cleanupTasks)
 	end)
-	PageBase.heading(scroll,"NATIONAL STAGE","WORLD CUP","Select a nation, reveal groups A-H, play your fixtures, and chase the trophy.")
+	PageBase.heading(scroll,"NATIONAL STAGE","GLOBAL NATIONS CUP","Select a nation, reveal groups A-H, play your fixtures, and chase the trophy.")
 	local response=MatchSetupService:GetWorldCup()
 	local data=response and response.Data or{}
 	local state=data.State
@@ -1540,7 +1540,7 @@ function Page.new(context:any):Frame
 	local layout=Instance.new("UIGridLayout");layout.CellSize=UDim2.new(.5,-8,0,56);layout.CellPadding=UDim2.fromOffset(12,12);layout.SortOrder=Enum.SortOrder.LayoutOrder;layout.Parent=nationList
 	local root=Panel.new({Name="WorldCupHero",Position=UDim2.new(.5,8,0,0),Size=UDim2.new(.5,-8,1,0)});root.Parent=dashboard
 	local selectedFlag=flag(root,selected,UDim2.fromOffset(26,72),UDim2.fromOffset(170,116))
-	local title=text(root,state and(terminalState and"WORLD CUP COMPLETE"or"TOURNAMENT ACTIVE")or"READY FOR THE DRAW",UDim2.fromOffset(26,24),UDim2.new(1,-52,0,42),30,Theme.Colors.White,Theme.Fonts.Display)
+	local title=text(root,state and(terminalState and"GLOBAL NATIONS CUP COMPLETE"or"TOURNAMENT ACTIVE")or"READY FOR THE DRAW",UDim2.fromOffset(26,24),UDim2.new(1,-52,0,42),30,Theme.Colors.White,Theme.Fonts.Display)
 	local nextOpponent=state and state.NextFixture and ((state.NextFixture.Home==selected and state.NextFixture.Away)or state.NextFixture.Home)or nil
 	local subtitle=text(root,"",UDim2.fromOffset(26,70),UDim2.new(1,-52,0,24),12,Theme.Colors.Electric,Theme.Fonts.Strong)
 	local fixturePanel=Instance.new("Frame");fixturePanel.Name="NextFixturePanel";fixturePanel.BackgroundColor3=Theme.Colors.Black;fixturePanel.BackgroundTransparency=.16;fixturePanel.BorderSizePixel=0;fixturePanel.Position=UDim2.fromOffset(26,96);fixturePanel.Size=UDim2.new(1,-52,0,128);fixturePanel.Parent=root;corner(fixturePanel,8)
@@ -1557,10 +1557,10 @@ function Page.new(context:any):Frame
 		if type(currentState)~="table"then return"SELECTED NATION"end
 		if currentState.Stage=="Group"then return"GAMEDAY "..tostring(currentState.GroupMatchIndex or(currentState.NextFixture and currentState.NextFixture.Matchday)or 1)
 		elseif currentState.Stage=="Knockout"then return string.upper(tostring(WorldCupConfig.KnockoutRounds[tonumber(currentState.Knockout and currentState.Knockout.Round)or 1]or"KNOCKOUT"))
-		elseif currentState.Stage=="Champion"then return"WORLD CUP FINAL"
+		elseif currentState.Stage=="Champion"then return"GLOBAL NATIONS CUP FINAL"
 		elseif currentState.Stage=="Eliminated"then return"RUN COMPLETE"
 		end
-		return string.upper(tostring(currentState.Stage or"WORLD CUP"))
+		return string.upper(tostring(currentState.Stage or"GLOBAL NATIONS CUP"))
 	end
 	local function updateNextFixtureDisplay(currentState:any?)
 		local currentSelected=tostring(currentState and currentState.SelectedCountry or selected)
@@ -1578,7 +1578,11 @@ function Page.new(context:any):Frame
 		homeFixtureName.Text=string.upper(home)
 		awayFixtureName.Text=string.upper(away)
 		versusLabel.Text=fixture and"VS"or""
-		fixtureHint.Text=""
+		local callUps={}
+		for index,entry in type(currentState and currentState.CallUps)=="table"and currentState.CallUps or{}do if index<=3 then table.insert(callUps,tostring(entry.Name or"CLUB PLAYER"))end end
+		local extra=type(currentState and currentState.CallUps)=="table"and math.max(0,#currentState.CallUps-#callUps)or 0
+		fixtureHint.Text=#callUps>0 and("CLUB CALL-UPS  /  "..table.concat(callUps,"  /  ")..(extra>0 and("  +"..tostring(extra))or""))or""
+		fixtureHint.Visible=#callUps>0
 		fixturePanel.Visible=currentState~=nil and not complete and fixture~=nil
 		selectedFlag.Visible=currentState==nil
 	end
@@ -1589,13 +1593,13 @@ function Page.new(context:any):Frame
 	local startButton:TextButton
 	local simulateButton:TextButton
 	local function startButtonText():string
-		if not state then return"START WORLD CUP"end
+		if not state then return"START GLOBAL NATIONS CUP"end
 		if terminalState and state.PendingRewards and state.RewardsClaimed~=true then return"CLAIM REWARDS"end
 		if terminalState then return"START AGAIN"end
 		return"PLAY NEXT MATCH"
 	end
 	local function simulateButtonText():string
-		if state and state.Stage=="Eliminated"then return"SIMULATE REST OF WORLD CUP"end
+		if state and state.Stage=="Eliminated"then return"SIMULATE REST OF GLOBAL NATIONS CUP"end
 		return"SIMULATE MATCH"
 	end
 	local function simulateButtonVisible():boolean
@@ -1622,7 +1626,7 @@ function Page.new(context:any):Frame
 			result=MatchSetupService:BeginWorldCup(selected)
 		end
 		if result and result.Success then
-			context.Toast({Title="WORLD CUP",Message=result.Message or"World Cup updated.",Kind="Info"})
+			context.Toast({Title="GLOBAL NATIONS CUP",Message=result.Message or"Global Nations Cup updated.",Kind="Info"})
 			if terminalState and state and state.PendingRewards and state.RewardsClaimed~=true then
 				local newState=result.Data and result.Data.WorldCup and result.Data.WorldCup.State
 				local reward=result.Data and result.Data.Reward
@@ -1671,7 +1675,7 @@ function Page.new(context:any):Frame
 			if startButton then startButton.Text=startButtonText()end
 			if simulateButton then simulateButton.Text=simulateButtonText();simulateButton.Visible=simulateButtonVisible()end
 			if endCup then endCup.Active=true;endCup.AutoButtonColor=true end
-			context.Toast({Title="WORLD CUP",Message=result and(result.Message or result.Error)or"World Cup unavailable.",Kind="Error"})
+			context.Toast({Title="GLOBAL NATIONS CUP",Message=result and(result.Message or result.Error)or"Global Nations Cup unavailable.",Kind="Error"})
 		end
 	end})
 	startButton.Position=UDim2.fromOffset(26,222);startButton.Parent=root
@@ -1683,12 +1687,12 @@ function Page.new(context:any):Frame
 			local result=MatchSetupService:SimulateRestOfWorldCup()
 			launchBusy=false
 			if result and result.Success then
-				context.Toast({Title="WORLD CUP",Message=result.Message or"World Cup simulated.",Kind="Info"})
+				context.Toast({Title="GLOBAL NATIONS CUP",Message=result.Message or"Global Nations Cup simulated.",Kind="Info"})
 				local newState=result.Data and result.Data.WorldCup and result.Data.WorldCup.State
 				if newState then applyReturnedState(newState)else context.Navigate("WorldCup")end
 			else
 				simulateButton.Text=simulateButtonText()
-				context.Toast({Title="WORLD CUP",Message=result and(result.Message or result.Error)or"Simulation failed.",Kind="Error"})
+				context.Toast({Title="GLOBAL NATIONS CUP",Message=result and(result.Message or result.Error)or"Simulation failed.",Kind="Error"})
 			end
 			return
 		end
@@ -1734,12 +1738,12 @@ function Page.new(context:any):Frame
 			launchBusy=false
 			if startButton then startButton.Active=true;startButton.AutoButtonColor=true end
 			simulateButton.Text="SIMULATE MATCH"
-			context.Toast({Title="WORLD CUP",Message=result and(result.Message or result.Error)or"Simulation failed.",Kind="Error"})
+			context.Toast({Title="GLOBAL NATIONS CUP",Message=result and(result.Message or result.Error)or"Simulation failed.",Kind="Error"})
 		end
 	end})
 	simulateButton.Position=UDim2.fromOffset(270,222);simulateButton.Parent=root;simulateButton.Visible=simulateButtonVisible()
 	local cancelBusy=false
-	endCup=Button.new({Text=state and(terminalState and"START AGAIN"or"CANCEL WORLD CUP")or"RESET",Variant=state and not terminalState and"Danger"or"Secondary",Size=UDim2.fromOffset(state and 190 or 112,46),OnActivated=function()
+	endCup=Button.new({Text=state and(terminalState and"START AGAIN"or"CANCEL GLOBAL NATIONS CUP")or"RESET",Variant=state and not terminalState and"Danger"or"Secondary",Size=UDim2.fromOffset(state and 190 or 112,46),OnActivated=function()
 		if cancelBusy then return end
 		cancelBusy=true
 		local cancellingActive=state~=nil and not terminalState
@@ -1747,11 +1751,11 @@ function Page.new(context:any):Frame
 		local result=state and(terminalState and MatchSetupService:EndWorldCup()or MatchSetupService:ResetWorldCup())or MatchSetupService:ResetWorldCup()
 		cancelBusy=false
 		if result and result.Success then
-			context.Toast({Title="WORLD CUP",Message=result.Message or"World Cup reset.",Kind="Info"})
+			context.Toast({Title="GLOBAL NATIONS CUP",Message=result.Message or"Global Nations Cup reset.",Kind="Info"})
 			if cancellingActive then applyEmptyWorldCupState()else context.Navigate("WorldCup")end
 		else
-			endCup.Text=cancellingActive and"CANCEL WORLD CUP"or"RESET"
-			context.Toast({Title="WORLD CUP",Message=result and(result.Message or result.Error)or"World Cup reset failed.",Kind="Error"})
+			endCup.Text=cancellingActive and"CANCEL GLOBAL NATIONS CUP"or"RESET"
+			context.Toast({Title="GLOBAL NATIONS CUP",Message=result and(result.Message or result.Error)or"Global Nations Cup reset failed.",Kind="Error"})
 		end
 	end})
 	endCup.AnchorPoint=Vector2.new(.5,1);endCup.Position=UDim2.new(.5,0,1,-22);endCup.Parent=root
@@ -1841,7 +1845,7 @@ function Page.new(context:any):Frame
 	else
 		local drawPreview=Panel.new({Name="DrawPreview",Size=UDim2.new(1,0,0,136)});drawPreview.Parent=groups
 		text(drawPreview,"GROUP DRAW PREVIEW",UDim2.fromOffset(18,16),UDim2.new(1,-36,0,32),22,Theme.Colors.White,Theme.Fonts.Display)
-		text(drawPreview,"Press START WORLD CUP to animate and reveal eight groups of four teams. Your nation is placed into the tournament and the road updates after every match.",UDim2.fromOffset(20,58),UDim2.new(1,-40,0,54),12,Theme.Colors.Silver,Theme.Fonts.Strong)
+		text(drawPreview,"Press START GLOBAL NATIONS CUP to animate and reveal eight groups of four teams. Your nation is placed into the tournament and the road updates after every match.",UDim2.fromOffset(20,58),UDim2.new(1,-40,0,54),12,Theme.Colors.Silver,Theme.Fonts.Strong)
 	end
 	local tablePanel=Panel.new({Name="GroupTable",Position=UDim2.fromOffset(0,1378),Size=UDim2.new(1,0,0,216)});tablePanel.Parent=scroll
 	renderGroupLeaderboard(tablePanel,state,state and state.SelectedCountry or selected)
@@ -1850,10 +1854,10 @@ function Page.new(context:any):Frame
 	local historyPanel=Panel.new({Name="WorldCupHistory",Position=UDim2.fromOffset(0,2070),Size=UDim2.new(1,0,0,170)});historyPanel.Parent=scroll
 	local function renderHistoryPanel()
 		for _,child in historyPanel:GetChildren()do if child:IsA("GuiObject")then child:Destroy()end end
-		text(historyPanel,"WORLD CUP HISTORY",UDim2.fromOffset(18,12),UDim2.new(1,-36,0,28),20,Theme.Colors.White,Theme.Fonts.Display)
+		text(historyPanel,"GLOBAL NATIONS CUP HISTORY",UDim2.fromOffset(18,12),UDim2.new(1,-36,0,28),20,Theme.Colors.White,Theme.Fonts.Display)
 		text(historyPanel,"Completed attempts only. Manually ended tournaments are not counted.",UDim2.fromOffset(20,44),UDim2.new(1,-40,0,20),9,Theme.Colors.Muted,Theme.Fonts.Strong)
 		if #history==0 then
-			local empty=text(historyPanel,"NO COMPLETED WORLD CUP RUNS YET",UDim2.fromOffset(20,86),UDim2.new(1,-40,0,34),18,Theme.Colors.Muted,Theme.Fonts.Display)
+			local empty=text(historyPanel,"NO COMPLETED GLOBAL NATIONS CUP RUNS YET",UDim2.fromOffset(20,86),UDim2.new(1,-40,0,34),18,Theme.Colors.Muted,Theme.Fonts.Display)
 			empty.TextXAlignment=Enum.TextXAlignment.Center
 			return
 		end
@@ -1885,7 +1889,7 @@ function Page.new(context:any):Frame
 		selectedFlag.BackgroundColor3=Theme.Colors.Electric
 		stage.Text="DRAW PENDING"
 		stage.TextColor3=Theme.Colors.Muted
-		startButton.Text="START WORLD CUP"
+		startButton.Text="START GLOBAL NATIONS CUP"
 		if simulateButton then simulateButton.Text=simulateButtonText();simulateButton.Visible=false end
 		endCup.Text="RESET"
 		endCup.Size=UDim2.fromOffset(112,46)
@@ -1894,7 +1898,7 @@ function Page.new(context:any):Frame
 		for _,child in groups:GetChildren()do if child:IsA("GuiObject")then child:Destroy()end end
 		local drawPreview=Panel.new({Name="DrawPreview",Size=UDim2.new(1,0,0,146)});drawPreview.Parent=groups
 		text(drawPreview,"GROUP DRAW PREVIEW",UDim2.fromOffset(18,16),UDim2.new(1,-36,0,32),22,Theme.Colors.White,Theme.Fonts.Display)
-		text(drawPreview,"Press START WORLD CUP to animate and reveal eight groups of four teams. Your nation is placed into the tournament and the road updates after every match.",UDim2.fromOffset(20,58),UDim2.new(1,-40,0,54),12,Theme.Colors.Silver,Theme.Fonts.Strong)
+		text(drawPreview,"Press START GLOBAL NATIONS CUP to animate and reveal eight groups of four teams. Your nation is placed into the tournament and the road updates after every match.",UDim2.fromOffset(20,58),UDim2.new(1,-40,0,54),12,Theme.Colors.Silver,Theme.Fonts.Strong)
 		renderGroupLeaderboard(tablePanel,nil,selected)
 		renderBracket(bracket,nil)
 		historyPanel.Visible=true
@@ -1915,7 +1919,7 @@ function Page.new(context:any):Frame
 		knockoutIntroSeen=newState.Stage=="Knockout"and seenKnockoutIntroByRun[worldCupRunKey(newState)]==true or false
 		selected=tostring(newState.SelectedCountry or selected)
 		setSelectorMode(newState)
-		title.Text=terminalState and"WORLD CUP COMPLETE"or"TOURNAMENT ACTIVE"
+		title.Text=terminalState and"GLOBAL NATIONS CUP COMPLETE"or"TOURNAMENT ACTIVE"
 		local nextFixture=newState.NextFixture
 		local opponent=nextFixture and ((nextFixture.Home==selected and nextFixture.Away)or nextFixture.Home)or nil
 		nextOpponent=opponent
@@ -1925,7 +1929,7 @@ function Page.new(context:any):Frame
 		stage.TextColor3=Theme.Colors.Electric
 		startButton.Text=startButtonText()
 		if simulateButton then simulateButton.Text=simulateButtonText();simulateButton.Visible=simulateButtonVisible() end
-		endCup.Text=terminalState and"START AGAIN"or"CANCEL WORLD CUP"
+		endCup.Text=terminalState and"START AGAIN"or"CANCEL GLOBAL NATIONS CUP"
 		endCup.Size=UDim2.fromOffset(190,46)
 		endCup.Visible=not terminalState
 		setDangerButton(endCup,not terminalState)
@@ -2004,7 +2008,7 @@ function Page.new(context:any):Frame
 		if not beginResult or not beginResult.Success then
 			launchBusy=false
 			startButton.Text=startButtonText()
-			context.Toast({Title="WORLD CUP",Message=beginResult and(beginResult.Message or beginResult.Error)or"World Cup unavailable.",Kind="Error"})
+			context.Toast({Title="GLOBAL NATIONS CUP",Message=beginResult and(beginResult.Message or beginResult.Error)or"Global Nations Cup unavailable.",Kind="Error"})
 			return
 		end
 		local newState=beginResult.Data and beginResult.Data.State
@@ -2044,7 +2048,7 @@ function Page.new(context:any):Frame
 				completeWorldCupLoading(matchLoading)
 				launchBusy=false
 				startButton.Text=startButtonText()
-				context.Toast({Title="WORLD CUP",Message=result and(result.Message or result.Error)or"World Cup match failed.",Kind="Error"})
+				context.Toast({Title="GLOBAL NATIONS CUP",Message=result and(result.Message or result.Error)or"Global Nations Cup match failed.",Kind="Error"})
 			end
 		end)
 	end

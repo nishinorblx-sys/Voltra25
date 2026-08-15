@@ -40,6 +40,7 @@ local AnimatedNumber = require(script.Parent.Parent.Components.AnimatedNumber)
 local OnboardingController = require(script.Parent.OnboardingController)
 local NewcomerTutorialOverlay = require(script.Parent.Parent.Components.NewcomerTutorialOverlay)
 local PlayabilityUnlockConfig = require(ReplicatedStorage.VTR.Shared.PlayabilityUnlockConfig)
+local ClubDynastyConfig = require(ReplicatedStorage.VTR.Shared.ClubDynastyConfig)
 local COINS_ICON = "rbxassetid://93869095461582"
 
 local PageModules = {
@@ -50,7 +51,11 @@ local PageModules = {
 	Inventory = require(script.Parent.Parent.Pages.InventoryPage),
 	Campaign = require(script.Parent.Parent.Pages.CampaignPage),
 	Dynasty = require(script.Parent.Parent.Pages.DynastyPage),
+	Club = require(script.Parent.Parent.Pages.ClubPage),
+	Compete = require(script.Parent.Parent.Pages.CompetePage),
 	Play = require(script.Parent.Parent.Pages.FiveVFivePage),
+	MatchSetup = require(script.Parent.Parent.Pages.PlayPage),
+	Shooting = require(script.Parent.Parent.Pages.ShootingPage),
 	MyPlayer = require(script.Parent.Parent.Pages.MyPlayerPage),
 	FiveVFive = require(script.Parent.Parent.Pages.FiveVFivePage),
 	Ranked = require(script.Parent.Parent.Pages.RankedPage),
@@ -65,10 +70,22 @@ UIController.__index = UIController
 
 local HiddenNavigation = {
 	FiveVFive = true,
+	Home = true,
+	WorldCup = true,
+	Campaign = true,
+	Dynasty = true,
+	Ranked = true,
+	Inventory = true,
+	MyPlayer = true,
+	Clubs = true,
+	Career = true,
+	AILab = true,
+	MatchSetup = true,
+	Shooting = true,
 }
 
 local function normalizeRoute(id: string): string
-	return id
+	return ClubDynastyConfig.NormalizeRoute(id)
 end
 
 local function progressionRouteUnlocked(progression: any, id: string): boolean
@@ -200,7 +217,7 @@ function UIController:Start()
 	if needsWorldCupOnboarding then
 		root.BackgroundTransparency = 1
 		Players.LocalPlayer:SetAttribute("VTRDailyLoginSuppressed", true)
-		Players.LocalPlayer:SetAttribute("VTRForceWorldCupOnboardingRoute", true)
+		Players.LocalPlayer:SetAttribute("VTRClubFoundationActive", true)
 	end
 	SettingsRuntimeService.Apply(data.UIState.Settings)
 	if needsWorldCupOnboarding then
@@ -391,7 +408,7 @@ function UIController:Start()
 	bottomStroke.Thickness = 1
 	bottomStroke.Parent = bottomNav
 	self.BottomNavigation = bottomNav
-	local onboardingChrome = { sidebar, topbar, content }
+	local onboardingChrome = { sidebar, topbar, content, bottomNav }
 	local function setOnboardingChromeVisible(visible: boolean)
 		root.BackgroundTransparency = visible and 0 or 1
 		if backgroundEnergy and backgroundEnergy.Parent then
@@ -404,7 +421,7 @@ function UIController:Start()
 		end
 		for _, object in ipairs(onboardingChrome) do
 			if object and object.Parent then
-				object.Visible = visible
+				object.Visible = visible and (object ~= bottomNav or self.NavigationMode == "Bottom") and (object ~= sidebar or self.NavigationMode ~= "Bottom")
 				object:SetAttribute("VTRHiddenForWorldCupOnboarding", visible and nil or true)
 			end
 		end
@@ -457,7 +474,7 @@ function UIController:Start()
 		item.Instance:SetAttribute("VTRFullText", tostring(navData.Icon) .. "    " .. tostring(navData.Label))
 		item.Instance:SetAttribute("VTRIconText", tostring(navData.Icon))
 		navigation:RegisterItem(navData.Id, item)
-		local visible = not HiddenNavigation[navData.Id] and progressionRouteUnlocked(data.Progression, navData.Id) and (navData.Id ~= "AILab" or aiLabRouteVisible(localPlayer)) and (navData.Id ~= "Career" or ownerRouteVisible(localPlayer))
+		local visible = not HiddenNavigation[navData.Id] and (navData.Id ~= "AILab" or aiLabRouteVisible(localPlayer)) and (navData.Id ~= "Career" or ownerRouteVisible(localPlayer))
 		item.Instance.Visible = visible
 		item.Instance.Selectable = visible
 		if visible then table.insert(order, navData.Id) end
@@ -470,9 +487,6 @@ function UIController:Start()
 		Data = data,
 		Navigate = function(id: string)
 			local route = normalizeRoute(id)
-			if HiddenNavigation[route] then
-				route = "Play"
-			end
 			if route == "AILab" and not aiLabRouteVisible(localPlayer) then
 				self:_showNotification({Title = "AI LAB", Message = "Developer access required.", Kind = "Info"})
 				return
@@ -550,12 +564,12 @@ function UIController:Start()
 	local lastPage = tostring(data.UIState.LastPage or "Play")
 	lastPage = normalizeRoute(lastPage)
 	if lastPage == "Home" then lastPage = "Play" end
-	if HiddenNavigation[lastPage] then lastPage = "Play" end
+	if HiddenNavigation[lastPage] and lastPage ~= "Ranked" and lastPage ~= "WorldCup" then lastPage = "Play" end
 	if lastPage == "Career" and not ownerRouteVisible(localPlayer) then lastPage = "Play" end
 	if lastPage == "Shooting" or not PageModules[lastPage] then lastPage = "Play" end
 	if not progressionRouteUnlocked(data.Progression, lastPage) then lastPage = "Play" end
 	if needsWorldCupOnboarding then
-		lastPage="WorldCup"
+		lastPage="Club"
 	end
 	ensurePage(lastPage)
 	navigation:Navigate(lastPage)
@@ -568,15 +582,17 @@ function UIController:Start()
 	end
 	if needsWorldCupOnboarding then
 		LoadingScreen.complete(loading, function()
-			task.spawn(function()MatchSetupService:ReportPlayability("FirstMenuVisible",{route="WorldCup"})end)
-			if not RunService:IsStudio() and Players.LocalPlayer:GetAttribute("VTRWorldCupSoloServer") ~= true then
-				local result = MatchSetupService:PrepareWorldCupTutorial()
-				if result and result.Success and result.Data and result.Data.Teleporting == true then
-					return
-				end
-			end
-			navigation:Navigate("WorldCup")
-			UIStateService:SetLastPage("WorldCup")
+			task.spawn(function()MatchSetupService:ReportPlayability("FirstMenuVisible",{route="ClubFoundation"})end)
+			local onboarding = OnboardingController.new(root, self.Flow, data.Progression)
+			self.Onboarding = onboarding
+			onboarding:Start(function()
+				Players.LocalPlayer:SetAttribute("VTRClubFoundationActive", nil)
+				Players.LocalPlayer:SetAttribute("VTRDailyLoginSuppressed", nil)
+				setOnboardingChromeVisible(true)
+				ensurePage("Club")
+				navigation:Navigate("Club")
+				UIStateService:SetLastPage("Club")
+			end)
 		end)
 	else
 		LoadingScreen.complete(loading, function()
@@ -705,7 +721,7 @@ function UIController:_syncProgressionNavigation()
 	local keepCareerVisible = self.Navigation.Current == "Career" and careerVisible
 	for _, navData in Config.Navigation do
 		local item = self.Navigation.Items[navData.Id]
-		local unlocked = not HiddenNavigation[navData.Id] and (progressionRouteUnlocked(self.Data and self.Data.Progression, navData.Id) or keepCareerVisible and navData.Id == "Career") and (navData.Id ~= "Career" or careerVisible)
+		local unlocked = not HiddenNavigation[navData.Id] and (navData.Id ~= "Career" or careerVisible)
 		if item and item.Instance then
 			item.Instance.Visible = unlocked
 			item.Instance.Selectable = unlocked
@@ -976,8 +992,10 @@ function UIController:_bindResponsive()
 		local topbarHeight = profile.TopbarHeight
 		local bottomHeight = profile.BottomNavigationHeight
 		local mode = profile.NavigationMode
-		self.BottomNavigation.Visible = mode == "Bottom"
-		self.Sidebar.Visible = mode ~= "Bottom"
+		self.NavigationMode = mode
+		local navigationHidden = self.Sidebar:GetAttribute("VTRHiddenForMatch") == true or Players.LocalPlayer:GetAttribute("VTRInMatch") == true
+		self.BottomNavigation.Visible = not navigationHidden and self.BottomNavigation:GetAttribute("VTRHiddenForWorldCupOnboarding") ~= true and mode == "Bottom"
+		self.Sidebar.Visible = not navigationHidden and self.Sidebar:GetAttribute("VTRHiddenForWorldCupOnboarding") ~= true and mode ~= "Bottom"
 		self.Sidebar.Size = UDim2.new(0, sidebarWidth, 1, 0)
 		self.Topbar.Position = UDim2.fromOffset(sidebarWidth, 0)
 		self.Topbar.Size = UDim2.new(1, -sidebarWidth, 0, topbarHeight)

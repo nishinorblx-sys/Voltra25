@@ -347,7 +347,7 @@ function Service.Recommendations(model: any, progression: any): {any}
 	if (tonumber(currency.Coins) or 0) < 10000 then add("coin_small", "RECOMMENDED FOR YOUR CURRENT BALANCE") end
 	if not listHas(ownership.GamePasses, "vip_pass") then add("vip_pass", "NEW PLAYER PERMANENT UPGRADE") end
 	if listHas(ownership.GamePasses, "vip_pass") and not listHas(ownership.GamePasses, "premium_club") then add("premium_club", "COMPLETES YOUR CLUB CUSTOMIZATION") end
-	if not listHas(ownership.GamePasses, "world_cup_2x_speed") then add("world_cup_2x_speed", "PERMANENT WORLD CUP CONVENIENCE") end
+	if not listHas(ownership.GamePasses, "world_cup_2x_speed") then add("world_cup_2x_speed", "PERMANENT GLOBAL NATIONS CUP CONVENIENCE") end
 	local activeBoost = tonumber(progression and progression.ActiveBoosts and progression.ActiveBoosts.Coins2xUntil) or 0
 	if activeBoost <= os.time() then add("coins_2x_30m", "NO ACTIVE COIN BOOST") end
 	if model.ById.star_card then add("star_card", "DIRECT PLAYER - NO RANDOM PACK") end

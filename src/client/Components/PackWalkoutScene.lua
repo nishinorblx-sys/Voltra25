@@ -94,6 +94,18 @@ local function bright(color: Color3, alpha: number): Color3
 	return color:Lerp(Color3.new(1, 1, 1), math.clamp(alpha, 0, 1))
 end
 
+local function luminance(color: Color3): number
+	return color.R * 0.2126 + color.G * 0.7152 + color.B * 0.0722
+end
+
+local function constrainText(label: TextLabel, minimum: number, maximum: number)
+	label.TextScaled = true
+	local constraint = Instance.new("UITextSizeConstraint")
+	constraint.MinTextSize = minimum
+	constraint.MaxTextSize = maximum
+	constraint.Parent = label
+end
+
 local function paletteColor(palette: any, key: string, fallback: Color3): Color3
 	local value = palette and palette[key]
 	if typeof(value) == "Color3" then return value end
@@ -150,11 +162,13 @@ local function hideLobbyCharacters(): any
 		Items = {},
 		Connections = {},
 		Tracked = {},
+		Active = true,
 	}
 	local function hidePlayer(player: Player)
 		hideCharacter(player.Character, state.Items, state.Tracked)
 		table.insert(state.Connections, player.CharacterAdded:Connect(function(character)
 			task.defer(function()
+				if state.Active ~= true then return end
 				hideCharacter(character, state.Items, state.Tracked)
 			end)
 		end))
@@ -168,6 +182,7 @@ end
 
 local function restoreLobbyCharacters(state: any?)
 	if not state then return end
+	state.Active = false
 	for _, connection in state.Connections or {} do
 		if typeof(connection) == "RBXScriptConnection" then
 			connection:Disconnect()
@@ -273,6 +288,9 @@ function Scene.new(parent: Instance, props: any, selection: any)
 	local rarity = playerRarity(best)
 	local cardType = playerType(best)
 	local visual = CardVisualConfig.Get(rarity, cardType)
+	local environmentProfile = WalkoutPresentationConfig.ResolveEnvironment(best)
+	local tierProfile = WalkoutPresentationConfig.ResolveTier(selection.Tier)
+	local qualityProfile = WalkoutPresentationConfig.ResolveQuality(selection.Quality, selection.ReducedMotion)
 	local overlayParent = parent:FindFirstAncestorOfClass("ScreenGui") or parent
 	local overlay = Instance.new("CanvasGroup")
 	overlay.Name = "PremiumPackOpening"
@@ -306,14 +324,6 @@ function Scene.new(parent: Instance, props: any, selection: any)
 	stage.Size = UDim2.fromScale(1, 1)
 	stage.ZIndex = 102
 	stage.Parent = overlay
-	local aspect = Instance.new("UIAspectRatioConstraint")
-	aspect.AspectRatio = 16 / 9
-	aspect.DominantAxis = Enum.DominantAxis.Width
-	aspect.Parent = stage
-	local maxSize = Instance.new("UISizeConstraint")
-	maxSize.MaxSize = Vector2.new(1920, 1080)
-	maxSize.MinSize = Vector2.new(320, 180)
-	maxSize.Parent = stage
 	local world = Instance.new("Folder")
 	world.Name = "VTRPackWalkoutWorld"
 	world.Parent = workspace
@@ -347,6 +357,9 @@ function Scene.new(parent: Instance, props: any, selection: any)
 	lightingSet("EnvironmentDiffuseScale", globalLighting.EnvironmentDiffuseScale)
 	lightingSet("EnvironmentSpecularScale", globalLighting.EnvironmentSpecularScale)
 	lightingSet("ExposureCompensation", globalLighting.ExposureCompensation)
+	lightingSet("FogStart", WalkoutPresentationConfig.Visibility.FogStart)
+	lightingSet("FogEnd", WalkoutPresentationConfig.Visibility.FogEnd)
+	lightingSet("FogColor", environmentProfile.AtmosphereColor:Lerp(environmentProfile.WallColor, 0.55))
 	local bloom = Instance.new("BloomEffect")
 	bloom.Name = "VTRWalkoutBloom"
 	bloom.Intensity = globalLighting.BloomIntensity
@@ -358,14 +371,14 @@ function Scene.new(parent: Instance, props: any, selection: any)
 	colorCorrection.Brightness = globalLighting.ColorCorrectionBrightness
 	colorCorrection.Contrast = globalLighting.ColorCorrectionContrast
 	colorCorrection.Saturation = globalLighting.ColorCorrectionSaturation
-	colorCorrection.TintColor = Color3.fromRGB(225, 240, 220)
+	colorCorrection.TintColor = environmentProfile.FillLightColor:Lerp(Color3.new(1, 1, 1), 0.62)
 	colorCorrection.Parent = Lighting
 	local atmosphere = Instance.new("Atmosphere")
 	atmosphere.Name = "VTRWalkoutAtmosphere"
 	atmosphere.Density = globalLighting.AtmosphereDensity
 	atmosphere.Offset = 0.08
-	atmosphere.Color = Color3.fromRGB(30, 42, 25)
-	atmosphere.Decay = Color3.fromRGB(5, 8, 5)
+	atmosphere.Color = environmentProfile.AtmosphereColor
+	atmosphere.Decay = environmentProfile.WallColor:Lerp(Color3.new(0, 0, 0), 0.45)
 	atmosphere.Glare = 0.05
 	atmosphere.Haze = globalLighting.AtmosphereHaze
 	atmosphere.Parent = Lighting
@@ -393,6 +406,9 @@ function Scene.new(parent: Instance, props: any, selection: any)
 		PreviousCamera = previousCamera,
 		PreviousLighting = previousLighting,
 		WalkoutPostEffects = { bloom, colorCorrection, atmosphere },
+		BloomEffect = bloom,
+		ColorCorrectionEffect = colorCorrection,
+		AtmosphereEffect = atmosphere,
 		HiddenGui = nil,
 		HiddenCharacter = nil,
 		WorldSceneActive = true,
@@ -401,9 +417,20 @@ function Scene.new(parent: Instance, props: any, selection: any)
 		Best = best,
 		Visual = visual,
 		Palette = PackOpeningConfig.PaletteForCard(best),
+		Environment = environmentProfile,
+		TierProfile = tierProfile,
+		QualityProfile = qualityProfile,
 		PremiumEffects = selection.Profile and selection.Profile.Walkout == true and rating(best) >= PackOpeningConfig.PremiumWalkoutMinimumRating,
 		SuperEffects = rating(best) >= PackOpeningConfig.SuperWalkoutMinimumRating or tostring(cardType) == "Mythic" or tostring(cardType) == "Storm",
 		Nodes = {},
+		ResultsLayer = nil,
+		SurfaceGroups = { Walls = {}, Panels = {}, Floor = {}, Portal = {}, Accents = {}, Halo = {} },
+		ArenaClues = {},
+		RoomLights = {},
+		PortalNodes = {},
+		HaloNodes = {},
+		PhaseToken = 0,
+		ActivePhase = "Preparing",
 		RunwayNodes = {},
 		OverheadNodes = {},
 		LightningNodes = {},
@@ -417,22 +444,27 @@ function Scene.new(parent: Instance, props: any, selection: any)
 		OnResultsContinue = nil,
 		Destroyed = false,
 	}, Scene)
-	RunService:BindToRenderStep(cameraBindName, Enum.RenderPriority.Camera.Value + 100, function()
-		local activeCamera = currentCamera()
-		activeCamera.CameraType = Enum.CameraType.Scriptable
-		activeCamera.CFrame = cameraCFrameValue.Value
-		activeCamera.FieldOfView = cameraFOVValue.Value
-		self.Camera = activeCamera
+	local ok, message = pcall(function()
+		RunService:BindToRenderStep(cameraBindName, Enum.RenderPriority.Camera.Value + 100, function()
+			if self.Destroyed or self.WorldSceneActive ~= true then return end
+			local activeCamera = currentCamera()
+			activeCamera.CameraType = Enum.CameraType.Scriptable
+			activeCamera.CFrame = cameraCFrameValue.Value
+			activeCamera.FieldOfView = cameraFOVValue.Value
+			self.Camera = activeCamera
+		end)
+		self:_buildTunnel()
+		self:_buildOverlays()
+		self:_buildPack()
+		if selection.Profile and selection.Profile.AvatarPhase == true then self:_buildAvatar() end
+		self.HiddenGui = hideUnderlyingGui(parent, overlay)
+		self.HiddenCharacter = hideLobbyCharacters()
+		TweenService:Create(overlay, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { GroupTransparency = 0 }):Play()
 	end)
-	self:_buildTunnel()
-	self:_buildOverlays()
-	self:_buildPack()
-	if selection.Profile and selection.Profile.AvatarPhase == true then
-		self:_buildAvatar()
+	if not ok then
+		self:Destroy()
+		error(message, 0)
 	end
-	self.HiddenGui = hideUnderlyingGui(parent, overlay)
-	self.HiddenCharacter = hideLobbyCharacters()
-	TweenService:Create(overlay, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { GroupTransparency = 0 }):Play()
 	return self
 end
 
@@ -445,6 +477,19 @@ end
 function Scene:_trackConnection(connection: RBXScriptConnection)
 	table.insert(self.Connections, connection)
 	return connection
+end
+
+function Scene:IsActive(expectedPhase: string?): boolean
+	if self.Destroyed or self.WorldSceneActive ~= true or not self.Overlay or not self.Overlay.Parent then return false end
+	return expectedPhase == nil or self.ActivePhase == expectedPhase
+end
+
+function Scene:Schedule(seconds: number, expectedPhase: string?, callback: () -> ())
+	local token = self.PhaseToken
+	task.delay(math.max(0, seconds), function()
+		if not self:IsActive(expectedPhase) or token ~= self.PhaseToken then return end
+		callback()
+	end)
 end
 
 function Scene:_cameraTo(position: Vector3, target: Vector3, fov: number, duration: number)
@@ -460,6 +505,16 @@ function Scene:_cameraShot(name: string, durationOverride: number?)
 	local shot = WalkoutPresentationConfig.Shots[name]
 	if not shot then return end
 	self:_cameraTo(shot.Position, shot.Target, shot.FOV, durationOverride or shot.Duration or 0.45)
+end
+
+function Scene:_cameraImpulse(strength: number, expectedPhase: string)
+	if self.Selection.ReducedMotion or not self.CameraCFrameValue then return end
+	local base = self.CameraCFrameValue.Value
+	local scale = tonumber(self.Environment.CameraImpactScale) or 0.4
+	self.CameraCFrameValue.Value = base * CFrame.new(strength * scale * 0.16, strength * scale * 0.08, -strength * scale * 0.18) * CFrame.Angles(0, 0, math.rad(strength * scale * 0.7))
+	self:Schedule(0.085, expectedPhase, function()
+		if self.CameraCFrameValue then self.CameraCFrameValue.Value = base end
+	end)
 end
 
 function Scene:_tweenModelPivot(model: Model, target: CFrame, info: TweenInfo)
@@ -553,7 +608,7 @@ function Scene:FirePyro(strength: number)
 			node.Size = Vector3.new(0.18, 0.2, 0.18)
 			node.Transparency = 0.1
 			self:_trackTween(TweenService:Create(node, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = Vector3.new(0.28, 4.6 + strength * 2.4, 0.28), Transparency = 0.28 }))
-			task.delay(0.2, function()
+			self:Schedule(0.2, self.ActivePhase, function()
 				if node.Parent then self:_trackTween(TweenService:Create(node, TweenInfo.new(0.34, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), { Size = Vector3.new(0.16, 0.35, 0.16), Transparency = 1 })) end
 			end)
 		end
@@ -598,44 +653,55 @@ function Scene:RatingImpact(strength: number)
 	self.Flash.BackgroundColor3 = bright(paletteColor(self.Palette, "Accent", self.Visual.glowColor), 0.35)
 	self.Flash.BackgroundTransparency = 1 - math.min(limit, 0.18 + strength * 0.08)
 	self:_trackTween(TweenService:Create(self.Flash, TweenInfo.new(0.26), { BackgroundTransparency = 1 }))
+	if self.Shockwave and self.Shockwave.Parent then
+		self.Shockwave.Size = UDim2.fromScale(0.04, 0.04)
+		self.Shockwave.Position = self.HeroCard and self.HeroCard.Position or UDim2.fromScale(0.5, 0.52)
+		self.ShockwaveStroke.Transparency = 0.08
+		self:_trackTween(TweenService:Create(self.Shockwave, TweenInfo.new(0.44, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Size = UDim2.fromScale(0.44, 0.78) }))
+		self:_trackTween(TweenService:Create(self.ShockwaveStroke, TweenInfo.new(0.44), { Transparency = 1 }))
+	end
+	self:_cameraImpulse(strength, self.ActivePhase)
 	if self.HeroCardStroke then
 		self.HeroCardStroke.Color = paletteColor(self.Palette, "Accent", self.Visual.glowColor)
 		self:_trackTween(TweenService:Create(self.HeroCardStroke, TweenInfo.new(0.22, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), { Transparency = 0.04 }))
-		task.delay(0.24, function()
+		self:Schedule(0.24, self.ActivePhase, function()
 			if self.HeroCardStroke and self.HeroCardStroke.Parent then self:_trackTween(TweenService:Create(self.HeroCardStroke, TweenInfo.new(0.32), { Transparency = 0.42 })) end
 		end)
 	end
 end
 
 function Scene:SetLightingPhase(name: string)
-	local phase = WalkoutPresentationConfig.LightingPhases[name] or WalkoutPresentationConfig.LightingPhases.TunnelIgnition
-	local voltra = WalkoutPresentationConfig.Colors.Voltra
+	local phase = WalkoutPresentationConfig.LightingPhases[name] or WalkoutPresentationConfig.LightingPhases.RoomWake
+	local environment = self.Environment
+	local intensity = tonumber(self.TierProfile.RoomIntensity) or 1
 	self:_trackTween(TweenService:Create(Lighting, TweenInfo.new(0.28, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
-		Ambient = phase.Ambient,
-		OutdoorAmbient = phase.Ambient:Lerp(Color3.fromRGB(2, 3, 2), 0.62),
-		Brightness = self.PremiumEffects and 1.18 or 1.02,
-		ColorShift_Top = phase.LightColor:Lerp(voltra, self.PremiumEffects and 0.08 or 0.04),
-		ColorShift_Bottom = Color3.fromRGB(5, 8, 6),
-		ExposureCompensation = self.PremiumEffects and -0.3 or -0.4,
-		FogColor = Color3.fromRGB(5, 9, 6),
-		FogStart = 22,
-		FogEnd = 135,
+		Ambient = environment.Ambient:Lerp(phase.Ambient, 0.42),
+		OutdoorAmbient = environment.OutdoorAmbient,
+		Brightness = math.clamp((tonumber(phase.Brightness) or 2.35) * math.clamp(intensity, 0.85, 1.08), 2.05, 2.7),
+		ColorShift_Top = environment.AccentPrimary:Lerp(phase.LightColor, 0.74),
+		ColorShift_Bottom = environment.FloorColor:Lerp(environment.AccentSecondary, 0.14),
+		ExposureCompensation = math.clamp(math.max(tonumber(phase.Exposure) or 0.08, tonumber(environment.Exposure) or 0.08), 0.02, 0.22),
+		FogColor = environment.AtmosphereColor:Lerp(environment.WallColor, 0.55),
+		FogStart = WalkoutPresentationConfig.Visibility.FogStart,
+		FogEnd = WalkoutPresentationConfig.Visibility.FogEnd,
 	}))
+	if self.BloomEffect then
+		self:_trackTween(TweenService:Create(self.BloomEffect, TweenInfo.new(0.28), { Intensity = math.clamp(environment.BloomIntensity * (0.7 + phase.Light * 0.35), 0.12, 0.46) }))
+	end
 	for _, bank in self.OverheadNodes do
-		if bank.Parent then self:_trackTween(TweenService:Create(bank, TweenInfo.new(0.28), { Transparency = 0.78 - math.clamp(phase.Light, 0, 1) * 0.34 })) end
+		if bank.Parent then self:_trackTween(TweenService:Create(bank, TweenInfo.new(0.28), { Transparency = 0.5 - math.clamp(phase.Light, 0, 1) * 0.34, Color = environment.AccentSecondary })) end
+	end
+	for _, light in self.RoomLights do
+		if light.Parent then
+			local base = tonumber(light:GetAttribute("VTRBaseBrightness")) or 1
+			self:_trackTween(TweenService:Create(light, TweenInfo.new(0.28), { Brightness = base * math.clamp(phase.Light, 0.34, 1) }))
+		end
 	end
 end
 
 function Scene:Blackout()
-	self:SetLightingPhase(self.Selection.ReducedMotion and "RatingReveal" or "Blackout")
-	for _, node in self.RunwayNodes do
-		if node.Parent then node.Transparency = 0.58 end
-	end
-	if self.Selection.ReducedMotion then
-		if self.Pack then self.Pack:PivotTo(CFrame.new(WalkoutPresentationConfig.PackEntrance().Finish)) end
-		for _, node in self.Nodes do if node.Parent then node.Transparency = 0.2 end end
-		for _, node in self.RunwayNodes do if node.Parent then node.Transparency = 0.14 end end
-	end
+	self:SetLightingPhase("Blackout")
+	for _, node in self.RunwayNodes do if node.Parent then node.Transparency = 0.46 end end
 end
 
 function Scene:EnterPack()
@@ -650,35 +716,104 @@ function Scene:EnterPack()
 	self:PulseRunway(0.7)
 end
 
+function Scene:RoomWake()
+	self:SetLightingPhase("RoomWake")
+	self:_cameraShot("RoomWake")
+	for index, node in self.RunwayNodes do
+		node.Transparency = 0.5
+		self:Schedule((index - 1) * 0.015, "RoomWake", function()
+			if node.Parent then self:_trackTween(TweenService:Create(node, TweenInfo.new(0.18), { Transparency = 0.08 })) end
+		end)
+	end
+	for _, node in self.SurfaceGroups.Panels do
+		if node.Parent then self:_trackTween(TweenService:Create(node, TweenInfo.new(0.24), { Transparency = 0.04 })) end
+	end
+end
+
+function Scene:ApplyEnvironment(profile: any, duration: number?)
+	local time = duration or 0.3
+	local targets = {
+		Walls = profile.WallColor,
+		Panels = profile.PanelColor,
+		Floor = profile.FloorColor,
+		Portal = profile.PortalEdge,
+		Accents = profile.AccentPrimary,
+		Halo = profile.AccentSecondary,
+	}
+	for groupName, color in targets do
+		for _, node in self.SurfaceGroups[groupName] or {} do
+			if node.Parent then self:_trackTween(TweenService:Create(node, TweenInfo.new(time, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), { Color = color })) end
+		end
+	end
+	for _, light in self.RoomLights do
+		if light.Parent then
+			local role = tostring(light:GetAttribute("VTRLightRole") or "Accent")
+			local color = role == "Key" and profile.KeyLightColor or role == "Fill" and profile.FillLightColor or role == "Rim" and profile.RimLightColor or role == "Portal" and profile.PortalEdge or profile.AccentPrimary
+			self:_trackTween(TweenService:Create(light, TweenInfo.new(time), { Color = color }))
+		end
+	end
+end
+
+function Scene:RarityTakeover()
+	self:SetLightingPhase("RarityTakeover")
+	self:ApplyEnvironment(self.Environment, 0.3)
+	self:_cameraShot("RarityTakeover")
+	if self.ArenaRarity then self.ArenaRarity.Text = string.upper(self.Environment.Name) end
+	for index, node in self.RunwayNodes do
+		self:Schedule((index - 1) * 0.018, "RarityTakeover", function()
+			if node.Parent then
+				node.Color = self.Environment.AccentPrimary
+				node.Transparency = 0.02
+				self:_trackTween(TweenService:Create(node, TweenInfo.new(0.28), { Transparency = 0.24 }))
+			end
+		end)
+	end
+	for _, node in self.HaloNodes do
+		if node.Parent then self:_trackTween(TweenService:Create(node, TweenInfo.new(0.32), { Color = self.Environment.AccentSecondary, Transparency = self.SuperEffects and 0.04 or 0.2 })) end
+	end
+	self:PulseRunway(0.65)
+end
+
+function Scene:PortalCharge(intensity: number)
+	self:SetLightingPhase("PortalCharge")
+	self:ChargePack(intensity)
+	if self.PortalGlow and self.PortalGlow.Parent then
+		self:_trackTween(TweenService:Create(self.PortalGlow, TweenInfo.new(0.34, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Transparency = 0.58, Size = self.PortalGlow.Size * (tonumber(self.TierProfile.PortalScale) or 1) }))
+	end
+end
+
 function Scene:HideCluePanel()
-	if self.CluePanel and self.CluePanel.Parent then
-		self:_trackTween(TweenService:Create(self.CluePanel, TweenInfo.new(0.16), { GroupTransparency = 1 }))
+	for _, label in self.ArenaClues do
+		if label.Parent then self:_trackTween(TweenService:Create(label, TweenInfo.new(0.18), { TextTransparency = 0.34 })) end
 	end
 end
 
 function Scene:SetHeroLighting()
-	self:SetLightingPhase("RatingReveal")
+	self:SetLightingPhase("HeroHold")
 	self:RatingImpact(0.8)
 	self:DriftSmoke(0.65)
 	self:ReleaseConfetti(self.SuperEffects and 1.15 or 0.85)
+	if self.HeroCard and not self.Selection.ReducedMotion then
+		local base = self.HeroCard.Position
+		self:_trackTween(TweenService:Create(self.HeroCard, TweenInfo.new(1.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Position = base + UDim2.fromScale(0, -0.008) }))
+	end
 end
 
 function Scene:_buildTunnel()
-	local main = Color3.fromRGB(165, 255, 0)
-	local soft = Color3.fromRGB(125, 205, 20)
-	local white = Color3.fromRGB(235, 240, 235)
-	local wall = Color3.fromRGB(9, 11, 10)
-	local panel = Color3.fromRGB(17, 20, 18)
-	local metal = Color3.fromRGB(38, 43, 39)
-	local floor = Color3.fromRGB(12, 14, 13)
-	local portalX = tonumber(WalkoutPresentationConfig.Scene.PortalX) or 0
+	local neutral = WalkoutPresentationConfig.NeutralEnvironment
+	local sceneConfig = WalkoutPresentationConfig.Scene
+	local quality = self.QualityProfile
+	local portalX = tonumber(sceneConfig.PortalX) or 0
+	local partCount = 0
+	local lightCount = 0
+	local shadowCount = 0
 	local function folder(parent: Instance, name: string): Folder
 		local item = Instance.new("Folder")
 		item.Name = name
 		item.Parent = parent
 		return item
 	end
-	local room = folder(self.World, "WalkoutRoom")
+	local room = folder(self.World, "VoltraRevealArena")
 	local architecture = folder(room, "Architecture")
 	local floorFolder = folder(architecture, "Floor")
 	local leftWall = folder(architecture, "LeftWall")
@@ -688,20 +823,20 @@ function Scene:_buildTunnel()
 	local podiumFolder = folder(room, "Podium")
 	local branding = folder(room, "Branding")
 	local lightingFolder = folder(room, "Lighting")
-	local staticLights = folder(lightingFolder, "StaticLights")
-	local revealLights = folder(lightingFolder, "RevealLights")
+	local staticLights = folder(lightingFolder, "VisibilityRig")
+	local revealLights = folder(lightingFolder, "TransformationRig")
 	local effects = folder(room, "Effects")
-	local smokeFolder = folder(effects, "Smoke")
-	local beamFolder = folder(effects, "Beams")
-	local particleFolder = folder(effects, "Particles")
+	local smokeFolder = folder(effects, "Atmosphere")
+	local beamFolder = folder(effects, "StadiumSpots")
+	local particleFolder = folder(effects, "ImpactSources")
 	local animationGroups = folder(room, "AnimationGroups")
 	folder(animationGroups, "FloorSequence")
 	folder(animationGroups, "WallSequence")
 	folder(animationGroups, "DoorSequence")
 	folder(animationGroups, "PodiumSequence")
-	local function make(parent: Instance, name: string, size: Vector3, cframe: CFrame, color: Color3, material: Enum.Material, transparency: number?, reflectance: number?): Part
+	local function make(parent: Instance, groupName: string?, name: string, size: Vector3, cframe: CFrame, color: Color3, material: Enum.Material, transparency: number?, reflectance: number?): Part
 		local isNeon = material == Enum.Material.Neon
-		local isEffect = name:find("Particle") ~= nil or name:find("Smoke") ~= nil or name:find("Pyro") ~= nil or name:find("Beam") ~= nil
+		local isEffect = name:find("Particle") ~= nil or name:find("Atmosphere") ~= nil or name:find("Pyro") ~= nil or name:find("Beam") ~= nil
 		local isFloor = parent == floorFolder or name:find("Floor") ~= nil or name:find("Walkway") ~= nil or name:find("Platform") ~= nil
 		local item = isFloor and floorPart(parent, name, size, cframe, color, material)
 			or isNeon and trimPart(parent, name, size, cframe, color, material)
@@ -709,213 +844,176 @@ function Scene:_buildTunnel()
 			or structuralPart(parent, name, size, cframe, color, material)
 		item.Transparency = transparency or 0
 		item.Reflectance = reflectance or 0
+		partCount += 1
+		if groupName and self.SurfaceGroups[groupName] then table.insert(self.SurfaceGroups[groupName], item) end
 		return item
 	end
-	local function addSurfaceLight(parent: BasePart, face: Enum.NormalId, color: Color3, brightness: number, range: number, angle: number?)
-		local light = Instance.new("SurfaceLight")
-		pcall(function() light.Face = face end)
-		pcall(function() light.Color = color end)
-		pcall(function() light.Brightness = brightness end)
-		pcall(function() light.Range = range end)
-		pcall(function() (light :: any).Angle = angle or 95 end)
-		pcall(function() light.Shadows = true end)
-		light.Parent = parent
-		return light
-	end
-	local function addSpot(parent: BasePart, face: Enum.NormalId, color: Color3, brightness: number, range: number, angle: number)
-		local light = Instance.new("SpotLight")
-		pcall(function() light.Face = face end)
-		pcall(function() light.Color = color end)
-		pcall(function() light.Brightness = brightness end)
-		pcall(function() light.Range = range end)
-		pcall(function() light.Angle = angle end)
-		pcall(function() light.Shadows = true end)
-		light.Parent = parent
-		return light
-	end
-	local runwayY = WalkoutPresentationConfig.Scene.RunwayY
-	local surfaceY = WalkoutPresentationConfig.SurfaceY("Runway")
-	make(floorFolder, "DarkReflectiveWalkway", Vector3.new(48, 0.28, 110), CFrame.new(0, runwayY, -4), floor, Enum.Material.SmoothPlastic, 0, 0.2)
-	make(floorFolder, "CenterWalkingLane", Vector3.new(15.5, 0.035, 94), CFrame.new(0, surfaceY + 0.02, -3), Color3.fromRGB(18, 21, 19), Enum.Material.Metal, 0.03, 0.32)
-	for index = 1, 11 do
-		local z = -44 + index * 8
-		make(floorFolder, "FloorPanelSeam" .. index, Vector3.new(43, 0.04, 0.06), CFrame.new(0, surfaceY + 0.04, z), metal, Enum.Material.Metal, 0.35, 0.08)
-	end
-	for index, z in {-43, -33, -23, -13, -3, 7, 17, 27} do
-		for _, side in {-1, 1} do
-			local strip = make(floorFolder, "BrokenLimeGuide" .. index .. (side < 0 and "L" or "R"), Vector3.new(0.16, 0.07, 4.5), CFrame.new(side * 5.65, surfaceY + 0.06, z), main, Enum.Material.Neon, 0.48)
-			table.insert(self.RunwayNodes, strip)
+	local function addLight(className: string, parent: BasePart, role: string, color: Color3, brightness: number, range: number, face: Enum.NormalId?, angle: number?, wantsShadow: boolean?): Light?
+		if lightCount >= (tonumber(quality.MaxLights) or 12) then return nil end
+		local light = Instance.new(className) :: any
+		light.Name = role .. "Light"
+		light.Color = color
+		light.Brightness = brightness
+		light.Range = range
+		if face then light.Face = face end
+		if angle then light.Angle = angle end
+		if wantsShadow and shadowCount < (tonumber(quality.ShadowLights) or 1) then
+			light.Shadows = true
+			shadowCount += 1
+		else
+			light.Shadows = false
 		end
+		light:SetAttribute("VTRBaseBrightness", brightness)
+		light:SetAttribute("VTRLightRole", role)
+		light.Parent = parent
+		lightCount += 1
+		table.insert(self.RoomLights, light)
+		return light
 	end
-	make(floorFolder, "ForegroundVTRLogoA", Vector3.new(5.2, 0.08, 0.55), CFrame.new(-1.6, surfaceY + 0.075, -29) * CFrame.Angles(0, math.rad(-16), 0), main, Enum.Material.Neon, 0.55)
-	make(floorFolder, "ForegroundVTRLogoB", Vector3.new(5.2, 0.08, 0.55), CFrame.new(1.6, surfaceY + 0.075, -29) * CFrame.Angles(0, math.rad(16), 0), main, Enum.Material.Neon, 0.55)
-	local stageBase = make(floorFolder, "RaisedCentralPlatform", Vector3.new(18, 0.45, 10), CFrame.new(0, WalkoutPresentationConfig.Scene.StageY, 13), Color3.fromRGB(18, 21, 19), Enum.Material.Metal, 0, 0.24)
-	make(floorFolder, "PlatformWhiteFrontLip", Vector3.new(16.5, 0.08, 0.12), CFrame.new(0, WalkoutPresentationConfig.SurfaceY("Stage") + 0.05, 8.1), white, Enum.Material.Neon, 0.55)
-	make(floorFolder, "PlatformLimeRearLip", Vector3.new(13, 0.08, 0.14), CFrame.new(0, WalkoutPresentationConfig.SurfaceY("Stage") + 0.06, 17.2), main, Enum.Material.Neon, 0.5)
-	addSurfaceLight(stageBase, Enum.NormalId.Top, soft, 0.25, 8)
+	local function displayPanel(panelPart: BasePart, face: Enum.NormalId, slot: string): TextLabel
+		local surface = Instance.new("SurfaceGui")
+		surface.Name = slot .. "Display"
+		surface.Adornee = panelPart
+		surface.Face = face
+		surface.CanvasSize = Vector2.new(720, 360)
+		surface.LightInfluence = 0
+		surface.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+		surface.Parent = panelPart
+		local kicker = text(surface, "Kicker", "VOLTRA ARENA", UDim2.fromScale(0.08, 0.1), UDim2.fromScale(0.84, 0.16), 34, neutral.AccentPrimary, Theme.Fonts.Strong, 2)
+		kicker.TextXAlignment = Enum.TextXAlignment.Center
+		local value = text(surface, "Value", "SIGNAL READY", UDim2.fromScale(0.06, 0.28), UDim2.fromScale(0.88, 0.46), 58, neutral.TextColor, Theme.Fonts.Display, 2)
+		value.TextXAlignment = Enum.TextXAlignment.Center
+		constrainText(value, 22, 58)
+		self.ArenaClues[slot] = value
+		return value
+	end
+	local runwayY = sceneConfig.RunwayY
+	local surfaceY = WalkoutPresentationConfig.SurfaceY("Runway")
+	local arenaFloor = make(floorFolder, "Floor", "ArenaFloor", Vector3.new(sceneConfig.RoomWidth, sceneConfig.RunwayHeight, sceneConfig.RoomDepth), CFrame.new(0, runwayY, 4), neutral.FloorColor, Enum.Material.SmoothPlastic, 0, 0.1)
+	local runway = make(floorFolder, "Floor", "BroadRunway", Vector3.new(sceneConfig.RunwayWidth, 0.06, 72), CFrame.new(0, surfaceY + 0.04, 1), neutral.WallSecondary, Enum.Material.Metal, 0.02, 0.22)
+	for _, side in {-1, 1} do
+		local edge = make(floorFolder, "Accents", "RunwayEdge" .. (side < 0 and "L" or "R"), Vector3.new(0.26, 0.09, 72), CFrame.new(side * sceneConfig.RunwayWidth * 0.5, surfaceY + 0.08, 1), neutral.AccentPrimary, Enum.Material.Neon, 0.2)
+		table.insert(self.RunwayNodes, edge)
+	end
+	for index = 1, tonumber(quality.FloorPulseSegments) or 4 do
+		local count = tonumber(quality.FloorPulseSegments) or 4
+		local z = -24 + (index - 1) * (52 / math.max(1, count - 1))
+		local pulse = make(floorFolder, "Accents", "EnergyFlow" .. index, Vector3.new(sceneConfig.RunwayWidth - 2.5, 0.075, 0.32), CFrame.new(0, surfaceY + 0.09, z), neutral.AccentPrimary, Enum.Material.Neon, 0.48)
+		table.insert(self.RunwayNodes, pulse)
+	end
+	local stageBase = make(floorFolder, "Floor", "HeroPlatform", Vector3.new(23, sceneConfig.StageHeight, 12), CFrame.new(0, sceneConfig.StageY, sceneConfig.HeroZ + 1.5), neutral.WallSecondary, Enum.Material.Metal, 0, 0.16)
+	local dais = make(podiumFolder, "Panels", "EnergyDais", Vector3.new(0.38, 18, 18), CFrame.new(0, WalkoutPresentationConfig.SurfaceY("Stage") + 0.04, sceneConfig.HeroZ) * CFrame.Angles(0, 0, math.rad(90)), neutral.PanelColor, Enum.Material.Metal, 0.02, 0.18)
+	dais.Shape = Enum.PartType.Cylinder
+	local ringRadius = 9.6
+	for index = 1, 6 do
+		local angle = (index - 1) / 6 * math.pi * 2
+		local position = Vector3.new(math.cos(angle) * ringRadius, WalkoutPresentationConfig.SurfaceY("Stage") + 0.13, sceneConfig.HeroZ + math.sin(angle) * 5.2)
+		local ring = make(podiumFolder, "Accents", "DaisRing" .. index, Vector3.new(3.8, 0.12, 0.3), CFrame.lookAt(position, Vector3.new(0, position.Y, sceneConfig.HeroZ)) * CFrame.Angles(0, math.rad(90), 0), neutral.AccentPrimary, Enum.Material.Neon, 0.24)
+		table.insert(self.Nodes, ring)
+	end
 	for _, side in {-1, 1} do
 		local wallFolder = side < 0 and leftWall or rightWall
-		make(wallFolder, "OuterTunnelWall", Vector3.new(0.55, 30, 110), CFrame.new(side * 24, 12.6, -4), wall, Enum.Material.SmoothPlastic)
-		make(wallFolder, "LowerWallRail", Vector3.new(0.8, 1.2, 108), CFrame.new(side * 23.42, -0.6, -4), metal, Enum.Material.Metal)
-		for section = 1, 6 do
-			local z = -42 + section * 14
-			make(wallFolder, "RecessedPanel" .. section, Vector3.new(0.28, 16.5, 8.6), CFrame.new(side * 23.05, 6.7, z), panel, Enum.Material.Metal, 0.04, 0.06)
-			make(wallFolder, "PanelFrameTop" .. section, Vector3.new(0.38, 0.18, 8.9), CFrame.new(side * 22.86, 15.05, z), metal, Enum.Material.Metal)
-			make(wallFolder, "PanelFrameBottom" .. section, Vector3.new(0.38, 0.18, 8.9), CFrame.new(side * 22.86, -1.45, z), metal, Enum.Material.Metal)
-			local strip = make(wallFolder, "VerticalLimeStrip" .. section, Vector3.new(0.12, 9.2, 0.2), CFrame.new(side * 22.7, 5.3, z - 2.9), main, Enum.Material.Neon, 0.5)
-			addSurfaceLight(strip, side < 0 and Enum.NormalId.Right or Enum.NormalId.Left, soft, 0.38, 8)
-			table.insert(self.Nodes, strip)
-			for dot = 1, 3 do
-				make(wallFolder, "Perforation" .. section .. "_" .. dot, Vector3.new(0.08, 0.08, 0.08), CFrame.new(side * 22.66, 10.2 - dot * 1.05, z + 2.9), dot % 2 == 0 and soft or metal, dot % 2 == 0 and Enum.Material.Neon or Enum.Material.Metal, dot % 2 == 0 and 0.72 or 0.12)
-			end
-			for chevron = 1, 2 do
-				local y = 8.7 - chevron * 1.05
-				make(wallFolder, "VTRChevronA" .. section .. "_" .. chevron, Vector3.new(0.12, 0.85, 0.12), CFrame.new(side * 22.58, y, z + 1.4) * CFrame.Angles(0, 0, math.rad(side * 34)), main, Enum.Material.Neon, 0.38)
-				make(wallFolder, "VTRChevronB" .. section .. "_" .. chevron, Vector3.new(0.12, 0.85, 0.12), CFrame.new(side * 22.58, y, z + 1.78) * CFrame.Angles(0, 0, math.rad(side * -34)), main, Enum.Material.Neon, 0.38)
+		local wingCFrame = CFrame.new(side * (sceneConfig.WallX - 0.4), 7.6, 4) * CFrame.Angles(0, math.rad(side * -5), 0)
+		make(wallFolder, "Walls", "AngledStadiumWing", Vector3.new(0.8, 19.5, 72), wingCFrame, neutral.WallColor, Enum.Material.SmoothPlastic, 0, 0.04)
+		for section = 1, tonumber(quality.DecorativeWallPanels) or 2 do
+			local count = tonumber(quality.DecorativeWallPanels) or 2
+			local z = -12 + (section - 1) * (38 / math.max(1, count - 1))
+			local panelPart = make(wallFolder, "Panels", "ArenaDisplay" .. section, Vector3.new(0.18, 7.6, 9.2), CFrame.new(side * (sceneConfig.WallX - 0.92), 7.3, z) * CFrame.Angles(0, math.rad(side * -5), 0), neutral.PanelColor, Enum.Material.Metal, 0.04, 0.08)
+			if section <= 2 then
+				local slot = side < 0 and (section == 1 and "Nationality" or "Club") or (section == 1 and "Position" or "Rarity")
+				displayPanel(panelPart, side < 0 and Enum.NormalId.Right or Enum.NormalId.Left, slot)
 			end
 		end
+		local trim = make(wallFolder, "Accents", "BroadWallLight", Vector3.new(0.28, 14, 0.5), CFrame.new(side * (sceneConfig.WallX - 1.05), 7.7, 7), neutral.AccentPrimary, Enum.Material.Neon, 0.28)
+		table.insert(self.Nodes, trim)
 	end
-	make(ceiling, "BlackCeilingPanel", Vector3.new(48, 0.55, 110), CFrame.new(0, 27.8, -4), Color3.fromRGB(5, 7, 6), Enum.Material.SmoothPlastic)
-	for index, z in {-42, -30, -18, -6, 6, 18, 30} do
-		make(ceiling, "CrossBeam" .. index, Vector3.new(48, 1.1, 0.85), CFrame.new(0, 26.7, z), Color3.fromRGB(16, 18, 16), Enum.Material.Metal)
-		local whiteBar = make(ceiling, "NarrowWhiteCeilingLight" .. index, Vector3.new(8, 0.12, 0.18), CFrame.new(0, 26.05, z + 1.9), white, Enum.Material.Neon, 0.58)
-		addSurfaceLight(whiteBar, Enum.NormalId.Bottom, white, 0.34, 9)
-		table.insert(self.OverheadNodes, whiteBar)
+	make(ceiling, "Walls", "VisibleCeiling", Vector3.new(sceneConfig.RoomWidth, 0.5, 70), CFrame.new(0, sceneConfig.CeilingY, 4), neutral.WallSecondary, Enum.Material.SmoothPlastic, 0.04)
+	local haloCount = tonumber(quality.HaloSegments) or 4
+	for index = 1, haloCount do
+		local angle = (index - 1) / haloCount * math.pi * 2
+		local position = Vector3.new(math.cos(angle) * 9.2, sceneConfig.CeilingY - 0.72, sceneConfig.HeroZ + math.sin(angle) * 7)
+		local halo = make(ceiling, "Halo", "EnergyHalo" .. index, Vector3.new(3.2, 0.24, 0.5), CFrame.lookAt(position, Vector3.new(0, position.Y, sceneConfig.HeroZ)) * CFrame.Angles(0, math.rad(90), 0), neutral.AccentSecondary, Enum.Material.Neon, 0.42)
+		table.insert(self.HaloNodes, halo)
 	end
-	for _, side in {-1, 1} do
-		local spotMount = make(staticLights, "FrontSoftSpotMount" .. (side < 0 and "L" or "R"), Vector3.new(0.7, 0.7, 0.7), CFrame.new(side * 16.5, 25.3, -35) * CFrame.Angles(math.rad(-38), math.rad(side * 18), 0), metal, Enum.Material.Metal)
-		addSpot(spotMount, Enum.NormalId.Front, Color3.fromRGB(190, 230, 120), 0.75, 36, 30)
+	local ceilingBars = {}
+	for index, z in {-10, 5, 20} do
+		local bar = make(ceiling, "Halo", "SuspendedLightBar" .. index, Vector3.new(12, 0.28, 0.9), CFrame.new(0, sceneConfig.CeilingY - 1.15, z), neutral.AccentSecondary, Enum.Material.Neon, 0.3)
+		table.insert(ceilingBars, bar)
+		table.insert(self.OverheadNodes, bar)
 	end
-	make(revealDoor, "BackWallGraphite", Vector3.new(48, 30, 0.9), CFrame.new(0, 12.7, 51), wall, Enum.Material.SmoothPlastic)
-	local doorCore = make(revealDoor, "RecessedDarkDoorCore", Vector3.new(20, 18, 0.18), CFrame.new(portalX, 8.1, WalkoutPresentationConfig.Scene.PortalZ + 0.14), Color3.fromRGB(4, 6, 5), Enum.Material.Glass, 0.1, 0.18)
-	local portalGlow = make(revealDoor, "PlayerPortalGlow", Vector3.new(19.2, 17.1, 0.16), CFrame.new(portalX, 8.1, WalkoutPresentationConfig.Scene.PortalZ + 0.22), soft, Enum.Material.Neon, 0.78)
+	make(revealDoor, "Walls", "IlluminatedBackdrop", Vector3.new(sceneConfig.RoomWidth, 20, 0.8), CFrame.new(0, 7.6, sceneConfig.PortalZ + 9), neutral.WallSecondary, Enum.Material.SmoothPlastic, 0.02)
+	local doorCore = make(revealDoor, "Panels", "ApertureDepth", Vector3.new(21.5, 17.5, 0.5), CFrame.new(portalX, 7.4, sceneConfig.PortalZ + 0.2), neutral.PanelColor, Enum.Material.Metal, 0.02, 0.12)
+	local portalGlow = make(revealDoor, "Portal", "EnergyGateBacklight", Vector3.new(18.8, 15.2, 0.18), CFrame.new(portalX, 7.4, sceneConfig.PortalZ - 0.12), neutral.PortalEdge, Enum.Material.Neon, 0.72)
 	self.PortalGlow = portalGlow
-	local portalCore = make(revealDoor, "PlayerPortalCore", Vector3.new(15.6, 13.7, 0.12), CFrame.new(portalX, 8.1, WalkoutPresentationConfig.Scene.PortalZ + 0.08), Color3.fromRGB(80, 120, 55), Enum.Material.Glass, 0.72, 0.14)
-	local portalWhite = make(revealDoor, "PortalWhiteBacklight", Vector3.new(9.5, 9.2, 0.1), CFrame.new(portalX, 8.1, WalkoutPresentationConfig.Scene.PortalZ + 0.02), white, Enum.Material.Neon, 0.9)
-	addSurfaceLight(portalWhite, Enum.NormalId.Front, white, 0.9, 14)
-	local portalTop = make(revealDoor, "DoorThinLimeTop", Vector3.new(20.5, 0.16, 0.2), CFrame.new(portalX, 17.25, WalkoutPresentationConfig.Scene.PortalZ - 0.22), main, Enum.Material.Neon, 0.28)
-	local portalBottom = make(revealDoor, "DoorThinLimeBottom", Vector3.new(20.5, 0.16, 0.2), CFrame.new(portalX, -1.05, WalkoutPresentationConfig.Scene.PortalZ - 0.22), main, Enum.Material.Neon, 0.34)
-	local portalLeft = make(revealDoor, "DoorThinLimeLeft", Vector3.new(0.16, 18.2, 0.2), CFrame.new(portalX - 10.25, 8.1, WalkoutPresentationConfig.Scene.PortalZ - 0.22), main, Enum.Material.Neon, 0.28)
-	local portalRight = make(revealDoor, "DoorThinLimeRight", Vector3.new(0.16, 18.2, 0.2), CFrame.new(portalX + 10.25, 8.1, WalkoutPresentationConfig.Scene.PortalZ - 0.22), main, Enum.Material.Neon, 0.28)
-	make(revealDoor, "DoorOuterFrameTop", Vector3.new(23.4, 1.1, 0.65), CFrame.new(portalX, 18.05, WalkoutPresentationConfig.Scene.PortalZ - 0.28), Color3.fromRGB(6, 7, 6), Enum.Material.Metal)
-	make(revealDoor, "DoorOuterFrameBottom", Vector3.new(23.4, 1.1, 0.65), CFrame.new(portalX, -1.8, WalkoutPresentationConfig.Scene.PortalZ - 0.28), Color3.fromRGB(6, 7, 6), Enum.Material.Metal)
-	make(revealDoor, "DoorOuterFrameLeft", Vector3.new(1.1, 20.3, 0.65), CFrame.new(portalX - 11.7, 8.1, WalkoutPresentationConfig.Scene.PortalZ - 0.28), Color3.fromRGB(6, 7, 6), Enum.Material.Metal)
-	make(revealDoor, "DoorOuterFrameRight", Vector3.new(1.1, 20.3, 0.65), CFrame.new(portalX + 11.7, 8.1, WalkoutPresentationConfig.Scene.PortalZ - 0.28), Color3.fromRGB(6, 7, 6), Enum.Material.Metal)
-	make(revealDoor, "DoorWhiteInnerTop", Vector3.new(15, 0.1, 0.16), CFrame.new(portalX, 16.25, WalkoutPresentationConfig.Scene.PortalZ - 0.38), white, Enum.Material.Neon, 0.58)
-	self.PortalNodes = { portalGlow, portalCore, portalWhite, portalTop, portalBottom, portalLeft, portalRight }
-	local headerPanel = make(branding, "IntegratedHeaderPanel", Vector3.new(25.5, 4.8, 0.38), CFrame.new(portalX, 21.7, WalkoutPresentationConfig.Scene.PortalZ - 0.6), Color3.fromRGB(7, 9, 8), Enum.Material.Metal)
+	local portalCore = make(revealDoor, "Portal", "EnergyGateCore", Vector3.new(12.8, 11.8, 0.2), CFrame.new(portalX, 7.1, sceneConfig.PortalZ - 0.34), neutral.PortalCore, Enum.Material.Glass, 0.5, 0.12)
+	local portalTop = make(revealDoor, "Accents", "GateEdgeTop", Vector3.new(21.8, 0.45, 0.5), CFrame.new(portalX, 16.25, sceneConfig.PortalZ - 0.48), neutral.PortalEdge, Enum.Material.Neon, 0.12)
+	local portalBottom = make(revealDoor, "Accents", "GateEdgeBottom", Vector3.new(21.8, 0.45, 0.5), CFrame.new(portalX, -1.1, sceneConfig.PortalZ - 0.48), neutral.PortalEdge, Enum.Material.Neon, 0.12)
+	local portalLeft = make(revealDoor, "Accents", "GateEdgeLeft", Vector3.new(0.45, 17.8, 0.5), CFrame.new(portalX - 10.9, 7.55, sceneConfig.PortalZ - 0.48), neutral.PortalEdge, Enum.Material.Neon, 0.12)
+	local portalRight = make(revealDoor, "Accents", "GateEdgeRight", Vector3.new(0.45, 17.8, 0.5), CFrame.new(portalX + 10.9, 7.55, sceneConfig.PortalZ - 0.48), neutral.PortalEdge, Enum.Material.Neon, 0.12)
+	for _, side in {-1, 1} do
+		make(revealDoor, "Panels", "MechanicalFin" .. (side < 0 and "L" or "R"), Vector3.new(3.2, 14.5, 0.75), CFrame.new(portalX + side * 13.4, 7.4, sceneConfig.PortalZ - 0.15) * CFrame.Angles(0, 0, math.rad(side * -8)), neutral.PanelColor, Enum.Material.Metal, 0.02, 0.18)
+	end
+	self.PortalNodes = { portalGlow, portalCore, portalTop, portalBottom, portalLeft, portalRight }
+	local headerPanel = make(branding, "Panels", "ArenaHeader", Vector3.new(23.5, 3, 0.42), CFrame.new(portalX, 18.15, sceneConfig.PortalZ - 0.55), neutral.WallSecondary, Enum.Material.Metal, 0.02)
 	local surfaceGui = Instance.new("SurfaceGui")
-	surfaceGui.Name = "HeroHoldHeaderGui"
+	surfaceGui.Name = "ArenaHeaderGui"
 	surfaceGui.Adornee = headerPanel
 	surfaceGui.Face = Enum.NormalId.Front
-	surfaceGui.CanvasSize = Vector2.new(900, 300)
+	surfaceGui.CanvasSize = Vector2.new(1000, 240)
 	surfaceGui.LightInfluence = 0
 	surfaceGui.Parent = headerPanel
-	local logo = text(surfaceGui, "VTRLogo", "VTR", UDim2.fromScale(0.36, 0.02), UDim2.fromScale(0.28, 0.32), 74, main, Theme.Fonts.Display, 1)
+	local logo = text(surfaceGui, "VTRLogo", "VTR", UDim2.fromScale(0.05, 0.1), UDim2.fromScale(0.2, 0.8), 68, neutral.AccentPrimary, Theme.Fonts.Display, 1)
 	logo.TextXAlignment = Enum.TextXAlignment.Center
-	local hero = text(surfaceGui, "HeroHoldTitle", "HERO HOLD", UDim2.fromScale(0.32, 0.36), UDim2.fromScale(0.36, 0.22), 38, white, Theme.Fonts.Display, 1)
-	hero.TextXAlignment = Enum.TextXAlignment.Center
-	local barFrame = Instance.new("Frame")
-	barFrame.Name = "RevealProgressBar"
-	barFrame.BackgroundColor3 = main
-	barFrame.BackgroundTransparency = 0.22
-	barFrame.BorderSizePixel = 0
-	barFrame.Position = UDim2.fromScale(0.33, 0.74)
-	barFrame.Size = UDim2.fromScale(0.34, 0.035)
-	barFrame.Parent = surfaceGui
-	make(podiumFolder, "PodiumBase", Vector3.new(12, 1.5, 7), CFrame.new(0, 0.05, 18.5), Color3.fromRGB(8, 10, 9), Enum.Material.Metal, 0, 0.2)
-	make(podiumFolder, "PodiumBaseTop", Vector3.new(13.3, 0.35, 8.2), CFrame.new(0, 1.02, 18.5), Color3.fromRGB(30, 34, 31), Enum.Material.Metal, 0.02, 0.26)
-	make(podiumFolder, "MainPedestal", Vector3.new(7, 8, 4), CFrame.new(0, 5.1, 18.5), Color3.fromRGB(9, 11, 10), Enum.Material.Metal, 0, 0.18)
-	make(podiumFolder, "PedestalInset", Vector3.new(5.5, 5.8, 0.18), CFrame.new(0, 5.45, 16.4), Color3.fromRGB(15, 18, 16), Enum.Material.SmoothPlastic)
-	make(podiumFolder, "PedestalFrontVTRMarkA", Vector3.new(2.9, 0.18, 0.16), CFrame.new(-0.65, 5.3, 16.25) * CFrame.Angles(0, 0, math.rad(38)), main, Enum.Material.Neon, 0.28)
-	make(podiumFolder, "PedestalFrontVTRMarkB", Vector3.new(2.9, 0.18, 0.16), CFrame.new(0.65, 5.3, 16.25) * CFrame.Angles(0, 0, math.rad(-38)), main, Enum.Material.Neon, 0.28)
+	local hero = text(surfaceGui, "RevealTitle", "VOLTRA PLAYER REVEAL", UDim2.fromScale(0.26, 0.08), UDim2.fromScale(0.69, 0.5), 48, neutral.TextColor, Theme.Fonts.Display, 1)
+	hero.TextXAlignment = Enum.TextXAlignment.Left
+	self.ArenaRarity = text(surfaceGui, "RarityTitle", "SIGNAL READY", UDim2.fromScale(0.26, 0.55), UDim2.fromScale(0.69, 0.26), 28, neutral.AccentPrimary, Theme.Fonts.Strong, 1)
+	self.ArenaRarity.TextXAlignment = Enum.TextXAlignment.Left
+	addLight("PointLight", ceilingBars[1], "Key", neutral.KeyLightColor, 2.3, 34, nil, nil, true)
+	addLight("PointLight", ceilingBars[2], "Fill", neutral.FillLightColor, 1.25, 31, nil, nil, false)
+	addLight("SurfaceLight", portalGlow, "Portal", neutral.PortalEdge, 0.55, 24, Enum.NormalId.Front, 110, false)
+	addLight("PointLight", portalCore, "Rim", neutral.RimLightColor, 1.65, 27, nil, nil, true)
+	addLight("PointLight", dais, "Floor", neutral.AccentPrimary, 0.85, 16, nil, nil, false)
+	for index = 1, math.min(tonumber(quality.MovingSpots) or 0, #self.HaloNodes) do
+		addLight("SpotLight", self.HaloNodes[index], "Accent", neutral.AccentSecondary, 0.85, 32, Enum.NormalId.Bottom, 32, false)
+	end
 	for _, side in {-1, 1} do
-		local edge = make(podiumFolder, "PodiumLimeEdge" .. (side < 0 and "L" or "R"), Vector3.new(0.16, 8.2, 0.16), CFrame.new(side * 3.62, 5.1, 16.38), main, Enum.Material.Neon, 0.38)
-		table.insert(self.Nodes, edge)
-		local pyro = make(particleFolder, "PyroFountain" .. (side < 0 and "L" or "R"), Vector3.new(0.18, 0.2, 0.18), CFrame.new(side * 7.2, WalkoutPresentationConfig.SurfaceY("Stage") + 0.15, 16), soft, Enum.Material.Neon, 1)
+		local pyro = make(particleFolder, nil, "PyroFountain" .. (side < 0 and "L" or "R"), Vector3.new(0.18, 0.2, 0.18), CFrame.new(side * 8.4, WalkoutPresentationConfig.SurfaceY("Stage") + 0.15, 14), neutral.AccentPrimary, Enum.Material.Neon, 1)
 		table.insert(self.PyroNodes, pyro)
 	end
-	for index = 1, 5 do
-		local haze = make(smokeFolder, "ControlledDoorSmoke" .. index, Vector3.new(4 + index * 0.4, 0.05, 1.4), CFrame.new((index - 3) * 2.7 + portalX, WalkoutPresentationConfig.SurfaceY("Runway") + 0.08, 27 + index * 0.45), soft, Enum.Material.Neon, 0.96)
+	for index = 1, 2 do
+		local haze = make(smokeFolder, nil, "ControlledAtmosphere" .. index, Vector3.new(5.8, 0.05, 1.6), CFrame.new((index == 1 and -3.2 or 3.2) + portalX, WalkoutPresentationConfig.SurfaceY("Runway") + 0.08, 27.5), neutral.AccentPrimary, Enum.Material.Neon, 0.97)
 		table.insert(self.SmokeNodes, haze)
 	end
-	for _, side in {-1, 1} do
-		local emitterPart = make(particleFolder, "FaintWallParticles" .. (side < 0 and "L" or "R"), Vector3.new(0.2, 0.2, 0.2), CFrame.new(side * 22.4, 9, 4), main, Enum.Material.Neon, 1)
-		local emitter = Instance.new("ParticleEmitter")
-		emitter.Color = ColorSequence.new(main, soft)
-		emitter.LightEmission = 0.18
-		emitter.Rate = 3
-		emitter.Lifetime = NumberRange.new(2.2, 4.8)
-		emitter.Speed = NumberRange.new(0.1, 0.4)
-		emitter.SpreadAngle = Vector2.new(18, 18)
-		emitter.Size = NumberSequence.new(0.08, 0.02)
-		emitter.Transparency = NumberSequence.new(0.55, 1)
-		emitter.Parent = emitterPart
-	end
-	for _, side in {-1, 1} do
-		local beamPart = make(beamFolder, "ControlledGreenBeam" .. (side < 0 and "L" or "R"), Vector3.new(0.22, 0.22, 0.22), CFrame.new(side * 10, 24.2, 30), main, Enum.Material.Neon, 1)
-		addSpot(beamPart, Enum.NormalId.Bottom, soft, 0.9, 30, 20)
-		table.insert(self.OverheadNodes, beamPart)
-	end
+	staticLights:SetAttribute("LightCount", lightCount)
+	revealLights:SetAttribute("ShadowLightCount", shadowCount)
+	self.RoomLightCount = lightCount
+	self.ShadowLightCount = shadowCount
+	beamFolder:SetAttribute("MovingSpotCount", tonumber(quality.MovingSpots) or 0)
+	arenaFloor:SetAttribute("FloorPattern", neutral.FloorPattern)
+	runway:SetAttribute("VisibilityIntensity", WalkoutPresentationConfig.Visibility.InitialRoomIntensity)
 	if RunService:IsStudio() then
-		local budget = PackOpeningConfig.EffectBudget
-		local parts = 0
-		local lights = 0
-		for _, descendant in room:GetDescendants() do
-			if descendant:IsA("BasePart") then parts += 1 end
-			if descendant:IsA("Light") then lights += 1 end
-		end
-		if parts > (tonumber(budget.Max3DParts) or math.huge) then warn(("[PackWalkout] room part budget exceeded: %d"):format(parts)) end
-		if lights > (tonumber(budget.MaxLightBars) or math.huge) then warn(("[PackWalkout] room light budget exceeded: %d"):format(lights)) end
-		if #self.SparkNodes > (tonumber(budget.MaxSparkNodes) or math.huge) then warn(("[PackWalkout] spark budget exceeded: %d"):format(#self.SparkNodes)) end
+		if partCount > (tonumber(quality.Max3DParts) or math.huge) then warn(("[PackWalkout] %s room part budget exceeded: %d"):format(tostring(quality.Name), partCount)) end
+		if lightCount > (tonumber(quality.MaxLights) or math.huge) then warn(("[PackWalkout] %s light budget exceeded: %d"):format(tostring(quality.Name), lightCount)) end
+		if shadowCount > (tonumber(quality.ShadowLights) or math.huge) then warn(("[PackWalkout] %s shadow budget exceeded: %d"):format(tostring(quality.Name), shadowCount)) end
 	end
 end
 
 function Scene:_buildOverlays()
 	local visual = self.Visual
-	if self.PremiumEffects then
-		local bloom = Instance.new("Frame")
-		bloom.Name = "PremiumBloomWash"
-		bloom.BackgroundColor3 = paletteColor(self.Palette, "Main", WalkoutPresentationConfig.Colors.Voltra)
-		bloom.BackgroundTransparency = 0.9
-		bloom.BorderSizePixel = 0
-		bloom.Size = UDim2.fromScale(1, 1)
-		bloom.ZIndex = 111
-		bloom.Parent = self.Stage
-		local bloomGradient = Instance.new("UIGradient")
-		bloomGradient.Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, paletteColor(self.Palette, "Main", WalkoutPresentationConfig.Colors.Voltra)),
-			ColorSequenceKeypoint.new(0.5, Color3.fromHex("FFFFFF")),
-			ColorSequenceKeypoint.new(1, paletteColor(self.Palette, "Accent", visual.glowColor)),
-		})
-		bloomGradient.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.76),
-			NumberSequenceKeypoint.new(0.5, 0.94),
-			NumberSequenceKeypoint.new(1, 0.78),
-		})
-		bloomGradient.Rotation = 24
-		bloomGradient.Parent = bloom
-		local brand = text(self.Stage, "ReferenceVTRBrand", "VTR", UDim2.fromScale(0.285, 0.09), UDim2.fromScale(0.18, 0.07), 34, paletteColor(self.Palette, "Main", WalkoutPresentationConfig.Colors.Voltra), Theme.Fonts.Display, 124)
-		brand.TextXAlignment = Enum.TextXAlignment.Center
-		brand.TextStrokeColor3 = Color3.fromHex("101A08")
-		brand.TextStrokeTransparency = 0.2
-		local hero = text(self.Stage, "ReferenceHeroHold", "HERO HOLD", UDim2.fromScale(0.255, 0.157), UDim2.fromScale(0.24, 0.05), 22, Theme.Colors.White, Theme.Fonts.Display, 124)
-		hero.TextXAlignment = Enum.TextXAlignment.Center
-		hero.TextStrokeColor3 = Color3.fromHex("101A08")
-		hero.TextStrokeTransparency = 0.18
-	end
+	local environment = self.Environment
+	local quality = self.QualityProfile
 	local vignette = Instance.new("Frame")
 	vignette.BackgroundColor3 = Color3.fromHex("000000")
-	vignette.BackgroundTransparency = WalkoutPresentationConfig.Scene.VignetteTransparency
+	vignette.BackgroundTransparency = 1
 	vignette.BorderSizePixel = 0
 	vignette.Size = UDim2.fromScale(1, 1)
 	vignette.ZIndex = 112
 	vignette.Parent = self.Stage
 	local gradient = Instance.new("UIGradient")
 	gradient.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, self.PremiumEffects and 0.68 or 0.42),
+		NumberSequenceKeypoint.new(0, WalkoutPresentationConfig.Visibility.VignetteEdgeTransparency),
 		NumberSequenceKeypoint.new(0.5, WalkoutPresentationConfig.Scene.VignetteCenterTransparency),
-		NumberSequenceKeypoint.new(1, self.PremiumEffects and 0.66 or 0.38),
+		NumberSequenceKeypoint.new(1, WalkoutPresentationConfig.Visibility.VignetteEdgeTransparency),
 	})
 	gradient.Parent = vignette
 	self.LightningLayer = Instance.new("Frame")
@@ -924,7 +1022,7 @@ function Scene:_buildOverlays()
 	self.LightningLayer.Size = UDim2.fromScale(1, 1)
 	self.LightningLayer.ZIndex = 118
 	self.LightningLayer.Parent = self.Stage
-	for index = 1, 18 do
+	for index = 1, self.PremiumEffects and 18 or 10 do
 		local bolt = Instance.new("Frame")
 		bolt.Name = "LightningSegment" .. index
 		bolt.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -936,7 +1034,7 @@ function Scene:_buildOverlays()
 		bolt.Parent = self.LightningLayer
 		table.insert(self.LightningNodes, bolt)
 	end
-	for index = 1, PackOpeningConfig.EffectBudget.MaxSparkNodes do
+	for index = 1, tonumber(quality.SparkNodes) or 12 do
 		local spark = Instance.new("Frame")
 		spark.Name = "Spark" .. index
 		spark.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -950,7 +1048,7 @@ function Scene:_buildOverlays()
 		table.insert(self.SparkNodes, spark)
 	end
 	if self.PremiumEffects and PackOpeningConfig.PremiumConfettiEnabled then
-		for index = 1, self.SuperEffects and 54 or 36 do
+		for index = 1, tonumber(quality.ConfettiNodes) or 12 do
 			local confetti = Instance.new("Frame")
 			confetti.Name = "PremiumConfetti" .. index
 			confetti.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -965,39 +1063,12 @@ function Scene:_buildOverlays()
 			table.insert(self.ConfettiNodes, confetti)
 		end
 	end
-	self.Status = text(self.Stage, "Status", "VTR VOLTAGE WALKOUT", UDim2.fromScale(0.05, 0.045), UDim2.fromScale(0.9, 0.035), 12, Theme.Colors.Electric, Theme.Fonts.Strong, 120)
-	self.Status.TextXAlignment = Enum.TextXAlignment.Center
-	self.CluePanel = Instance.new("CanvasGroup")
-	self.CluePanel.Name = "CluePanel"
-	self.CluePanel.AnchorPoint = Vector2.new(0, 0.5)
-	self.CluePanel.BackgroundColor3 = Color3.fromHex("050805")
-	self.CluePanel.BackgroundTransparency = 0.22
-	self.CluePanel.GroupTransparency = 1
-	self.CluePanel.BorderSizePixel = 0
-	self.CluePanel.Position = UDim2.fromScale(WalkoutPresentationConfig.Scene.CluePanelX, WalkoutPresentationConfig.Scene.CluePanelY)
-	self.CluePanel.Size = UDim2.fromScale(WalkoutPresentationConfig.Scene.CluePanelWidth, WalkoutPresentationConfig.Scene.CluePanelHeight)
-	self.CluePanel.ZIndex = 125
-	self.CluePanel.Parent = self.Stage
-	corner(self.CluePanel, 8)
-	local clueStroke = Instance.new("UIStroke")
-	clueStroke.Color = visual.glowColor
-	clueStroke.Transparency = 0.25
-	clueStroke.Parent = self.CluePanel
-	self.ClueTitle = text(self.CluePanel, "ClueTitle", "SIGNAL LOCK", UDim2.fromScale(0.08, 0.06), UDim2.fromScale(0.84, 0.14), 11, visual.glowColor, Theme.Fonts.Display, 126)
-	self.ClueValue = text(self.CluePanel, "ClueValue", "--", UDim2.fromScale(0.08, 0.24), UDim2.fromScale(0.84, 0.38), 24, Theme.Colors.White, Theme.Fonts.Display, 126)
-	self.ClueValue.TextXAlignment = Enum.TextXAlignment.Center
-	self.ClueFlag = Instance.new("ImageLabel")
-	self.ClueFlag.Name = "ClueFlag"
-	self.ClueFlag.BackgroundTransparency = 1
-	self.ClueFlag.Image = ""
-	self.ClueFlag.Position = UDim2.fromScale(0.19, 0.2)
-	self.ClueFlag.Size = UDim2.fromScale(0.62, 0.42)
-	self.ClueFlag.ScaleType = Enum.ScaleType.Fit
-	self.ClueFlag.Visible = false
-	self.ClueFlag.ZIndex = 126
-	self.ClueFlag.Parent = self.CluePanel
-	self.ClueMeta = text(self.CluePanel, "ClueMeta", "REVEAL DATA", UDim2.fromScale(0.08, 0.7), UDim2.fromScale(0.84, 0.2), 8, Theme.Colors.Muted, Theme.Fonts.Strong, 126)
-	self.ClueMeta.TextXAlignment = Enum.TextXAlignment.Center
+	local title = text(self.Stage, "PackTitle", string.upper(tostring(self.Props.Title or "PLAYER PACK")), UDim2.fromScale(0.035, 0.086), UDim2.fromScale(0.56, 0.038), 16, Theme.Colors.White, Theme.Fonts.Display, 124)
+	title.TextStrokeColor3 = Color3.fromHex("101315")
+	title.TextStrokeTransparency = 0.35
+	constrainText(title, 10, 17)
+	self.PresentationLabel = text(self.Stage, "PresentationLabel", "VOLTRA PLAYER REVEAL  /  " .. string.upper(playerRarity(self.Best)), UDim2.fromScale(0.035, 0.127), UDim2.fromScale(0.56, 0.024), 10, environment.AccentSecondary, Theme.Fonts.Strong, 124)
+	constrainText(self.PresentationLabel, 8, 11)
 	self.Flash = Instance.new("Frame")
 	self.Flash.BackgroundColor3 = visual.glowColor
 	self.Flash.BackgroundTransparency = 1
@@ -1005,13 +1076,48 @@ function Scene:_buildOverlays()
 	self.Flash.Size = UDim2.fromScale(1, 1)
 	self.Flash.ZIndex = 180
 	self.Flash.Parent = self.Stage
-	self.Skip = text(self.Stage, "SkipPrompt", "HOLD SPACE / ENTER / A / CLICK TO SKIP", UDim2.fromScale(0.62, 0.91), UDim2.fromScale(0.33, 0.045), 11, Theme.Colors.Muted, Theme.Fonts.Strong, 150)
+	self.Shockwave = Instance.new("Frame")
+	self.Shockwave.Name = "ImpactShockwave"
+	self.Shockwave.AnchorPoint = Vector2.new(0.5, 0.5)
+	self.Shockwave.BackgroundTransparency = 1
+	self.Shockwave.Position = UDim2.fromScale(0.5, 0.54)
+	self.Shockwave.Size = UDim2.fromScale(0.04, 0.04)
+	self.Shockwave.ZIndex = 128
+	self.Shockwave.Parent = self.Stage
+	corner(self.Shockwave, 1000)
+	self.ShockwaveStroke = Instance.new("UIStroke")
+	self.ShockwaveStroke.Color = environment.AccentPrimary
+	self.ShockwaveStroke.Thickness = self.SuperEffects and 7 or 4
+	self.ShockwaveStroke.Transparency = 1
+	self.ShockwaveStroke.Parent = self.Shockwave
+	local skipBack = Instance.new("Frame")
+	skipBack.Name = "SkipControl"
+	skipBack.AnchorPoint = Vector2.new(1, 1)
+	skipBack.BackgroundColor3 = environment.WallColor
+	skipBack.BackgroundTransparency = 0.2
+	skipBack.BorderSizePixel = 0
+	skipBack.Position = UDim2.fromScale(0.965, 0.955)
+	skipBack.Size = UDim2.fromScale(0.28, 0.052)
+	skipBack.ZIndex = 149
+	skipBack.Parent = self.Stage
+	corner(skipBack, 7)
+	self.SkipProgress = Instance.new("Frame")
+	self.SkipProgress.Name = "Progress"
+	self.SkipProgress.BackgroundColor3 = environment.AccentPrimary
+	self.SkipProgress.BackgroundTransparency = 0.28
+	self.SkipProgress.BorderSizePixel = 0
+	self.SkipProgress.Size = UDim2.fromScale(0, 1)
+	self.SkipProgress.ZIndex = 150
+	self.SkipProgress.Parent = skipBack
+	corner(self.SkipProgress, 7)
+	self.Skip = text(skipBack, "SkipPrompt", "HOLD TO SKIP  ·  SPACE / A / TAP", UDim2.fromScale(0.04, 0), UDim2.fromScale(0.92, 1), 11, Theme.Colors.White, Theme.Fonts.Strong, 151)
 	self.Skip.TextXAlignment = Enum.TextXAlignment.Right
-	self.Skip.TextTransparency = 1
+	self.Skip.TextTransparency = 0.18
+	constrainText(self.Skip, 8, 11)
 	local vip = false
 	for _, card in self.Selection.Reveals do if card.VTRVipPackBoost == true then vip = true;break end end
 	if vip then
-		self.VipBadge = text(self.Stage, "VipBoost", "VIP BOOST ACTIVE", UDim2.fromScale(0.055, 0.11), UDim2.fromScale(0.22, 0.04), 11, Color3.fromHex("FFD43B"), Theme.Fonts.Display, 126)
+		self.VipBadge = text(self.Stage, "VipBoost", "VIP BOOST ACTIVE", UDim2.fromScale(0.035, 0.11), UDim2.fromScale(0.22, 0.035), 11, Color3.fromHex("FFD43B"), Theme.Fonts.Display, 126)
 	end
 end
 
@@ -1024,22 +1130,22 @@ function Scene:_buildPack()
 	pack.Parent = self.World
 	local entrance = WalkoutPresentationConfig.PackEntrance()
 	local base = CFrame.new(entrance.Start)
-	local body = structuralPart(pack, "CapsuleBody", Vector3.new(4.3, 6.2, 0.55), base, Color3.fromRGB(9, 11, 10), Enum.Material.Metal)
+	local body = structuralPart(pack, "CapsuleBody", Vector3.new(4.3, 6.2, 0.55), base, self.Environment.WallColor, Enum.Material.Metal)
 	body.Reflectance = 0.18
-	local left = structuralPart(pack, "CapsuleLeftHalf", Vector3.new(2.1, 6.25, 0.62), base * CFrame.new(-1.08, 0, 0.08), Color3.fromRGB(18, 21, 19), Enum.Material.Metal)
+	local left = structuralPart(pack, "CapsuleLeftHalf", Vector3.new(2.1, 6.25, 0.62), base * CFrame.new(-1.08, 0, 0.08), self.Environment.WallSecondary, Enum.Material.Metal)
 	left.Reflectance = 0.14
-	local right = structuralPart(pack, "CapsuleRightHalf", Vector3.new(2.1, 6.25, 0.62), base * CFrame.new(1.08, 0, 0.08), Color3.fromRGB(18, 21, 19), Enum.Material.Metal)
+	local right = structuralPart(pack, "CapsuleRightHalf", Vector3.new(2.1, 6.25, 0.62), base * CFrame.new(1.08, 0, 0.08), self.Environment.WallSecondary, Enum.Material.Metal)
 	right.Reflectance = 0.14
-	local core = trimPart(pack, "CapsuleCore", Vector3.new(2.1, 4.45, 0.16), base * CFrame.new(0, 0, -0.34), Color3.fromRGB(125, 205, 20), Enum.Material.Glass)
+	local core = trimPart(pack, "CapsuleCore", Vector3.new(2.1, 4.45, 0.16), base * CFrame.new(0, 0, -0.34), self.Environment.PortalCore, Enum.Material.Glass)
 	core.Transparency = 0.58
 	core.Reflectance = 0.22
-	local trim = trimPart(pack, "CapsuleTrim", Vector3.new(4.8, 0.18, 0.42), base * CFrame.new(0, 1.72, -0.28), Color3.fromRGB(165, 255, 0), Enum.Material.Neon)
+	local trim = trimPart(pack, "CapsuleTrim", Vector3.new(4.8, 0.18, 0.42), base * CFrame.new(0, 1.72, -0.28), self.Environment.AccentPrimary, Enum.Material.Neon)
 	trim.Transparency = 0.35
-	local lowerTrim = trimPart(pack, "CapsuleLowerTrim", Vector3.new(4.8, 0.16, 0.42), base * CFrame.new(0, -1.72, -0.28), Color3.fromRGB(165, 255, 0), Enum.Material.Neon)
+	local lowerTrim = trimPart(pack, "CapsuleLowerTrim", Vector3.new(4.8, 0.16, 0.42), base * CFrame.new(0, -1.72, -0.28), self.Environment.AccentSecondary, Enum.Material.Neon)
 	lowerTrim.Transparency = 0.42
-	local mark = trimPart(pack, "V25Mark", Vector3.new(1.25, 1.25, 0.18), base * CFrame.new(0, 0.1, -0.48), WalkoutPresentationConfig.Colors.Voltra, Enum.Material.Neon)
+	local mark = trimPart(pack, "V25Mark", Vector3.new(1.25, 1.25, 0.18), base * CFrame.new(0, 0.1, -0.48), self.Environment.AccentPrimary, Enum.Material.Neon)
 	mark.Transparency = 0.24
-	local pedestal = structuralPart(self.World, "PackPedestal", Vector3.new(5.8, 0.55, 3.2), CFrame.new(0, -1.5, entrance.Finish.Z), Color3.fromRGB(16, 19, 17), Enum.Material.Metal)
+	local pedestal = structuralPart(self.World, "PackPedestal", Vector3.new(5.8, 0.55, 3.2), CFrame.new(0, -1.5, entrance.Finish.Z), self.Environment.PanelColor, Enum.Material.Metal)
 	pedestal.Reflectance = 0.2
 	pack.PrimaryPart = body
 	self.Pack = pack
@@ -1113,7 +1219,7 @@ function Scene:_attachAvatarLighting(model: Model)
 	rig.Name = "WalkoutAvatarLightRig"
 	rig.Parent = self.World
 	self.AvatarLightRig = rig
-	local function spot(name: string, position: Vector3, target: Vector3, color: Color3, brightness: number, range: number, angle: number)
+	local function spot(name: string, position: Vector3, target: Vector3, color: Color3, brightness: number, range: number, angle: number, wantsShadow: boolean)
 		local mount = trimPart(rig, name .. "Mount", Vector3.new(0.35, 0.35, 0.35), CFrame.lookAt(position, target), color, Enum.Material.SmoothPlastic)
 		mount.Transparency = 1
 		local light = Instance.new("SpotLight")
@@ -1123,21 +1229,23 @@ function Scene:_attachAvatarLighting(model: Model)
 		light.Brightness = brightness
 		light.Range = range
 		light.Angle = angle
-		light.Shadows = true
+		local maximum = tonumber(self.QualityProfile.ShadowLights) or 1
+		light.Shadows = wantsShadow and (tonumber(self.ShadowLightCount) or 0) < maximum
+		if light.Shadows then self.ShadowLightCount = (tonumber(self.ShadowLightCount) or 0) + 1 end
 		light.Parent = mount
 	end
-	local accent = paletteColor(self.Palette, "Main", WalkoutPresentationConfig.Colors.Voltra)
-	spot("WarmKeySpot", Vector3.new(-7.5, 9.2, 0.5), Vector3.new(0, 2.6, WalkoutPresentationConfig.Scene.HeroZ), Color3.fromRGB(255, 238, 200), 2.2, 26, 34)
-	spot("NeutralFillSpot", Vector3.new(8.5, 7.2, -5.5), Vector3.new(0, 2.5, WalkoutPresentationConfig.Scene.HeroZ), Color3.fromRGB(215, 225, 220), 0.75, 24, 42)
-	spot("LimeRimSpot", Vector3.new(5.4, 8.3, 19), Vector3.new(0, 2.65, WalkoutPresentationConfig.Scene.HeroZ), accent, 1.15, 28, 28)
-	spot("PortalBacklight", Vector3.new(0, 9.5, 31.4), Vector3.new(0, 2.6, 12), Color3.fromRGB(235, 245, 225), 1.35, 32, 36)
+	local accent = self.Environment.RimLightColor
+	spot("WarmKeySpot", Vector3.new(-7.5, 9.2, 0.5), Vector3.new(0, 2.6, WalkoutPresentationConfig.Scene.HeroZ), self.Environment.KeyLightColor, 2.1, 26, 36, true)
+	spot("NeutralFillSpot", Vector3.new(8.5, 7.2, -5.5), Vector3.new(0, 2.5, WalkoutPresentationConfig.Scene.HeroZ), self.Environment.FillLightColor, 0.9, 24, 44, false)
+	spot("RarityRimSpot", Vector3.new(5.4, 8.3, 19), Vector3.new(0, 2.65, WalkoutPresentationConfig.Scene.HeroZ), accent, 1.3, 28, 30, true)
+	spot("PortalBacklight", Vector3.new(0, 9.5, 31.4), Vector3.new(0, 2.6, 12), self.Environment.PortalCore, 1.25, 32, 38, false)
 	local highlight = Instance.new("Highlight")
 	highlight.Name = "WalkoutAvatarReadability"
 	highlight.Adornee = model
 	highlight.DepthMode = Enum.HighlightDepthMode.Occluded
-	highlight.FillColor = Color3.fromRGB(255, 244, 215)
+	highlight.FillColor = self.Environment.KeyLightColor
 	highlight.FillTransparency = 0.9
-	highlight.OutlineColor = Color3.fromRGB(165, 255, 0)
+	highlight.OutlineColor = self.Environment.RimLightColor
 	highlight.OutlineTransparency = 0.86
 	highlight.Parent = model
 end
@@ -1163,30 +1271,17 @@ function Scene:_buildAvatar()
 end
 
 function Scene:SetPhase(name: string)
-	self.Status.Text = string.upper(name:gsub("(%l)(%u)", "%1 %2"))
+	self.ActivePhase = name
+	self.PhaseToken += 1
+	if self.Overlay then self.Overlay:SetAttribute("VTRPresentationPhase", name) end
 end
 
 function Scene:IgniteTunnel()
-	self:SetLightingPhase("TunnelIgnition")
-	for index, node in self.Nodes do
-		if node:IsA("BasePart") then
-			task.delay(index * 0.035, function()
-				if node.Parent then self:_trackTween(TweenService:Create(node, TweenInfo.new(0.18), { Transparency = 0.12 })) end
-			end)
-		end
-	end
-	for index, node in self.RunwayNodes do
-		task.delay(index * 0.045, function()
-			if node.Parent then self:_trackTween(TweenService:Create(node, TweenInfo.new(0.2), { Transparency = 0.12 })) end
-		end)
-	end
-	self:PulseLightning(0.45, Vector2.new(0.28, 0.38), Vector2.new(0.72, 0.36))
-	self:DriftSmoke(0.35)
-	self:_cameraShot("Charge")
+	self:RoomWake()
 end
 
 function Scene:ChargePack(intensity: number)
-	self:SetLightingPhase("EnergyCharge")
+	self:SetLightingPhase(self.ActivePhase == "PortalCharge" and "PortalCharge" or "EnergyCharge")
 	if self.Pack then
 		local base = self.Pack:GetPivot()
 		local started = os.clock()
@@ -1214,18 +1309,16 @@ function Scene:ShowClue(kind: string)
 	if kind == "Nationality" then value = tostring(card.Nation or card.nationality or card.Country or card.country or "VTR REGION")
 	elseif kind == "Position" then value = tostring(card.Position or card.bestPosition or "--")
 	elseif kind == "Club" then value = tostring(card.Club or card.fictionalClub or "VTR FREE AGENT") end
-	self.ClueTitle.Text = string.upper(kind)
-	local flagAsset = kind == "Nationality" and WorldCupConfig.Flag(value) or ""
-	if self.ClueFlag then
-		self.ClueFlag.Image = flagAsset
-		self.ClueFlag.Visible = flagAsset ~= ""
+	local label = self.ArenaClues[kind]
+	if label and label.Parent then
+		label.Text = string.upper(value)
+		label.TextColor3 = self.Environment.AccentSecondary
+		label.TextTransparency = 1
+		self:_trackTween(TweenService:Create(label, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { TextTransparency = 0 }))
 	end
-	self.ClueValue.Visible = flagAsset == ""
-	self.ClueValue.Text = flagAsset ~= "" and "" or string.upper(value)
-	self.ClueMeta.Text = flagAsset ~= "" and "FLAG SIGNAL FOUND" or "SIGNAL FOUND"
-	self.CluePanel.GroupTransparency = 1
-	self:_trackTween(TweenService:Create(self.CluePanel, TweenInfo.new(0.16), { GroupTransparency = 0 }))
-	self:_burstSparks(Vector2.new(0.2, 0.56), 0.045, 0.45)
+	if self.PresentationLabel then self.PresentationLabel.Text = string.upper(kind .. "  /  " .. value) end
+	local sparkCenter = (kind == "Nationality" or kind == "Club") and Vector2.new(0.18, 0.52) or Vector2.new(0.82, 0.52)
+	self:_burstSparks(sparkCenter, 0.05, 0.45)
 end
 
 function Scene:Rupture()
@@ -1244,6 +1337,18 @@ function Scene:Rupture()
 	self:_trackTween(TweenService:Create(self.Flash, TweenInfo.new(0.32), { BackgroundTransparency = 1 }))
 	self:BurstAroundPack(1)
 	self:FirePyro(self.SuperEffects and 1.2 or 0.85)
+	self:_cameraImpulse(1, "Rupture")
+	if self.Shockwave and self.Shockwave.Parent then
+		self.Shockwave.Position = UDim2.fromScale(0.5, 0.58)
+		self.Shockwave.Size = UDim2.fromScale(0.03, 0.03)
+		self.ShockwaveStroke.Color = self.Environment.AccentPrimary
+		self.ShockwaveStroke.Transparency = 0
+		self:_trackTween(TweenService:Create(self.Shockwave, TweenInfo.new(0.38, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Size = UDim2.fromScale(0.38, 0.68) }))
+		self:_trackTween(TweenService:Create(self.ShockwaveStroke, TweenInfo.new(0.38), { Transparency = 1 }))
+	end
+	if self.PortalGlow and self.PortalGlow.Parent then
+		self:_trackTween(TweenService:Create(self.PortalGlow, TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = self.PortalGlow.Size * 1.12, Transparency = 0.52 }))
+	end
 end
 
 function Scene:RevealSilhouette()
@@ -1280,7 +1385,10 @@ function Scene:StartWalkout(onComplete: (() -> ())?)
 			self.Camera.CFrame = cameraCFrame
 			self.Camera.FieldOfView = fieldOfView
 		end
-		self:PulseRunway(0.28)
+		if not self.LastWalkPulse or alpha - self.LastWalkPulse >= 0.2 then
+			self.LastWalkPulse = alpha
+			self:PulseRunway(0.28)
+		end
 		if self.OnWalkoutStep then self.OnWalkoutStep(alpha, pivot) end
 	end, onComplete)
 end
@@ -1296,8 +1404,8 @@ function Scene:OrbitPlayer(turns: number, duration: number, onComplete: (() -> (
 	if self.OrbitConnection then self.OrbitConnection:Disconnect();self.OrbitConnection = nil end
 	if self.Selection.ReducedMotion then
 		self:_cameraShot("Hero", math.min(totalDuration, 0.9))
-		task.delay(math.min(totalDuration, 0.95), function()
-			if self.WorldSceneActive and onComplete then onComplete() end
+		self:Schedule(math.min(totalDuration, 0.95), "Celebration", function()
+			if onComplete then onComplete() end
 		end)
 		return
 	end
@@ -1308,16 +1416,14 @@ function Scene:OrbitPlayer(turns: number, duration: number, onComplete: (() -> (
 	local shotTwo = math.max(0.55, totalDuration * 0.38)
 	local shotThree = math.max(0.45, totalDuration - shotOne - shotTwo)
 	self:_cameraTo(low.Position, low.Target, low.FOV, shotOne)
-	task.delay(shotOne, function()
-		if not self.WorldSceneActive then return end
+	self:Schedule(shotOne, "Celebration", function()
 		self:_cameraTo(side.Position, side.Target, side.FOV, shotTwo)
 	end)
-	task.delay(shotOne + shotTwo, function()
-		if not self.WorldSceneActive then return end
+	self:Schedule(shotOne + shotTwo, "Celebration", function()
 		self:_cameraTo(hero.Position, hero.Target, hero.FOV, shotThree)
 	end)
-	task.delay(totalDuration, function()
-		if self.WorldSceneActive and onComplete then onComplete() end
+	self:Schedule(totalDuration, "Celebration", function()
+		if onComplete then onComplete() end
 	end)
 end
 
@@ -1333,99 +1439,150 @@ end
 
 function Scene:_ensureHeroCard()
 	if self.HeroCard then return end
-	local frame = Instance.new("CanvasGroup")
-	frame.Name = "HeroCard"
-	frame.AnchorPoint = Vector2.new(0.5, 0.5)
-	frame.BackgroundColor3 = self.Visual.primaryColor
-	frame.GroupTransparency = 1
-	frame.Position = UDim2.fromScale(0.5, 0.52)
-	frame.Rotation = 0
-	frame.Size = UDim2.fromScale(self.PremiumEffects and 0.36 or 0.29, self.PremiumEffects and 0.8 or 0.66)
-	frame.ZIndex = 130
-	frame.Parent = self.Stage
-	self.HeroCardCenterPosition = frame.Position
-	self.HeroCardCenterSize = frame.Size
-	self.HeroCardSidePosition = UDim2.fromScale(0.86, 0.54)
-	self.HeroCardSideSize = UDim2.fromScale(self.PremiumEffects and 0.23 or 0.2, self.PremiumEffects and 0.62 or 0.5)
-	CardSurface.apply(frame, playerRarity(self.Best), playerType(self.Best), 10)
-	for _, child in frame:GetChildren() do
+	local shell = Instance.new("CanvasGroup")
+	shell.Name = "HeroCard"
+	shell.AnchorPoint = Vector2.new(0.5, 0.5)
+	shell.BackgroundTransparency = 1
+	shell.GroupTransparency = 1
+	shell.Position = UDim2.fromScale(0.5, 0.51)
+	shell.Rotation = 0
+	local stageSize = self.Stage.AbsoluteSize
+	local stageAspect = stageSize.X / math.max(1, stageSize.Y)
+	local centerHeight = stageAspect < 1.5 and 0.64 or stageAspect < 1.7 and 0.72 or 0.8
+	local sideHeight = stageAspect < 1.5 and 0.54 or stageAspect < 1.7 and 0.61 or 0.67
+	shell.Size = UDim2.fromScale(0.38, centerHeight)
+	shell.ZIndex = 128
+	shell.Parent = self.Stage
+	local ratio = Instance.new("UIAspectRatioConstraint")
+	ratio.AspectRatio = 0.75
+	ratio.DominantAxis = Enum.DominantAxis.Height
+	ratio.AspectType = Enum.AspectType.ScaleWithParentSize
+	ratio.Parent = shell
+	self.HeroCardCenterPosition = shell.Position
+	self.HeroCardCenterSize = shell.Size
+	self.HeroCardSidePosition = UDim2.fromScale(WalkoutPresentationConfig.Scene.CardScreenCenterX, 0.52)
+	self.HeroCardSideSize = UDim2.fromScale(0.29, sideHeight)
+	local shadow = Instance.new("Frame")
+	shadow.Name = "HeroCardShadow"
+	shadow.AnchorPoint = Vector2.new(0.5, 0.5)
+	shadow.BackgroundColor3 = Color3.fromHex("050608")
+	shadow.BackgroundTransparency = 0.28
+	shadow.BorderSizePixel = 0
+	shadow.Position = UDim2.fromScale(0.52, 0.53)
+	shadow.Size = UDim2.fromScale(1.03, 1.03)
+	shadow.ZIndex = 128
+	shadow.Parent = shell
+	corner(shadow, 16)
+	local aura = Instance.new("Frame")
+	aura.Name = "HeroCardAura"
+	aura.AnchorPoint = Vector2.new(0.5, 0.5)
+	aura.BackgroundColor3 = self.Environment.AccentPrimary
+	aura.BackgroundTransparency = 0.83
+	aura.BorderSizePixel = 0
+	aura.Position = UDim2.fromScale(0.5, 0.5)
+	aura.Size = UDim2.fromScale(1.12, 1.08)
+	aura.ZIndex = 129
+	aura.Parent = shell
+	corner(aura, 18)
+	if not self.Selection.ReducedMotion then
+		self:_trackTween(TweenService:Create(aura, TweenInfo.new(1.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { BackgroundTransparency = 0.91, Size = UDim2.fromScale(1.18, 1.12) }))
+	end
+	local backplate = Instance.new("Frame")
+	backplate.Name = "RarityBackplate"
+	backplate.AnchorPoint = Vector2.new(0.5, 0.5)
+	backplate.BackgroundColor3 = self.Environment.AccentPrimary
+	backplate.BackgroundTransparency = 0.18
+	backplate.BorderSizePixel = 0
+	backplate.Position = UDim2.fromScale(0.5, 0.5)
+	backplate.Size = UDim2.fromScale(1.035, 1.025)
+	backplate.ZIndex = 130
+	backplate.Parent = shell
+	corner(backplate, 14)
+	local backplateGradient = Instance.new("UIGradient")
+	backplateGradient.Color = ColorSequence.new(self.Environment.AccentPrimary, self.Environment.AccentSecondary)
+	backplateGradient.Rotation = 35
+	backplateGradient.Parent = backplate
+	local face = Instance.new("Frame")
+	face.Name = "CardFace"
+	face.BackgroundColor3 = self.Visual.primaryColor
+	face.BorderSizePixel = 0
+	face.Position = UDim2.fromScale(0.012, 0.009)
+	face.Size = UDim2.fromScale(0.976, 0.982)
+	face.ZIndex = 132
+	face.ClipsDescendants = true
+	face.Parent = shell
+	corner(face, 12)
+	CardSurface.apply(face, playerRarity(self.Best), playerType(self.Best), 132)
+	for _, child in face:GetChildren() do
 		if child:IsA("GuiObject") then
 			if child.Name:find("CardTypeEffect") or child.Name == "CardShine" or child.Name:find("EnergySlash") or child.Name:find("StarRay") or child.Name == "GoldFloodlightBeam" then
-				child.ZIndex = 132
+				child.ZIndex = 134
 				child.BackgroundTransparency = math.max(child.BackgroundTransparency, 0.78)
 			elseif child.Name == "CardPattern_Lightning" or child.Name:find("CardPattern") then
-				child.ZIndex = 131
+				child.ZIndex = 133
 				child.BackgroundTransparency = math.max(child.BackgroundTransparency, 0.84)
 			end
 		end
 	end
-	if self.PremiumEffects then
-		local faceLight = Instance.new("Frame")
-		faceLight.Name = "HeroCardFaceLight"
-		faceLight.BackgroundColor3 = paletteColor(self.Palette, "Secondary", Color3.new(1, 1, 1))
-		faceLight.BackgroundTransparency = 0.24
-		faceLight.BorderSizePixel = 0
-		faceLight.Position = UDim2.fromScale(0.04, 0.04)
-		faceLight.Size = UDim2.fromScale(0.92, 0.92)
-		faceLight.ZIndex = 133
-		faceLight.Parent = frame
-		corner(faceLight, 10)
-		local faceGradient = Instance.new("UIGradient")
-		faceGradient.Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, paletteColor(self.Palette, "Accent", self.Visual.glowColor)),
-			ColorSequenceKeypoint.new(0.54, Color3.fromHex("FFFBE0")),
-			ColorSequenceKeypoint.new(1, paletteColor(self.Palette, "Main", WalkoutPresentationConfig.Colors.Voltra)),
-		})
-		faceGradient.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.08),
-			NumberSequenceKeypoint.new(0.58, 0.22),
-			NumberSequenceKeypoint.new(1, 0.08),
-		})
-		faceGradient.Rotation = 28
-		faceGradient.Parent = faceLight
-	end
 	local heroStroke = Instance.new("UIStroke")
 	heroStroke.Name = "HeroCardRevealPulse"
-	heroStroke.Color = paletteColor(self.Palette, "Accent", self.Visual.glowColor)
+	heroStroke.Color = self.Environment.AccentSecondary
 	heroStroke.Thickness = self.SuperEffects and 6 or 4
-	heroStroke.Transparency = 0.42
-	heroStroke.Parent = frame
+	heroStroke.Transparency = 0.32
+	heroStroke.Parent = face
 	self.HeroCardStroke = heroStroke
-	local aura = Instance.new("Frame")
-	aura.Name = "HeroCardAura"
-	aura.AnchorPoint = Vector2.new(0.5, 0.5)
-	aura.BackgroundColor3 = paletteColor(self.Palette, "Accent", self.Visual.glowColor)
-	aura.BackgroundTransparency = 0.94
-	aura.BorderSizePixel = 0
-	aura.Position = UDim2.fromScale(0.5, 0.5)
-	aura.Size = UDim2.fromScale(1.14, 1.08)
-	aura.ZIndex = 128
-	aura.Parent = frame
-	corner(aura, 14)
-	self:_trackTween(TweenService:Create(aura, TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { BackgroundTransparency = 0.97, Size = UDim2.fromScale(1.2, 1.12) }))
-	text(frame, "OVRLabel", "OVR", UDim2.fromScale(0.08, 0.07), UDim2.fromScale(0.28, 0.08), 16, Theme.Colors.White, Theme.Fonts.Display, 150)
-	self.RatingLabel = text(frame, "Rating", "--", UDim2.fromScale(0.08, 0.14), UDim2.fromScale(0.42, 0.18), 58, Theme.Colors.White, Theme.Fonts.Display, 150)
+	local faceTextColor = luminance(self.Visual.primaryColor) > 0.58 and Color3.fromHex("121516") or Theme.Colors.White
+	local faceTextShadow = faceTextColor == Theme.Colors.White and Color3.fromHex("080A0C") or Color3.fromHex("FFFFFF")
+	local ovr = text(face, "OVRLabel", "OVR", UDim2.fromScale(0.07, 0.055), UDim2.fromScale(0.3, 0.07), 16, faceTextColor, Theme.Fonts.Display, 150)
+	constrainText(ovr, 10, 18)
+	self.RatingLabel = text(face, "Rating", "--", UDim2.fromScale(0.055, 0.105), UDim2.fromScale(0.43, 0.19), 62, faceTextColor, Theme.Fonts.Display, 150)
 	self.RatingLabel.TextXAlignment = Enum.TextXAlignment.Center
-	text(frame, "Position", tostring(self.Best.Position or self.Best.bestPosition or "--"), UDim2.fromScale(0.52, 0.17), UDim2.fromScale(0.34, 0.1), 22, Theme.Colors.White, Theme.Fonts.Display, 150).TextXAlignment = Enum.TextXAlignment.Center
+	self.RatingLabel.TextStrokeColor3 = faceTextShadow
+	self.RatingLabel.TextStrokeTransparency = 0.72
+	constrainText(self.RatingLabel, 30, 68)
+	self.RatingScale = Instance.new("UIScale")
+	self.RatingScale.Parent = self.RatingLabel
+	local positionLabel = text(face, "Position", tostring(self.Best.Position or self.Best.bestPosition or "--"), UDim2.fromScale(0.53, 0.14), UDim2.fromScale(0.34, 0.1), 24, faceTextColor, Theme.Fonts.Display, 150)
+	positionLabel.TextXAlignment = Enum.TextXAlignment.Center
+	constrainText(positionLabel, 14, 26)
 	local country = tostring(self.Best.Nation or self.Best.nationality or self.Best.Country or "")
 	local flagAsset = WorldCupConfig.Flag(country)
 	if flagAsset ~= "" then
+		local flagFrame = Instance.new("Frame")
+		flagFrame.Name = "NationFrame"
+		flagFrame.BackgroundColor3 = faceTextColor
+		flagFrame.BackgroundTransparency = 0.78
+		flagFrame.BorderSizePixel = 0
+		flagFrame.Position = UDim2.fromScale(0.13, 0.275)
+		flagFrame.Size = UDim2.fromScale(0.25, 0.085)
+		flagFrame.ZIndex = 149
+		flagFrame.Parent = face
+		corner(flagFrame, 5)
 		local flag = Instance.new("ImageLabel")
 		flag.Name = "NationFlag"
 		flag.BackgroundTransparency = 1
 		flag.Image = flagAsset
-		flag.Position = UDim2.fromScale(0.18, 0.27)
-		flag.Size = UDim2.fromScale(0.18, 0.08)
+		flag.Position = UDim2.fromScale(0.08, 0.1)
+		flag.Size = UDim2.fromScale(0.84, 0.8)
 		flag.ScaleType = Enum.ScaleType.Fit
 		flag.ZIndex = 151
-		flag.Parent = frame
+		flag.Parent = flagFrame
 	end
 	local portraitSlot = Instance.new("Frame")
-	portraitSlot.BackgroundTransparency = 1
-	portraitSlot.Position = UDim2.fromScale(0.1, 0.35)
-	portraitSlot.Size = UDim2.fromScale(0.8, 0.34)
+	portraitSlot.Name = "PortraitSlot"
+	portraitSlot.BackgroundColor3 = self.Environment.PortalCore
+	portraitSlot.BackgroundTransparency = 0.78
+	portraitSlot.BorderSizePixel = 0
+	portraitSlot.Position = UDim2.fromScale(0.075, 0.34)
+	portraitSlot.Size = UDim2.fromScale(0.85, 0.345)
 	portraitSlot.ZIndex = 148
-	portraitSlot.Parent = frame
+	portraitSlot.Parent = face
+	corner(portraitSlot, 10)
+	local portraitGradient = Instance.new("UIGradient")
+	portraitGradient.Color = ColorSequence.new(self.Environment.PortalCore, self.Environment.AccentPrimary)
+	portraitGradient.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.28), NumberSequenceKeypoint.new(0.5, 0.7), NumberSequenceKeypoint.new(1, 0.36) })
+	portraitGradient.Rotation = 90
+	portraitGradient.Parent = portraitSlot
 	local ok = pcall(function()
 		local portrait = AvatarPortraitGenerator.new(portraitSlot, self.Best, UDim2.fromScale(1, 1), false)
 		portrait.ZIndex = 149
@@ -1434,11 +1591,47 @@ function Scene:_ensureHeroCard()
 	if not ok then
 		text(portraitSlot, "PortraitFallback", "PLAYER", UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), 20, Theme.Colors.White, Theme.Fonts.Display, 149).TextXAlignment = Enum.TextXAlignment.Center
 	end
-	self.NameLabel = text(frame, "PlayerName", playerName(self.Best), UDim2.fromScale(0.08, 0.72), UDim2.fromScale(0.84, 0.12), 20, Theme.Colors.White, Theme.Fonts.Display, 150)
+	self.NameLabel = text(face, "PlayerName", playerName(self.Best), UDim2.fromScale(0.065, 0.71), UDim2.fromScale(0.87, 0.13), 24, faceTextColor, Theme.Fonts.Display, 150)
 	self.NameLabel.TextXAlignment = Enum.TextXAlignment.Center
 	self.NameLabel.TextTransparency = 1
-	text(frame, "Meta", string.upper(playerRarity(self.Best) .. " / " .. playerType(self.Best)), UDim2.fromScale(0.08, 0.86), UDim2.fromScale(0.84, 0.07), 10, Theme.Colors.White, Theme.Fonts.Strong, 150).TextXAlignment = Enum.TextXAlignment.Center
-	self.HeroCard = frame
+	self.NameLabel.TextStrokeColor3 = faceTextShadow
+	self.NameLabel.TextStrokeTransparency = 0.72
+	constrainText(self.NameLabel, 13, 28)
+	local ribbon = Instance.new("Frame")
+	ribbon.Name = "RarityRibbon"
+	ribbon.BackgroundColor3 = self.Environment.AccentPrimary
+	ribbon.BackgroundTransparency = 0.08
+	ribbon.BorderSizePixel = 0
+	ribbon.Position = UDim2.fromScale(0.08, 0.855)
+	ribbon.Size = UDim2.fromScale(0.84, 0.075)
+	ribbon.ZIndex = 149
+	ribbon.Parent = face
+	corner(ribbon, 5)
+	local meta = text(ribbon, "Meta", string.upper(playerRarity(self.Best) .. "  ·  " .. playerType(self.Best)), UDim2.fromScale(0.04, 0), UDim2.fromScale(0.92, 1), 11, luminance(self.Environment.AccentPrimary) > 0.58 and Color3.fromHex("111315") or Theme.Colors.White, Theme.Fonts.Strong, 150)
+	meta.TextXAlignment = Enum.TextXAlignment.Center
+	constrainText(meta, 8, 13)
+	self.HeroCardFace = face
+	self.HeroCard = shell
+end
+
+function Scene:MaterializeCard()
+	self:_ensureHeroCard()
+	self:SetLightingPhase("CardMaterialize")
+	self.HeroCard.Position = self.HeroCardCenterPosition or UDim2.fromScale(0.5, 0.51)
+	self.HeroCard.Size = self.HeroCardCenterSize or self.HeroCard.Size
+	self.HeroCard.Rotation = 0
+	local scale = self.HeroCard:FindFirstChild("RevealScale") :: UIScale?
+	if not scale then
+		scale = Instance.new("UIScale")
+		scale.Name = "RevealScale"
+		scale.Parent = self.HeroCard
+	end
+	scale.Scale = self.Selection.ReducedMotion and 1 or 0.76
+	self.HeroCard.GroupTransparency = 1
+	self:_trackTween(TweenService:Create(self.HeroCard, TweenInfo.new(0.32, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { GroupTransparency = 0 }))
+	self:_trackTween(TweenService:Create(scale, TweenInfo.new(0.38, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }))
+	self:_cameraShot("Card")
+	self:_burstSparks(Vector2.new(0.5, 0.52), 0.12, 0.72)
 end
 
 function Scene:RevealRating()
@@ -1447,14 +1640,26 @@ function Scene:RevealRating()
 	self.HeroCard.Position = self.HeroCardCenterPosition or UDim2.fromScale(0.5, 0.52)
 	self.HeroCard.Size = self.HeroCardCenterSize or self.HeroCard.Size
 	self.HeroCard.Rotation = 0
-	self:_trackTween(TweenService:Create(self.HeroCard, TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { GroupTransparency = 0 }))
-	self:RatingImpact(0.7)
+	if self.HeroCard.GroupTransparency > 0 then
+		self:_trackTween(TweenService:Create(self.HeroCard, TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { GroupTransparency = 0 }))
+	end
 	local final = rating(self.Best)
-	local start = math.max(1, final - math.clamp(final >= 90 and 8 or 5, 3, 8))
+	local start = math.max(1, final - math.clamp(final >= 90 and 8 or 6, 4, 8))
 	local steps = math.max(1, final - start)
 	for index = 0, steps do
-		task.delay(index * 0.075 + (index > steps - 3 and 0.08 or 0), function()
-			if self.RatingLabel and self.RatingLabel.Parent then self.RatingLabel.Text = tostring(start + index) end
+		local earlySteps = math.max(0, steps - 3)
+		local delay = index <= earlySteps and index * 0.028 or earlySteps * 0.028 + (index - earlySteps) * 0.072
+		self:Schedule(delay, "RatingReveal", function()
+			if self.RatingLabel and self.RatingLabel.Parent then
+				self.RatingLabel.Text = tostring(start + index)
+				if index == steps then
+					if self.RatingScale then
+						self.RatingScale.Scale = 1.22
+						self:_trackTween(TweenService:Create(self.RatingScale, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }))
+					end
+					self:RatingImpact(1)
+				end
+			end
 		end)
 	end
 end
@@ -1463,17 +1668,28 @@ function Scene:RevealName()
 	self:_ensureHeroCard()
 	if self.NameLabel then
 		self.NameLabel.TextTransparency = 1
-		self:_trackTween(TweenService:Create(self.NameLabel, TweenInfo.new(0.55, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { TextTransparency = 0 }))
+		local scale = self.NameLabel:FindFirstChild("NameScale") :: UIScale?
+		if not scale then
+			scale = Instance.new("UIScale")
+			scale.Name = "NameScale"
+			scale.Parent = self.NameLabel
+		end
+		scale.Scale = self.Selection.ReducedMotion and 1 or 0.78
+		self:_trackTween(TweenService:Create(self.NameLabel, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { TextTransparency = 0 }))
+		self:_trackTween(TweenService:Create(scale, TweenInfo.new(0.34, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }))
 	end
-	task.delay(1.25, function()
-		if self.HeroCard and self.HeroCard.Parent then
+	self:RatingImpact(0.72)
+	if self.Selection.Profile.Walkout == true then
+		self:Schedule(0.06, "NameReveal", function()
+			if self.HeroCard and self.HeroCard.Parent then
 			self:_trackTween(TweenService:Create(self.HeroCard, TweenInfo.new(0.78, Enum.EasingStyle.Quart, Enum.EasingDirection.InOut), {
-				Position = self.HeroCardSidePosition or UDim2.fromScale(0.86, 0.54),
+				Position = self.HeroCardSidePosition or UDim2.fromScale(0.75, 0.52),
 				Size = self.HeroCardSideSize or self.HeroCard.Size,
-				Rotation = -1,
+				Rotation = -0.5,
 			}))
 		end
-	end)
+		end)
+	end
 end
 
 function Scene:ShowRemaining()
@@ -1492,41 +1708,130 @@ function Scene:ShowResults(onContinue: () -> ())
 	self:_restoreWorldScene()
 	self:_restoreUnderlyingGui()
 	self:_restoreCharacter()
-	self.Stage.BackgroundTransparency = 1
-	self.Stage.BackgroundColor3 = Color3.fromHex("050805")
+	self.Overlay.Visible = false
+	if self.ResultsLayer and self.ResultsLayer.Parent then self.ResultsLayer:Destroy() end
+	local resultsLayer = Instance.new("Frame")
+	resultsLayer.Name = "PremiumPackResults"
+	resultsLayer.BackgroundColor3 = self.Environment.WallColor
+	resultsLayer.BackgroundTransparency = 0
+	resultsLayer.BorderSizePixel = 0
+	resultsLayer.Size = UDim2.fromScale(1, 1)
+	resultsLayer.ZIndex = 125
+	resultsLayer.Active = true
+	resultsLayer.Parent = self.Overlay.Parent
+	self.ResultsLayer = resultsLayer
+	local resultsGradient = Instance.new("UIGradient")
+	resultsGradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, self.Environment.WallColor),
+		ColorSequenceKeypoint.new(0.5, self.Environment.FloorColor),
+		ColorSequenceKeypoint.new(1, self.Environment.WallSecondary),
+	})
+	resultsGradient.Rotation = 24
+	resultsGradient.Parent = resultsLayer
+	for _, side in {-1, 1} do
+		local energyBand = Instance.new("Frame")
+		energyBand.Name = side < 0 and "LeftEnergyBand" or "RightEnergyBand"
+		energyBand.AnchorPoint = Vector2.new(0.5, 0.5)
+		energyBand.BackgroundColor3 = side < 0 and self.Environment.AccentPrimary or self.Environment.AccentSecondary
+		energyBand.BackgroundTransparency = 0.72
+		energyBand.BorderSizePixel = 0
+		energyBand.Position = UDim2.fromScale(side < 0 and 0.06 or 0.94, 0.5)
+		energyBand.Rotation = side * -7
+		energyBand.Size = UDim2.fromScale(0.11, 1.2)
+		energyBand.ZIndex = 125
+		energyBand.Parent = resultsLayer
+	end
+	local resultsShield = Instance.new("TextButton")
+	resultsShield.Name = "ModalShield"
+	resultsShield.BackgroundTransparency = 1
+	resultsShield.BorderSizePixel = 0
+	resultsShield.Text = ""
+	resultsShield.Modal = true
+	resultsShield.AutoButtonColor = false
+	resultsShield.Size = UDim2.fromScale(1, 1)
+	resultsShield.ZIndex = 126
+	resultsShield.Parent = resultsLayer
+	local resultsStage = Instance.new("Frame")
+	resultsStage.Name = "PackResultsPresentationArea"
+	resultsStage.AnchorPoint = Vector2.new(0.5, 0.5)
+	resultsStage.BackgroundTransparency = 1
+	resultsStage.BorderSizePixel = 0
+	resultsStage.ClipsDescendants = true
+	resultsStage.Position = UDim2.fromScale(0.5, 0.5)
+	resultsStage.Size = UDim2.fromScale(1, 1)
+	resultsStage.ZIndex = 127
+	resultsStage.Parent = resultsLayer
 	local panel = Instance.new("Frame")
 	panel.Name = "PackContents"
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
-	panel.BackgroundColor3 = Color3.fromHex("050805")
-	panel.BackgroundTransparency = 0.04
+	panel.BackgroundColor3 = self.Environment.FloorColor:Lerp(Color3.fromHex("101416"), 0.58)
+	panel.BackgroundTransparency = 0.02
 	panel.BorderSizePixel = 0
 	panel.Position = UDim2.fromScale(0.5, 0.5)
-	panel.Size = UDim2.fromScale(0.82, 0.82)
+	panel.Size = UDim2.fromScale(0.9, 0.84)
 	panel.ZIndex = 130
-	panel.Parent = self.Stage
+	panel.Parent = resultsStage
 	corner(panel, 8)
+	local panelSize = Instance.new("UISizeConstraint")
+	panelSize.MaxSize = Vector2.new(1580, 920)
+	panelSize.Parent = panel
 	local stroke = Instance.new("UIStroke")
-	stroke.Color = self.Visual.glowColor
-	stroke.Transparency = 0.24
+	stroke.Color = self.Environment.AccentPrimary
+	stroke.Thickness = 2
+	stroke.Transparency = 0.16
 	stroke.Parent = panel
-	text(panel, "Title", string.upper(tostring(self.Props.Title or "PACK")) .. " / PACK CONTENTS", UDim2.fromScale(0.035, 0.025), UDim2.fromScale(0.93, 0.07), 24, Theme.Colors.White, Theme.Fonts.Display, 132)
-	text(panel, "Secured", "HIGHEST RATED FIRST / SECURED IN CLUB", UDim2.fromScale(0.035, 0.09), UDim2.fromScale(0.93, 0.035), 10, Theme.Colors.Electric, Theme.Fonts.Strong, 132)
+	local title = text(panel, "Title", string.upper(tostring(self.Props.Title or "PACK")), UDim2.fromScale(0.035, 0.02), UDim2.fromScale(0.59, 0.065), 24, Theme.Colors.White, Theme.Fonts.Display, 132)
+	constrainText(title, 14, 26)
+	local secured = text(panel, "Secured", "PACK CONTENTS  ·  HIGHEST RATED FIRST", UDim2.fromScale(0.035, 0.082), UDim2.fromScale(0.59, 0.034), 10, self.Environment.AccentSecondary, Theme.Fonts.Strong, 132)
+	constrainText(secured, 8, 11)
+	local bestBanner = Instance.new("Frame")
+	bestBanner.Name = "BestPull"
+	bestBanner.AnchorPoint = Vector2.new(1, 0)
+	bestBanner.BackgroundColor3 = self.Environment.AccentPrimary
+	bestBanner.BackgroundTransparency = 0.1
+	bestBanner.BorderSizePixel = 0
+	bestBanner.Position = UDim2.fromScale(0.965, 0.025)
+	bestBanner.Size = UDim2.fromScale(0.34, 0.09)
+	bestBanner.ZIndex = 132
+	bestBanner.Parent = panel
+	corner(bestBanner, 6)
+	local bestTextColor = luminance(self.Environment.AccentPrimary) > 0.58 and Color3.fromHex("111315") or Theme.Colors.White
+	local bestTitle = text(bestBanner, "Label", "BEST PULL", UDim2.fromScale(0.05, 0.08), UDim2.fromScale(0.9, 0.28), 9, bestTextColor, Theme.Fonts.Strong, 133)
+	constrainText(bestTitle, 7, 10)
+	local bestValue = text(bestBanner, "Value", tostring(rating(self.Best)) .. "  " .. string.upper(playerName(self.Best)), UDim2.fromScale(0.05, 0.34), UDim2.fromScale(0.9, 0.56), 17, bestTextColor, Theme.Fonts.Display, 133)
+	constrainText(bestValue, 10, 19)
 	local list = Instance.new("ScrollingFrame")
 	list.BackgroundTransparency = 1
 	list.BorderSizePixel = 0
-	list.Position = UDim2.fromScale(0.035, 0.15)
-	list.Size = UDim2.fromScale(0.93, 0.7)
+	list.Position = UDim2.fromScale(0.035, 0.145)
+	list.Size = UDim2.fromScale(0.93, 0.69)
 	list.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	list.CanvasSize = UDim2.new()
+	list.ScrollingDirection = Enum.ScrollingDirection.Y
+	list.Active = true
+	list.Selectable = false
+	list.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
 	list.ScrollBarThickness = 4
-	list.ScrollBarImageColor3 = self.Visual.glowColor
+	list.ScrollBarImageColor3 = self.Environment.AccentSecondary
 	list.ZIndex = 132
 	list.Parent = panel
 	local grid = Instance.new("UIGridLayout")
 	grid.CellSize = UDim2.new(0.5, -8, 0, 112)
 	grid.CellPadding = UDim2.fromOffset(12, 10)
 	grid.Parent = list
-	local renderLimit = math.min(#self.Selection.Reveals, 24)
+	local function updateGrid()
+		local width = list.AbsoluteSize.X
+		if width < 680 then
+			grid.CellSize = UDim2.new(1, -4, 0, 104)
+		elseif width >= 1180 then
+			grid.CellSize = UDim2.new(1 / 3, -9, 0, 112)
+		else
+			grid.CellSize = UDim2.new(0.5, -8, 0, 112)
+		end
+	end
+	updateGrid()
+	self:_trackConnection(list:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateGrid))
+	local renderLimit = math.min(#self.Selection.Reveals, 120)
 	for index = 1, renderLimit do
 		local card = self.Selection.Reveals[index]
 		local wrapper = Instance.new("Frame")
@@ -1534,32 +1839,38 @@ function Scene:ShowResults(onContinue: () -> ())
 		wrapper.LayoutOrder = index
 		wrapper.ZIndex = 133
 		wrapper.Parent = list
-		WidePlayerCard.new({ Parent = wrapper, Card = card, Size = UDim2.fromScale(1, 1), ZIndex = 133, OnActivated = function()
+		local cardButton = WidePlayerCard.new({ Parent = wrapper, Card = card, Size = UDim2.fromScale(1, 1), ZIndex = 133, OnActivated = function()
 			if self.Props.OnViewPlayer then self.Props.OnViewPlayer(card.cardInstanceId or card.Id) end
 		end })
+		cardButton.LayoutOrder = index
+		cardButton.Selectable = true
 	end
 	if #self.Selection.Reveals > renderLimit then
-		text(panel, "More", "+" .. tostring(#self.Selection.Reveals - renderLimit) .. " MORE CARDS SECURED", UDim2.fromScale(0.38, 0.88), UDim2.fromScale(0.24, 0.035), 10, Theme.Colors.Electric, Theme.Fonts.Strong, 132).TextXAlignment = Enum.TextXAlignment.Center
+		text(panel, "More", "+" .. tostring(#self.Selection.Reveals - renderLimit) .. " MORE CARDS SECURED", UDim2.fromScale(0.35, 0.845), UDim2.fromScale(0.3, 0.035), 10, self.Environment.AccentSecondary, Theme.Fonts.Strong, 132).TextXAlignment = Enum.TextXAlignment.Center
 	end
-	local view = Button.new({ Text = "VIEW BEST PLAYER", Variant = "Secondary", Size = UDim2.fromOffset(185, 40), OnActivated = function()
+	local view = Button.new({ Text = "VIEW BEST PLAYER", Variant = "Secondary", Size = UDim2.fromScale(0.27, 0.055), OnActivated = function()
 		if self.Props.OnViewPlayer and self.Best then self.Props.OnViewPlayer(self.Best.cardInstanceId or self.Best.Id) end
 	end })
-	view.AnchorPoint = Vector2.new(1, 1)
-	view.Position = UDim2.new(1, -218, 1, -22)
+	view.AnchorPoint = Vector2.new(0, 1)
+	view.Position = UDim2.fromScale(0.41, 0.972)
 	view.ZIndex = 134
+	view.Selectable = true
 	view.Parent = panel
-	local continue = Button.new({ Text = "CONTINUE", Variant = "Primary", Size = UDim2.fromOffset(170, 40), OnActivated = onContinue })
+	local continue = Button.new({ Text = "CONTINUE", Variant = "Primary", Size = UDim2.fromScale(0.27, 0.055), OnActivated = onContinue })
 	continue.AnchorPoint = Vector2.new(1, 1)
-	continue.Position = UDim2.new(1, -28, 1, -22)
+	continue.Position = UDim2.fromScale(0.965, 0.972)
 	continue.ZIndex = 134
+	continue.Selectable = true
 	continue.Parent = panel
+	pcall(function() panel.SelectionGroup = true end)
 end
 
 function Scene:SetSkipProgress(alpha: number)
 	if self.Skip then
-		self.Skip.TextTransparency = 0
-		self.Skip.Text = alpha > 0 and ("SKIPPING " .. tostring(math.floor(alpha * 100)) .. "%") or "HOLD SPACE / ENTER / A / CLICK TO SKIP"
+		self.Skip.TextTransparency = 0.1
+		self.Skip.Text = alpha > 0 and ("SKIPPING  " .. tostring(math.floor(alpha * 100)) .. "%") or "HOLD TO SKIP  ·  SPACE / A / TAP"
 	end
+	if self.SkipProgress then self.SkipProgress.Size = UDim2.fromScale(math.clamp(alpha, 0, 1), 1) end
 end
 
 function Scene:_restoreWorldScene()
@@ -1622,6 +1933,7 @@ end
 function Scene:Destroy()
 	if self.Destroyed then return end
 	self.Destroyed = true
+	self.PhaseToken += 1
 	for _, tween in self.Tweens do pcall(function() tween:Cancel() end) end
 	self.Tweens = {}
 	for _, connection in self.Connections do pcall(function() connection:Disconnect() end) end
@@ -1630,6 +1942,7 @@ function Scene:Destroy()
 	self:_restoreWorldScene()
 	self:_restoreUnderlyingGui()
 	self:_restoreCharacter()
+	if self.ResultsLayer and self.ResultsLayer.Parent then self.ResultsLayer:Destroy() end
 	if self.Overlay and self.Overlay.Parent then self.Overlay:Destroy() end
 end
 

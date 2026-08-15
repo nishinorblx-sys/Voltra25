@@ -223,7 +223,7 @@ local function resetText(seconds: number): string
 end
 
 function Page.new(context: any): Frame
-	local group, scroll = PageBase.new("Play", 918)
+	local group, scroll = PageBase.new("Play", 1030)
 
 	local busy = false
 	local selectedSize = 3
@@ -714,6 +714,19 @@ function Page.new(context: any): Frame
 	label(featured, "FEATURED ARENA", UDim2.fromOffset(16, 122), UDim2.new(1, -32, 0, 18), 10, Theme.Colors.White, Theme.Fonts.Strong)
 	label(featured, FEATURED_ARENA.Name, UDim2.fromOffset(16, 142), UDim2.new(1, -32, 0, 22), 16, Theme.Colors.White, Theme.Fonts.Display)
 	label(featured, FEATURED_ARENA.Size, UDim2.fromOffset(16, 166), UDim2.new(1, -32, 0, 18), 10, Theme.Colors.Silver, Theme.Fonts.Body)
+
+	local football = panel(scroll, "ImmediateFootball", UDim2.fromOffset(0, 884), UDim2.new(1, 0, 0, 118), false)
+	label(football, "IMMEDIATE FOOTBALL", UDim2.fromOffset(18, 14), UDim2.new(.32, 0, 0, 22), 14, Theme.Colors.White, Theme.Fonts.Display)
+	label(football, "Configure an AI match or work on your finishing.", UDim2.fromOffset(18, 42), UDim2.new(.4, 0, 0, 20), 9, Theme.Colors.Silver, Theme.Fonts.Body)
+	local quickMatch = Button.new({Text = "QUICK MATCH", Variant = "Primary", Size = UDim2.fromOffset(176, 42), OnActivated = function() context.Navigate("MatchSetup") end})
+	quickMatch.Position = UDim2.new(1, -568, 0, 38)
+	quickMatch.Parent = football
+	local training = Button.new({Text = "TRAINING", Variant = "Secondary", Size = UDim2.fromOffset(166, 42), OnActivated = function() context.Navigate("Shooting") end})
+	training.Position = UDim2.new(1, -374, 0, 38)
+	training.Parent = football
+	local shooting = Button.new({Text = "SHOOTING PRACTICE", Variant = "Secondary", Size = UDim2.fromOffset(176, 42), OnActivated = function() context.Navigate("Shooting") end})
+	shooting.Position = UDim2.new(1, -190, 0, 38)
+	shooting.Parent = football
 
 	local servers = panel(scroll, "AvailableServers", UDim2.fromOffset(0, 718), UDim2.new(1, 0, 0, 150), false)
 	label(servers, "OPEN LOBBIES", UDim2.fromOffset(18, 14), UDim2.new(.4, 0, 0, 22), 14, Theme.Colors.White, Theme.Fonts.Display)

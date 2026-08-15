@@ -10,7 +10,7 @@ local UIMotionService = require(script.Parent.Parent.Services.UIMotionService)
 local Tutorial = {}
 
 local TASKS = {
-	{ Page = "WorldCup", Label = "World Cup", Text = "Click World Cup. New players get a direct route: essential match preload, quick country choice, Matchday 1 reveal, pass lesson, shooting lesson, defending lesson, then free play." },
+	{ Page = "WorldCup", Label = "Global Nations Cup", Text = "Click Global Nations Cup. New players get a direct route: essential match preload, quick country choice, Matchday 1 reveal, pass lesson, shooting lesson, defending lesson, then free play." },
 }
 
 local function label(parent: Instance, name: string, value: string, position: UDim2, size: UDim2, textSize: number, color: Color3, font: Enum.Font): TextLabel
@@ -117,9 +117,9 @@ function Tutorial.show(root: Instance, props: any?)
 	targetStroke.Transparency = .08
 	targetStroke.Parent = targetOutline
 
-	local kicker = label(panel, "Kicker", "WORLD CUP ONBOARDING", UDim2.fromOffset(16, 12), UDim2.new(1, -144, 0, 16), 8, Theme.Colors.Electric, Theme.Fonts.Strong)
+	local kicker = label(panel, "Kicker", "GLOBAL NATIONS CUP ONBOARDING", UDim2.fromOffset(16, 12), UDim2.new(1, -144, 0, 16), 8, Theme.Colors.Electric, Theme.Fonts.Strong)
 	local taskText = label(panel, "Task", "", UDim2.fromOffset(16, 34), UDim2.new(1, -32, 0, 72), 14, Theme.Colors.White, Theme.Fonts.Display)
-	local hint = label(panel, "Hint", "Go to World Cup to start the guided first match route.", UDim2.fromOffset(16, 112), UDim2.new(1, -32, 0, 24), 8, Theme.Colors.Muted, Theme.Fonts.Strong)
+	local hint = label(panel, "Hint", "Go to Global Nations Cup to start the guided first match route.", UDim2.fromOffset(16, 112), UDim2.new(1, -32, 0, 24), 8, Theme.Colors.Muted, Theme.Fonts.Strong)
 	kicker.TextWrapped = false
 	hint.TextWrapped = true
 	taskText.TextScaled = true

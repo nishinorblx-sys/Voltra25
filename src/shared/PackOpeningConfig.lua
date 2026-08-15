@@ -27,18 +27,26 @@ Config.RarityBorderImages = table.freeze({
 })
 
 Config.WalkoutColorPalettes = table.freeze({
-	Base = table.freeze({ Main = Color3.fromHex("B7FF1A"), Accent = Color3.fromHex("FFFFFF"), Secondary = Color3.fromHex("55F2D2"), Dark = Color3.fromHex("071009") }),
-	Gold = table.freeze({ Main = Color3.fromHex("B7FF1A"), Accent = Color3.fromHex("FFD84A"), Secondary = Color3.fromHex("FFFFFF"), Dark = Color3.fromHex("1F1805") }),
-	Rare = table.freeze({ Main = Color3.fromHex("B7FF1A"), Accent = Color3.fromHex("E6C24F"), Secondary = Color3.fromHex("FFFFFF"), Dark = Color3.fromHex("102407") }),
-	Elite = table.freeze({ Main = Color3.fromHex("B7FF1A"), Accent = Color3.fromHex("B86DFF"), Secondary = Color3.fromHex("FFFFFF"), Dark = Color3.fromHex("0B0615") }),
-	Legendary = table.freeze({ Main = Color3.fromHex("B7FF1A"), Accent = Color3.fromHex("FFCB45"), Secondary = Color3.fromHex("FFFFFF"), Dark = Color3.fromHex("070707") }),
+	Base = table.freeze({ Main = Color3.fromHex("A8FF2E"), Accent = Color3.fromHex("FFFFFF"), Secondary = Color3.fromHex("DDE7EA"), Dark = Color3.fromHex("252D30") }),
+	Starter = table.freeze({ Main = Color3.fromHex("A8FF2E"), Accent = Color3.fromHex("FFFFFF"), Secondary = Color3.fromHex("9FEA62"), Dark = Color3.fromHex("252D30") }),
+	Common = table.freeze({ Main = Color3.fromHex("DCE5E7"), Accent = Color3.fromHex("FFFFFF"), Secondary = Color3.fromHex("A8FF2E"), Dark = Color3.fromHex("2A3032") }),
+	Bronze = table.freeze({ Main = Color3.fromHex("D98946"), Accent = Color3.fromHex("FFC779"), Secondary = Color3.fromHex("FFF1DA"), Dark = Color3.fromHex("38271F") }),
+	Silver = table.freeze({ Main = Color3.fromHex("DCE9EE"), Accent = Color3.fromHex("85DEFF"), Secondary = Color3.fromHex("FFFFFF"), Dark = Color3.fromHex("303A40") }),
+	Gold = table.freeze({ Main = Color3.fromHex("F2C94C"), Accent = Color3.fromHex("FFD75B"), Secondary = Color3.fromHex("FFF2B0"), Dark = Color3.fromHex("3B321F") }),
+	Rare = table.freeze({ Main = Color3.fromHex("2F8DFF"), Accent = Color3.fromHex("31D8FF"), Secondary = Color3.fromHex("E9FDFF"), Dark = Color3.fromHex("19384E") }),
+	Elite = table.freeze({ Main = Color3.fromHex("9D52FF"), Accent = Color3.fromHex("FF5BC8"), Secondary = Color3.fromHex("FFF2FF"), Dark = Color3.fromHex("32203F") }),
+	Legendary = table.freeze({ Main = Color3.fromHex("EBCB74"), Accent = Color3.fromHex("FFF7D6"), Secondary = Color3.fromHex("FFFFFF"), Dark = Color3.fromHex("3B382F") }),
 	Limited = table.freeze({ Main = Color3.fromHex("B7FF1A"), Accent = Color3.fromHex("FF5C91"), Secondary = Color3.fromHex("FFE45C"), Dark = Color3.fromHex("180711") }),
-	Icon = table.freeze({ Main = Color3.fromHex("E2BE63"), Accent = Color3.fromHex("FFF3C7"), Secondary = Color3.fromHex("B7FF1A"), Dark = Color3.fromHex("17120A") }),
-	Mythic = table.freeze({ Main = Color3.fromHex("B7FF1A"), Accent = Color3.fromHex("FFFFFF"), Secondary = Color3.fromHex("57FFB0"), Dark = Color3.fromHex("020302") }),
+	Icon = table.freeze({ Main = Color3.fromHex("D6B65E"), Accent = Color3.fromHex("FFF4C9"), Secondary = Color3.fromHex("FFFDF2"), Dark = Color3.fromHex("292A27") }),
+	Mythic = table.freeze({ Main = Color3.fromHex("FF315F"), Accent = Color3.fromHex("FF62D0"), Secondary = Color3.fromHex("FFF4FA"), Dark = Color3.fromHex("351629") }),
 })
 
 Config.CardFrameStyle = table.freeze({
 	Base = "Premium",
+	Starter = "Premium",
+	Common = "Premium",
+	Bronze = "Premium",
+	Silver = "Premium",
 	Gold = "Premium",
 	Rare = "Premium",
 	Elite = "Elite",
@@ -81,7 +89,7 @@ Config.TierOrder = table.freeze({ "QuickReveal", "Spotlight", "Walkout", "SuperW
 Config.Tiers = table.freeze({
 	QuickReveal = table.freeze({
 		Rank = 1,
-		Duration = 2.25,
+		Duration = 2.7,
 		ReducedDuration = 1.35,
 		Walkout = false,
 		AvatarPhase = false,
@@ -93,7 +101,7 @@ Config.Tiers = table.freeze({
 	}),
 	Spotlight = table.freeze({
 		Rank = 2,
-		Duration = 3.75,
+		Duration = 4.8,
 		ReducedDuration = 1.55,
 		Walkout = false,
 		AvatarPhase = false,
@@ -105,7 +113,7 @@ Config.Tiers = table.freeze({
 	}),
 	Walkout = table.freeze({
 		Rank = 3,
-		Duration = 6.35,
+		Duration = 7.2,
 		ReducedDuration = 1.8,
 		Walkout = true,
 		AvatarPhase = true,
@@ -119,7 +127,7 @@ Config.Tiers = table.freeze({
 	}),
 	SuperWalkout = table.freeze({
 		Rank = 4,
-		Duration = 8.05,
+		Duration = 8.8,
 		ReducedDuration = 1.9,
 		Walkout = true,
 		AvatarPhase = true,
@@ -134,16 +142,17 @@ Config.Tiers = table.freeze({
 })
 
 Config.Phases = table.freeze({
-	Preparing = 0.12,
-	Blackout = 0.32,
-	TunnelIgnition = 0.55,
-	PackEntrance = 0.45,
-	EnergyCharge = 0.7,
+	Preparing = 0.08,
+	RoomWake = 0.2,
+	CapsuleEntrance = 0.34,
+	RarityTakeover = 0.3,
 	ClueSequence = 0.8,
-	PackRupture = 0.32,
+	PortalCharge = 0.35,
+	Rupture = 0.24,
 	Silhouette = 0.45,
 	Walkout = 1.7,
 	Celebration = 0.7,
+	CardMaterialize = 0.24,
 	RatingReveal = 0.65,
 	NameReveal = 0.45,
 	HeroHold = 1.1,
@@ -161,12 +170,13 @@ Config.CameraKeyframes = table.freeze({
 	Card = table.freeze({ Position = Vector3.new(8.5, 3.2, -14), Target = Vector3.new(1.2, 2.35, 10), FOV = 30 }),
 })
 
-Config.EffectBudget = table.freeze({
-	Max3DParts = 60,
-	MaxLightBars = 12,
-	MaxSparkNodes = 36,
-	MaxRenderSteppedConnections = 1,
+Config.EffectBudgets = table.freeze({
+	Low = table.freeze({ Max3DParts = 48, MaxLightBars = 7, MaxSparkNodes = 12, MaxShadowLights = 1, MaxRenderSteppedConnections = 1 }),
+	Medium = table.freeze({ Max3DParts = 55, MaxLightBars = 9, MaxSparkNodes = 24, MaxShadowLights = 2, MaxRenderSteppedConnections = 1 }),
+	High = table.freeze({ Max3DParts = 60, MaxLightBars = 12, MaxSparkNodes = 36, MaxShadowLights = 4, MaxRenderSteppedConnections = 1 }),
 })
+
+Config.EffectBudget = Config.EffectBudgets.High
 
 Config.Input = table.freeze({
 	SkipAvailableAfter = 0.85,
@@ -273,6 +283,7 @@ function Config.SelectPresentation(reveals: any, options: any?): any
 		Reveals = sorted,
 		ReducedMotion = reduced,
 		OpenAll = openAll,
+		Quality = options and options.Quality or nil,
 		Duration = reduced and tier.ReducedDuration or tier.Duration,
 		OneHeroCinematic = true,
 		ExposeOverallAtPhase = "RatingReveal",
@@ -282,63 +293,90 @@ end
 function Config.PhaseTimeline(selection: any): { any }
 	local tier = selection and selection.Profile or Config.Tiers.QuickReveal
 	local reduced = selection and selection.ReducedMotion == true
-	local heroHoldDuration = tonumber(Config.TestHeroHoldSeconds) or tonumber(tier.HeroHold) or 0.8
+	local heroHoldDuration = tonumber(Config.TestHeroHoldSeconds) or tonumber(workspace:GetAttribute("VTRPackPreviewHoldSeconds")) or tonumber(tier.HeroHold) or 0.8
 	if reduced then
 		return {
-			{ Name = "Preparing", Duration = 0.08 },
-			{ Name = "Blackout", Duration = 0.12 },
-			{ Name = "PackEntrance", Duration = 0.18 },
-			{ Name = "PackRupture", Duration = 0.18 },
-			{ Name = "RatingReveal", Duration = 0.7 },
-			{ Name = "NameReveal", Duration = 0.75 },
-			{ Name = "HeroHold", Duration = math.min(heroHoldDuration, 0.75) },
-			{ Name = "RemainingCards", Duration = 0.18 },
+			{ Name = "Preparing", Duration = 0.04 },
+			{ Name = "RoomWake", Duration = 0.12 },
+			{ Name = "CapsuleEntrance", Duration = 0.15 },
+			{ Name = "RarityTakeover", Duration = 0.12 },
+			{ Name = "Rupture", Duration = 0.13 },
+			{ Name = "CardMaterialize", Duration = 0.18 },
+			{ Name = "RatingReveal", Duration = 0.46 },
+			{ Name = "NameReveal", Duration = 0.38 },
+			{ Name = "HeroHold", Duration = math.min(heroHoldDuration, 0.52) },
+			{ Name = "RemainingCards", Duration = 0.1 },
 			{ Name = "Results", Duration = 0 },
 		}
 	end
 	if tier.Walkout ~= true then
 		if tonumber(tier.Rank) <= 1 then
 			return {
-				{ Name = "Preparing", Duration = 0.1 },
-				{ Name = "Blackout", Duration = 0.18 },
-				{ Name = "PackEntrance", Duration = 0.32 },
-				{ Name = "PackRupture", Duration = 0.22 },
-				{ Name = "RatingReveal", Duration = 0.82 },
-				{ Name = "NameReveal", Duration = 0.72 },
-				{ Name = "RemainingCards", Duration = 0.24 },
+				{ Name = "Preparing", Duration = 0.04 },
+				{ Name = "RoomWake", Duration = 0.15 },
+				{ Name = "CapsuleEntrance", Duration = 0.28 },
+				{ Name = "RarityTakeover", Duration = 0.18 },
+				{ Name = "Rupture", Duration = 0.22 },
+				{ Name = "CardMaterialize", Duration = 0.22 },
+				{ Name = "RatingReveal", Duration = 0.48 },
+				{ Name = "NameReveal", Duration = 0.38 },
+				{ Name = "HeroHold", Duration = math.max(heroHoldDuration, 0.55) },
+				{ Name = "RemainingCards", Duration = 0.1 },
 				{ Name = "Results", Duration = 0 },
 			}
 		end
 		return {
-			{ Name = "Preparing", Duration = 0.1 },
-			{ Name = "Blackout", Duration = 0.22 },
-			{ Name = "TunnelIgnition", Duration = 0.42 },
-			{ Name = "PackEntrance", Duration = 0.35 },
-			{ Name = "EnergyCharge", Duration = 0.55 },
-			{ Name = "ClueSequence", Duration = 2.05 },
-			{ Name = "PackRupture", Duration = 0.24 },
-			{ Name = "RatingReveal", Duration = 0.85 },
-			{ Name = "NameReveal", Duration = 0.85 },
-			{ Name = "HeroHold", Duration = heroHoldDuration },
-			{ Name = "RemainingCards", Duration = 0.28 },
+			{ Name = "Preparing", Duration = 0.05 },
+			{ Name = "RoomWake", Duration = 0.17 },
+			{ Name = "CapsuleEntrance", Duration = 0.3 },
+			{ Name = "RarityTakeover", Duration = 0.27 },
+			{ Name = "ClueSequence", Duration = 0.96 },
+			{ Name = "PortalCharge", Duration = 0.32 },
+			{ Name = "Rupture", Duration = 0.23 },
+			{ Name = "CardMaterialize", Duration = 0.25 },
+			{ Name = "RatingReveal", Duration = 0.54 },
+			{ Name = "NameReveal", Duration = 0.44 },
+			{ Name = "HeroHold", Duration = math.max(heroHoldDuration, 0.75) },
+			{ Name = "RemainingCards", Duration = 0.16 },
+			{ Name = "Results", Duration = 0 },
+		}
+	end
+	if tonumber(tier.Rank) >= 4 then
+		return {
+			{ Name = "Preparing", Duration = 0.08 },
+			{ Name = "RoomWake", Duration = 0.18 },
+			{ Name = "CapsuleEntrance", Duration = 0.32 },
+			{ Name = "RarityTakeover", Duration = 0.34 },
+			{ Name = "ClueSequence", Duration = 1.25 },
+			{ Name = "PortalCharge", Duration = 0.38 },
+			{ Name = "Rupture", Duration = 0.23 },
+			{ Name = "Silhouette", Duration = 0.32 },
+			{ Name = "Walkout", Duration = math.min(1.6, tier.WalkDuration or 1.6) },
+			{ Name = "Celebration", Duration = 0.75 },
+			{ Name = "CardMaterialize", Duration = 0.22 },
+			{ Name = "RatingReveal", Duration = 0.62 },
+			{ Name = "NameReveal", Duration = 0.5 },
+			{ Name = "HeroHold", Duration = math.max(heroHoldDuration, 1.75) },
+			{ Name = "RemainingCards", Duration = 0.18 },
 			{ Name = "Results", Duration = 0 },
 		}
 	end
 	return {
-		{ Name = "Preparing", Duration = 0.12 },
-		{ Name = "Blackout", Duration = 0.32 },
-		{ Name = "TunnelIgnition", Duration = 0.55 },
-		{ Name = "PackEntrance", Duration = 0.45 },
-		{ Name = "EnergyCharge", Duration = 0.78 + tier.Intensity * 0.35 },
-		{ Name = "ClueSequence", Duration = tier.Rank >= 4 and 3.2 or 2.8 },
-		{ Name = "PackRupture", Duration = 0.32 },
-		{ Name = "Silhouette", Duration = 0.42 },
-		{ Name = "Walkout", Duration = tier.WalkDuration or 1.7 },
-		{ Name = "Celebration", Duration = tier.Rank >= 4 and 2.9 or 2.45 },
-		{ Name = "RatingReveal", Duration = 1.25 },
-		{ Name = "NameReveal", Duration = 1.35 },
-		{ Name = "HeroHold", Duration = heroHoldDuration },
-		{ Name = "RemainingCards", Duration = 0.44 },
+		{ Name = "Preparing", Duration = 0.08 },
+		{ Name = "RoomWake", Duration = 0.16 },
+		{ Name = "CapsuleEntrance", Duration = 0.28 },
+		{ Name = "RarityTakeover", Duration = 0.28 },
+		{ Name = "ClueSequence", Duration = 1.05 },
+		{ Name = "PortalCharge", Duration = 0.3 },
+		{ Name = "Rupture", Duration = 0.2 },
+		{ Name = "Silhouette", Duration = 0.28 },
+		{ Name = "Walkout", Duration = math.min(1.35, tier.WalkDuration or 1.35) },
+		{ Name = "Celebration", Duration = 0.55 },
+		{ Name = "CardMaterialize", Duration = 0.2 },
+		{ Name = "RatingReveal", Duration = 0.5 },
+		{ Name = "NameReveal", Duration = 0.4 },
+		{ Name = "HeroHold", Duration = math.max(heroHoldDuration, 1.1) },
+		{ Name = "RemainingCards", Duration = 0.15 },
 		{ Name = "Results", Duration = 0 },
 	}
 end

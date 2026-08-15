@@ -1,6 +1,7 @@
 --!strict
 local ReplicatedStorage=game:GetService("ReplicatedStorage")
 local Schema=require(ReplicatedStorage.VTR.Shared.UIStateSchema)
+local ClubDynastyConfig=require(ReplicatedStorage.VTR.Shared.ClubDynastyConfig)
 local UIStateService={};UIStateService.__index=UIStateService
 
 local function copy(value:any):any if type(value)~="table" then return value end;local result={};for key,child in value do result[key]=copy(child) end;return result end
@@ -29,7 +30,7 @@ function UIStateService:Start()
 		local kind=payload.Type
 		local now=os.clock();if kind~="TutorialProgress" and now-(self.LastUpdate[player] or 0)<.05 then return end;self.LastUpdate[player]=now
 		local profile=self.Profiles:GetProfile(player);if not profile then return end;local state=profile.UIState
-		if kind=="LastPage" and Schema.Pages[payload.Page] then state.LastPage=payload.Page
+		if kind=="LastPage" then local route=ClubDynastyConfig.NormalizeRoute(payload.Page);if Schema.Pages[route]then state.LastPage=route else return end
 		elseif kind=="Tab" and safeString(payload.Mode,24) and safeString(payload.Tab,32) and Schema.Tabs[payload.Mode] and Schema.Tabs[payload.Mode][payload.Tab] then state.SelectedTabs[payload.Mode]=payload.Tab
 		elseif kind=="Setting" and safeString(payload.Key,32) and Schema.Settings[payload.Key] and type(payload.Value)==Schema.Settings[payload.Key] and (type(payload.Value)~="string" or #payload.Value<=32) then state.Settings[payload.Key]=payload.Value;profile.Settings[payload.Key]=payload.Value
 		elseif kind=="TutorialProgress" then

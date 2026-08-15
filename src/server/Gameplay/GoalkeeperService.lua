@@ -1593,6 +1593,12 @@ function Service:_rushLooseBall(defendingSide: string): boolean
 	if owner ~= nil then
 		keeper:SetAttribute("AIGoalkeeperLooseClaim", false)
 		keeper:SetAttribute("VTRGoalkeeperLooseBallTarget", nil)
+		local assignment = tostring(keeper:GetAttribute("AIAssignment") or "")
+		if assignment == "ShotGoalkeeperClaim" or assignment == "ChaseLooseBall" or assignment == "AttackLooseBall" then
+			keeper:SetAttribute("AIAssignment", "GoalkeeperPosition")
+			keeper:SetAttribute("VTRGoalkeeperState", "Ready")
+			keeper:SetAttribute("VTRAISprintRequested", false)
+		end
 		return false
 	end
 	local options = {PitchCFrame = self.PitchCFrame, Width = self.Width, Length = self.Length}
@@ -1605,6 +1611,12 @@ function Service:_rushLooseBall(defendingSide: string): boolean
 	if not nearBox then
 		keeper:SetAttribute("AIGoalkeeperLooseClaim", false)
 		keeper:SetAttribute("VTRGoalkeeperLooseBallTarget", nil)
+		local assignment = tostring(keeper:GetAttribute("AIAssignment") or "")
+		if assignment == "ShotGoalkeeperClaim" or assignment == "ChaseLooseBall" or assignment == "AttackLooseBall" then
+			keeper:SetAttribute("AIAssignment", "GoalkeeperPosition")
+			keeper:SetAttribute("VTRGoalkeeperState", "Ready")
+			keeper:SetAttribute("VTRAISprintRequested", false)
+		end
 		return false
 	end
 	local keeperDistance = math.min((keeperRoot.Position - self.Ball.Position).Magnitude, (keeperRoot.Position - projected).Magnitude)

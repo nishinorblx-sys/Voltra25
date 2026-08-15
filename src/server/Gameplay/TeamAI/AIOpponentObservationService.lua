@@ -103,7 +103,7 @@ local function attackSample(context: any, side: string, state: any): {[string]: 
 		local distance = PitchConfig.GetDistanceStuds(from, to)
 		longPass = distance > 72 and 1 or 0
 		centralPass = to.X >= 150 and to.X <= 274 and 1 or 0
-		widePass = to.X < 105 or to.X > 319 and 1 or 0
+		widePass = (to.X < 105 or to.X > 319) and 1 or 0
 		forwardAction = progression > .12 and 1 or 0
 	end
 	local regainAge = context.OwnerSide == side and math.max(0, (context.Now or os.clock()) - (state.PossessionStartedAt or context.Now or os.clock())) or 8

@@ -1,11 +1,13 @@
 --!strict
 
 return table.freeze({
-	Pages = table.freeze({ Home=true, UltimateTeam=true, AILab=true, WorldCup=true, Inventory=true, Campaign=true, Dynasty=true, Play=true, MyPlayer=true, Ranked=true, Clubs=true, Career=true, Store=true, Settings=true }),
+	Pages = table.freeze({ Home=true, UltimateTeam=true, AILab=true, WorldCup=true, Inventory=true, Campaign=true, Dynasty=true, Club=true, Compete=true, Play=true, MatchSetup=true, Shooting=true, MyPlayer=true, Ranked=true, Clubs=true, Career=true, Store=true, Settings=true }),
 	Tabs = table.freeze({
 		UltimateTeam={Squad=true,Cards=true,Packs=true,Objectives=true,StorePacks=true,Club=true,Customize=true,Chemistry=true},
 		AILab={Playstyles=true},
 		Inventory={Packs=true,Players=true,Cosmetics=true,Kits=true,Stadiums=true,Consumables=true,History=true},
+		Club={League=true,Academy=true,Transfers=true,Objectives=true,History=true,Trophies=true},
+		Compete={ClubCup=true,Continental=true,GlobalFinals=true,Ranked=true,Events=true},
 		Play={Quick=true,Private=true,Training=true,MatchSettings=true,TeamSelect=true,StadiumSelect=true,KitSelect=true,Ready=true},
 		Ranked={Division=true,Rewards=true,History=true,Leaders=true,Season=true,Queue=true},
 		Clubs={Start=true,Dashboard=true,Members=true,Roles=true,Fixtures=true,League=true,Trophies=true,Settings=true},

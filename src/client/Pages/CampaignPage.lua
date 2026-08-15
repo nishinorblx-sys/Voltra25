@@ -11,11 +11,13 @@ local Button = require(script.Parent.Parent.Components.Button)
 local ProgressBar = require(script.Parent.Parent.Components.ProgressBar)
 local BadgePreview = require(script.Parent.Parent.Components.BadgePreview)
 local CompactPlayerCard = require(script.Parent.Parent.Components.CompactPlayerCard)
+local AICampaignPlayChoiceModal = require(script.Parent.Parent.Components.AICampaignPlayChoiceModal)
 local DefaultCampaignService: any? = nil
+local ClubDynastyService = require(script.Parent.Parent.Services.ClubDynastyService)
 
 local Page = {}
 
-local TABS = { "Season", "Project", "Scouting", "Facilities", "History", "Mastery" }
+local TABS = { "Overview", "League", "Fixtures", "Development", "Scouting", "Academy", "Facilities", "Trophy Room", "History" }
 
 local function label(parent: Instance, value: string, position: UDim2, size: UDim2, textSize: number, color: Color3?, font: Enum.Font?): TextLabel
 	local item = Instance.new("TextLabel")
@@ -113,13 +115,13 @@ local function fixtureTitle(fixture: any): string
 end
 
 local function presentationCopy(item: any): (string, string)
-	local kind = tostring(item.Type or "ASCENSION UPDATE")
+	local kind = tostring(item.Type or "CLUB LEAGUE UPDATE")
 	local data = type(item.Data) == "table" and item.Data or item
 	if kind == "Placement" then return "PLACEMENT COMPLETE", tostring(data.Reason or "Your starting division is ready.") end
 	if kind == "Promotion" then return "DIVISION PROMOTED", data.FirstPromotion and "A new division, badge, and Facility Point are ready." or "Repeat-promotion progress has been added." end
 	if kind == "FacilityUpgrade" then return tostring(item.FacilityName or "FACILITY UPGRADED"), tostring(item.Text or "The new facility effect is active.") end
 	if kind == "StarMilestone" then return tostring(data.Stars or "") .. " STAR REWARD", "Your season milestone reward was granted to the club." end
-	return string.upper(kind), "Your Ascension state has been updated."
+	return string.upper(kind), "Your Club League state has been updated."
 end
 
 function Page.new(context: any): Frame
@@ -137,7 +139,7 @@ function Page.new(context: any): Frame
 	local alive = true
 	local state: any? = nil
 	local masteryData: any? = nil
-	local selectedTab = "Season"
+	local selectedTab = "Overview"
 	local busy = false
 	local busyText = ""
 	local loadError: string? = nil
@@ -158,7 +160,7 @@ function Page.new(context: any): Frame
 	contentLayout.Parent = content
 
 	local function toast(message: string, kind: string?)
-		context.Toast({ Title = "VOLTRA ASCENSION", Message = message, Kind = kind or "Info" })
+		context.Toast({ Title = "CLUB LEAGUE", Message = message, Kind = kind or "Info" })
 	end
 
 	local function isMobile(): boolean
@@ -208,7 +210,7 @@ function Page.new(context: any): Frame
 	local function refreshState(silent: boolean?)
 		if busy or not alive then return end
 		busy = true
-		busyText = "LOADING ASCENSION"
+		busyText = "LOADING CLUB LEAGUE"
 		loadError = nil
 		render()
 		task.spawn(function()
@@ -218,14 +220,14 @@ function Page.new(context: any): Frame
 			if response.Success and type(response.Data) == "table" then
 				state = response.Data
 				loadError = nil
-				if not state.AscensionChampion and selectedTab == "Mastery" then selectedTab = "Season" end
+				if not table.find(TABS, selectedTab) then selectedTab = "Overview" end
 				if not modalState then
 					for _, item in state.PendingPresentation or {} do
 						if item.Type ~= "ProjectUpgrade" and item.Type ~= "PromotionChoice" then setModal({ Kind = "Presentation", Item = item }) break end
 					end
 				end
 			elseif not silent then
-				loadError = response.Message or "Ascension state is unavailable."
+				loadError = response.Message or "Club League state is unavailable."
 			end
 			render()
 		end)
@@ -246,7 +248,7 @@ function Page.new(context: any): Frame
 				if refreshed.Success and type(refreshed.Data) == "table" then state = refreshed.Data end
 				loadError = nil
 			else
-				loadError = response.Message or "That Ascension action could not be completed."
+				loadError = response.Message or "That Club League action could not be completed."
 				toast(loadError, "Error")
 			end
 			busy = false
@@ -284,6 +286,15 @@ function Page.new(context: any): Frame
 		if choice and choice.Claimed ~= true then setModal({ Kind = "PromotionChoice", Choice = choice }) render() end
 	end
 
+	local function openMatchChoice()
+		AICampaignPlayChoiceModal.Show(group, {
+			OnManual = function() perform("STARTING FULL MATCH", function() return campaignService:StartFixture("Manual") end, nil) end,
+			OnManage = function() perform("STARTING MANAGER MODE", function() return campaignService:StartFixture("Manage") end, nil) end,
+			OnKeyMoments = function() perform("STARTING KEY MOMENTS", function() return campaignService:StartFixture("KeyMoments") end, nil) end,
+			OnQuickSim = function() perform("SIMULATING FIXTURE", function() return campaignService:StartFixture("QuickSim") end, nil) end,
+		})
+	end
+
 	local function loadMastery()
 		if busy then return end
 		busy = true
@@ -308,21 +319,22 @@ function Page.new(context: any): Frame
 		if season.PendingProjectUpgrade then return { Label = "CHOOSE PROJECT UPGRADE", Callback = openProjectUpgrade } end
 		if season.PendingPromotionChoice and season.PendingPromotionChoice.Claimed ~= true then return { Label = "CHOOSE YOUR SIGNING", Callback = openPromotionChoice } end
 		if season.Status == "Promoted" then return { Label = "START NEXT DIVISION", Callback = function() perform("STARTING NEXT DIVISION", function() return campaignService:StartSeason() end, nil) end } end
-		if season.Status == "Failed" then return { Label = "START NEW SEASON", Callback = function() perform("STARTING NEW SEASON", function() return campaignService:StartSeason() end, nil) end } end
+		if table.find({ "Failed", "Retained", "Relegated", "Champion", "Qualified" }, season.Status) then return { Label = season.Status == "Champion" and "DEFEND THE TITLE" or "START NEW SEASON", Callback = function() perform("STARTING NEW SEASON", function() return campaignService:StartSeason() end, nil) end } end
 		if not season.ScoutingFocus then return { Label = "CHOOSE SCOUTING FOCUS", Callback = function() selectedTab = "Scouting" render() end } end
 		if not season.ProjectDecision then return { Label = "SELECT CLUB PROJECT", Callback = openProjectPicker } end
 		local fixture = state.CurrentFixture
 		if not fixture then return { Label = "REFRESH FIXTURE", Callback = function() refreshState() end } end
-		local textValue = fixture.IsPromotionFinal and "PLAY PROMOTION FINAL" or fixture.IsRecovery and "PLAY RECOVERY MATCH" or "PLAY MATCH"
-		return { Label = textValue, Callback = function() perform("STARTING MATCH", function() return campaignService:StartFixture("Manual") end, nil) end }
+		local textValue = fixture.IsPromotionFinal and "PLAY PROMOTION PLAYOFF" or fixture.IsRecovery and "PLAY SURVIVAL PLAYOFF" or "CHOOSE MATCH MODE"
+		return { Label = textValue, Callback = (fixture.IsPromotionFinal or fixture.IsRecovery) and function() perform("STARTING MATCH", function() return campaignService:StartFixture("Manual") end, nil) end or openMatchChoice }
 	end
 
 	local function secondaryAction(): any?
 		if not state or state.SquadReady ~= true or state.HasPendingMatch or state.Placement.Completed ~= true then return nil end
 		local season = state.ActiveSeason
-		if not season or not season.ScoutingFocus or not season.ProjectDecision or season.PendingProjectUpgrade or season.Status == "Promoted" or season.Status == "Failed" then return nil end
+		if not season or not season.ScoutingFocus or not season.ProjectDecision or season.PendingProjectUpgrade or table.find({ "Promoted", "Failed", "Retained", "Relegated", "Champion", "Qualified" }, season.Status) then return nil end
 		if season.PendingPromotionChoice and season.PendingPromotionChoice.Claimed ~= true then return nil end
 		if not state.CurrentFixture then return nil end
+		if not state.CurrentFixture.IsPromotionFinal and not state.CurrentFixture.IsRecovery then return nil end
 		return { Label = "MANAGE MATCH", Callback = function() perform("STARTING MANAGER MODE", function() return campaignService:StartFixture("Manage") end, nil) end }
 	end
 
@@ -333,7 +345,7 @@ function Page.new(context: any): Frame
 		block.Size = UDim2.new(1, 0, 0, isMobile() and 146 or 116)
 		block.Parent = parent
 		label(block, "BUILD YOUR CLUB", UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 16), 8, Theme.Colors.Electric, Theme.Fonts.Strong)
-		label(block, "VOLTRA ASCENSION", UDim2.fromOffset(0, 18), UDim2.new(1, 0, 0, 38), isMobile() and 24 or 30, Theme.Colors.White, Theme.Fonts.Display)
+		label(block, "CLUB LEAGUE", UDim2.fromOffset(0, 18), UDim2.new(1, 0, 0, 38), isMobile() and 24 or 30, Theme.Colors.White, Theme.Fonts.Display)
 		local subtitle = label(block, "Earn promotion, develop a Club Project, and scout the signing your squad needs.", UDim2.fromOffset(0, 61), UDim2.new(1, 0, 0, isMobile() and 34 or 18), 9, Theme.Colors.Silver, Theme.Fonts.Body)
 		subtitle.TextWrapped = true
 		subtitle.TextYAlignment = Enum.TextYAlignment.Top
@@ -358,10 +370,10 @@ function Page.new(context: any): Frame
 		layout.Padding = UDim.new(0, 7)
 		layout.Parent = holder
 		for _, tab in TABS do
-			if tab == "Mastery" and state and state.AscensionChampion ~= true then continue end
-			local tabButton = actionButton(holder, string.upper(tab), tab == selectedTab and "Primary" or "Secondary", UDim2.fromOffset(tab == "Facilities" and 116 or 100, 40), function()
+			local tabButton = actionButton(holder, string.upper(tab), tab == selectedTab and "Primary" or "Secondary", UDim2.fromOffset((tab == "Facilities" or tab == "Development" or tab == "Trophy Room") and 126 or 100, 40), function()
 				selectedTab = tab
-				if tab == "Mastery" and not masteryData then loadMastery() else render() end
+				if tab == "Trophy Room" then task.spawn(function() ClubDynastyService:GetTrophyRoom() end) end
+				render()
 			end)
 			tabButton.LayoutOrder = table.find(TABS, tab) or 1
 		end
@@ -412,7 +424,9 @@ function Page.new(context: any): Frame
 		local club = label(hero, string.upper(clubName), UDim2.fromOffset(textX, 45), UDim2.new(1, -textX - 24, 0, 34), mobile and 19 or 25, Theme.Colors.White, Theme.Fonts.Display)
 		club.TextTruncate = Enum.TextTruncate.AtEnd
 		local season = state.ActiveSeason
+		local dynasty = state.ClubDynasty or {}
 		local status = if state.SquadReady ~= true then "SQUAD NOT READY" elseif state.Placement.Completed ~= true then "PLACEMENT REQUIRED" elseif season then string.upper(tostring(season.Status)) else "READY FOR FIRST SEASON"
+		status ..= "  /  CLUB LVL " .. tostring(dynasty.ClubLevel or 1) .. "  /  " .. tostring(dynasty.Reputation or 0) .. " REP"
 		label(hero, status, UDim2.fromOffset(textX, 80), UDim2.new(1, -textX - 24, 0, 18), 8, Theme.Colors.Silver, Theme.Fonts.Strong)
 		local metricsY = mobile and 122 or 116
 		local metrics = {
@@ -454,7 +468,7 @@ function Page.new(context: any): Frame
 	local function renderFixtureCard(parent: Instance, fixture: any, height: number)
 		local item = panel(parent, "NextFixture", fixture and string.upper(tostring(fixture.OpponentTeamName)) or "FIXTURE UNAVAILABLE", fixtureTitle(fixture), height)
 		if not fixture then
-			wrap(label(item, "Refresh Ascension state to recover the next persisted fixture.", UDim2.fromOffset(18, 72), UDim2.new(1, -36, 0, 42), 9, Theme.Colors.Muted, Theme.Fonts.Body))
+			wrap(label(item, "Refresh Club League state to recover the next persisted fixture.", UDim2.fromOffset(18, 72), UDim2.new(1, -36, 0, 42), 9, Theme.Colors.Muted, Theme.Fonts.Body))
 			return
 		end
 		label(item, "OVR " .. tostring(fixture.OpponentOverall or "--") .. "  /  " .. string.upper(tostring(fixture.OpponentCountry or "--")), UDim2.fromOffset(18, 66), UDim2.new(1, -36, 0, 18), 9, Theme.Colors.Silver, Theme.Fonts.Strong)
@@ -526,25 +540,28 @@ function Page.new(context: any): Frame
 
 	local function renderLeagueTable(parent: Instance, height: number)
 		local season = state.ActiveSeason
-		local item = panel(parent, "LeagueTable", "SEASON POSITION", "LEAGUE TABLE", height)
+		local item = panel(parent, "LeagueTable", season and "POSITION " .. tostring(season.LeaguePosition or "--") or "SEASON POSITION", "LEAGUE TABLE", height)
 		if not season then
 			wrap(label(item, "Start a season to establish your promotion record.", UDim2.fromOffset(18, 72), UDim2.new(1, -36, 0, 46), 9, Theme.Colors.Muted, Theme.Fonts.Body))
 			return
 		end
-		label(item, "CLUB", UDim2.fromOffset(18, 68), UDim2.new(0.48, 0, 0, 18), 7, Theme.Colors.Muted, Theme.Fonts.Strong)
-		local header = label(item, "P     W     D     L     GD", UDim2.new(0.5, 0, 0, 68), UDim2.new(0.5, -18, 0, 18), 7, Theme.Colors.Muted, Theme.Fonts.Strong)
+		label(item, "#  CLUB", UDim2.fromOffset(18, 68), UDim2.new(0.48, 0, 0, 18), 7, Theme.Colors.Muted, Theme.Fonts.Strong)
+		local header = label(item, "P   W   D   L   GD   PTS", UDim2.new(0.5, 0, 0, 68), UDim2.new(0.5, -18, 0, 18), 7, Theme.Colors.Muted, Theme.Fonts.Strong)
 		header.TextXAlignment = Enum.TextXAlignment.Right
 		divider(item, 91)
-		label(item, string.upper(state.Squad and state.Squad.ClubName or "YOUR CLUB"), UDim2.fromOffset(18, 103), UDim2.new(0.48, 0, 0, 24), 11, Theme.Colors.White, Theme.Fonts.Display).TextTruncate = Enum.TextTruncate.AtEnd
-		local gd = (tonumber(season.GoalsFor) or 0) - (tonumber(season.GoalsAgainst) or 0)
-		local row = label(item, tostring(season.Points) .. "     " .. tostring(season.Wins) .. "     " .. tostring(season.Draws) .. "     " .. tostring(season.Losses) .. "     " .. (gd >= 0 and "+" or "") .. tostring(gd), UDim2.new(0.5, 0, 0, 103), UDim2.new(0.5, -18, 0, 24), 10, Theme.Colors.Electric, Theme.Fonts.Strong)
-		row.TextXAlignment = Enum.TextXAlignment.Right
-		local threshold = Config.PromotionThreshold
-		label(item, tostring(math.max(0, threshold - (tonumber(season.Points) or 0))) .. " POINTS TO PROMOTION QUALIFICATION", UDim2.fromOffset(18, 145), UDim2.new(1, -36, 0, 18), 8, Theme.Colors.Silver, Theme.Fonts.Strong)
-		local bar = ProgressBar.new(math.clamp((tonumber(season.Points) or 0) / threshold, 0, 1))
-		bar.Position = UDim2.fromOffset(18, 173)
-		bar.Size = UDim2.new(1, -36, 0, 7)
-		bar.Parent = item
+		local y = 98
+		for position, club in season.LeagueTable or {} do
+			local isUser = club.IsUser == true or club.ClubId == season.UserClubId
+			local color = isUser and Theme.Colors.Electric or position <= 2 and Theme.Colors.White or position <= 4 and Theme.Colors.Warning or position >= 7 and Theme.Colors.Danger or Theme.Colors.Silver
+			local clubLabel = label(item, tostring(position) .. "  " .. string.upper(tostring(club.ClubName or club.ClubId)), UDim2.fromOffset(18, y), UDim2.new(.5, -8, 0, 23), 8, color, isUser and Theme.Fonts.Display or Theme.Fonts.Strong)
+			clubLabel.TextTruncate = Enum.TextTruncate.AtEnd
+			local values = tostring(club.Played or 0) .. "   " .. tostring(club.Wins or 0) .. "   " .. tostring(club.Draws or 0) .. "   " .. tostring(club.Losses or 0) .. "   " .. tostring(club.GoalDifference or 0) .. "   " .. tostring(club.Points or 0)
+			local stats = label(item, values, UDim2.new(.5, 0, 0, y), UDim2.new(.5, -18, 0, 23), 8, color, Theme.Fonts.Strong)
+			stats.TextXAlignment = Enum.TextXAlignment.Right
+			y += 27
+		end
+		local legend = state.CurrentDivision and state.CurrentDivision.Index == #state.Divisions and "1 CHAMPION  /  1-4 CONTINENTAL  /  5-6 SAFE  /  7-8 SURVIVAL" or "1-2 AUTO PROMOTION  /  3-4 PLAYOFF  /  5-6 SAFE  /  7-8 SURVIVAL"
+		label(item, legend, UDim2.fromOffset(18, height - 32), UDim2.new(1, -36, 0, 18), 7, Theme.Colors.Muted, Theme.Fonts.Strong)
 	end
 
 	local function renderFixtureList(parent: Instance, height: number)
@@ -624,10 +641,25 @@ function Page.new(context: any): Frame
 
 	local function renderSeason(parent: Instance)
 		renderHero(parent)
+		local board = state.ClubDynasty and state.ClubDynasty.DailyFootballBoard or {}
+		local boardItems = board.Items or {}
+		local daily = panel(parent, "DailyFootballBoard", "TODAY AT YOUR CLUB", "DAILY FOOTBALL BOARD", math.max(126, 68 + math.max(1, math.min(4, #boardItems)) * 34))
+		if #boardItems == 0 then
+			label(daily, "Your next server-backed football decisions will appear here.", UDim2.fromOffset(18, 72), UDim2.new(1, -36, 0, 24), 9, Theme.Colors.Muted, Theme.Fonts.Body)
+		else
+			local y = 66
+			for index, item in boardItems do
+				if index > 4 then break end
+				label(daily, tostring(item.Title), UDim2.fromOffset(18, y), UDim2.new(.4, 0, 0, 22), 9, index == 1 and Theme.Colors.Electric or Theme.Colors.White, Theme.Fonts.Strong)
+				local detail = label(daily, tostring(item.Detail or ""), UDim2.new(.4, 0, 0, y), UDim2.new(.6, -18, 0, 22), 8, Theme.Colors.Silver, Theme.Fonts.Body)
+				detail.TextXAlignment = Enum.TextXAlignment.Right
+				y += 34
+			end
+		end
 		local fixtureHeight = isMobile() and 222 or 210
 		splitRow(parent, fixtureHeight, fixtureHeight, function(holder, height) renderFixtureCard(holder, state.CurrentFixture, height) end, function(holder, height) renderProjectCompact(holder, height) end)
 		renderStarTrack(parent)
-		splitRow(parent, 220, 280, function(holder, height) renderLeagueTable(holder, height) end, function(holder, height) renderFixtureList(holder, height) end)
+		splitRow(parent, 360, 360, function(holder, height) renderLeagueTable(holder, height) end, function(holder, height) renderFixtureList(holder, height) end)
 		renderScoutingReport(parent, 258)
 	end
 
@@ -760,14 +792,14 @@ function Page.new(context: any): Frame
 			y += 40
 		end
 		local history = state.History or {}
-		local item = panel(parent, "SeasonHistory", "LAST 20 SEASONS", "ASCENSION ARCHIVE", math.max(142, 74 + math.min(20, #history) * 56))
+		local item = panel(parent, "SeasonHistory", "LAST 20 SEASONS", "CLUB LEAGUE ARCHIVE", math.max(142, 74 + math.min(20, #history) * 56))
 		if #history == 0 then
 			label(item, "Completed seasons and preserved legacy progress will appear here.", UDim2.fromOffset(18, 74), UDim2.new(1, -36, 0, 26), 9, Theme.Colors.Muted, Theme.Fonts.Body)
 		else
 			local rowY = 66
 			for index, entry in history do
 				if index > 20 then break end
-				local titleText = entry.Type == "LegacyMigration" and "ASCENSION LEGACY" or string.upper(tostring(entry.DivisionName or entry.DivisionId or "SEASON"))
+				local titleText = entry.Type == "LegacyMigration" and "CLUB LEAGUE LEGACY" or string.upper(tostring(entry.DivisionName or entry.DivisionId or "SEASON"))
 				label(item, titleText, UDim2.fromOffset(18, rowY), UDim2.new(0.4, 0, 0, 24), 9, Theme.Colors.White, Theme.Fonts.Strong)
 				label(item, dateText(entry.CompletedAt), UDim2.fromOffset(18, rowY + 22), UDim2.new(0.25, 0, 0, 16), 7, Theme.Colors.Muted, Theme.Fonts.Strong)
 				local summary = entry.Type == "LegacyMigration" and "LEGACY TIER " .. tostring(entry.LegacyTier or 0) .. "  /  +" .. tostring(entry.FacilityPoints or 0) .. " FACILITY PT" or tostring(entry.Wins or 0) .. "W " .. tostring(entry.Draws or 0) .. "D " .. tostring(entry.Losses or 0) .. "L  /  " .. tostring(entry.Points or 0) .. " PTS  /  " .. tostring(entry.Stars or 0) .. " STARS"
@@ -804,7 +836,7 @@ function Page.new(context: any): Frame
 				if index > 10 then break end
 				local playerData = signing.Player
 				label(signingHistory, string.upper(tostring(playerData.displayName or playerData.Name or playerData.playerId)), UDim2.fromOffset(18, rowY), UDim2.new(0.52, 0, 0, 24), 9, Theme.Colors.White, Theme.Fonts.Strong)
-				local summary = tostring(playerData.overall or playerData.Rating or 0) .. " OVR  /  " .. tostring(playerData.bestPosition or playerData.Position or "--") .. "  /  " .. string.upper(tostring(signing.Division or "ASCENSION"))
+				local summary = tostring(playerData.overall or playerData.Rating or 0) .. " OVR  /  " .. tostring(playerData.bestPosition or playerData.Position or "--") .. "  /  " .. string.upper(tostring(signing.Division or "CLUB LEAGUE"))
 				local right = label(signingHistory, summary, UDim2.new(0.52, 0, 0, rowY), UDim2.new(0.48, -18, 0, 24), 8, Theme.Colors.Electric, Theme.Fonts.Strong)
 				right.TextXAlignment = Enum.TextXAlignment.Right
 				right.TextTruncate = Enum.TextTruncate.AtEnd
@@ -816,7 +848,7 @@ function Page.new(context: any): Frame
 			local record = state.DivisionRecords[division.Id] or {}
 			if (tonumber(record.Titles) or 0) > 0 or (tonumber(record.PerfectSeasons) or 0) > 0 or record.LegacyCleared == true then table.insert(trophyRows, { Division = division, Record = record }) end
 		end
-		local trophies = panel(parent, "HistoryTrophies", "TROPHIES & BADGES", state.AscensionChampion and "ASCENSION CHAMPION" or "CLUB HONORS", math.max(120, 72 + math.max(1, #trophyRows) * 42))
+		local trophies = panel(parent, "HistoryTrophies", "TROPHIES & BADGES", state.AscensionChampion and "CLUB LEAGUE CHAMPION" or "CLUB HONORS", math.max(120, 72 + math.max(1, #trophyRows) * 42))
 		if #trophyRows == 0 then
 			wrap(label(trophies, "Promotions, perfect seasons, and preserved legacy clears unlock club honors.", UDim2.fromOffset(18, 72), UDim2.new(1, -36, 0, 30), 9, Theme.Colors.Muted, Theme.Fonts.Body))
 		else
@@ -831,6 +863,45 @@ function Page.new(context: any): Frame
 				rowY += 42
 			end
 		end
+	end
+
+	local function renderTrophyRoom(parent: Instance)
+		local dynasty = state.ClubDynasty or {}
+		local records = dynasty.ClubRecords or {}
+		local honors = {
+			{ "LEAGUE TITLES", records.LeagueTitles or 0 }, { "CLUB CUPS", records.CupTitles or 0 },
+			{ "CONTINENTAL CROWNS", records.ContinentalTitles or 0 }, { "GLOBAL TITLES", records.GlobalTitles or 0 },
+		}
+		local summary = panel(parent, "ClubHonors", "CLUB HONORS", "LEVEL " .. tostring(dynasty.ClubLevel or 1) .. "  /  " .. tostring(dynasty.Reputation or 0) .. " REPUTATION", 166)
+		for index, honor in honors do
+			local x = (index - 1) * 0.25
+			local value = label(summary, tostring(honor[2]), UDim2.new(x, 12, 0, 72), UDim2.new(0.25, -24, 0, 34), 24, Theme.Colors.White, Theme.Fonts.Display)
+			value.TextXAlignment = Enum.TextXAlignment.Center
+			local name = label(summary, honor[1], UDim2.new(x, 12, 0, 111), UDim2.new(0.25, -24, 0, 20), 7, Theme.Colors.Muted, Theme.Fonts.Strong)
+			name.TextXAlignment = Enum.TextXAlignment.Center
+		end
+		local trophyRows = {}
+		for id, trophy in dynasty.TrophyRoom or {} do table.insert(trophyRows, { Id = id, Trophy = trophy }) end
+		table.sort(trophyRows, function(a, b) return (tonumber(a.Trophy.LastWonAt or a.Trophy.WonAt) or 0) > (tonumber(b.Trophy.LastWonAt or b.Trophy.WonAt) or 0) end)
+		local cabinet = panel(parent, "TrophyCabinet", "TROPHY CABINET", "DURABLE CLUB HONORS", math.max(132, 74 + math.max(1, #trophyRows) * 48))
+		if #trophyRows == 0 then
+			wrap(label(cabinet, "Win Division 1, the Club Cup, Continental Crown or Global Club Finals to add a permanent trophy.", UDim2.fromOffset(18, 72), UDim2.new(1, -36, 0, 36), 9, Theme.Colors.Muted, Theme.Fonts.Body))
+		else
+			local y = 66
+			for _, row in trophyRows do
+				local trophy = row.Trophy
+				local name = string.upper(tostring(trophy.CompetitionId or row.Id):gsub("_", " "))
+				label(cabinet, name, UDim2.fromOffset(18, y), UDim2.new(0.52, 0, 0, 25), 10, Theme.Colors.White, Theme.Fonts.Strong)
+				local detail = tostring(math.max(1, tonumber(trophy.Count) or 1)) .. " WON  /  LAST " .. dateText(trophy.LastWonAt or trophy.WonAt)
+				local right = label(cabinet, detail, UDim2.new(0.52, 0, 0, y), UDim2.new(0.48, -18, 0, 25), 8, Theme.Colors.Electric, Theme.Fonts.Strong)
+				right.TextXAlignment = Enum.TextXAlignment.Right
+				y += 48
+			end
+		end
+		local rivalry = dynasty.Rivalry or {}
+		local rival = panel(parent, "RivalryRecord", rivalry.ClubName ~= "" and string.upper(rivalry.ClubName) or "RIVAL NOT DRAWN", "CLUB RIVALRY", 146)
+		label(rival, tostring(rivalry.Matches or 0) .. " MATCHES  /  " .. tostring(rivalry.Wins or 0) .. "W " .. tostring(rivalry.Draws or 0) .. "D " .. tostring(rivalry.Losses or 0) .. "L", UDim2.fromOffset(18, 72), UDim2.new(1, -36, 0, 22), 11, Theme.Colors.White, Theme.Fonts.Strong)
+		label(rival, tostring(rivalry.GoalsFor or 0) .. "-" .. tostring(rivalry.GoalsAgainst or 0) .. " GOALS  /  STREAK " .. tostring(rivalry.CurrentStreak or 0), UDim2.fromOffset(18, 101), UDim2.new(1, -36, 0, 20), 8, Theme.Colors.Silver, Theme.Fonts.Strong)
 	end
 
 	local function renderMastery(parent: Instance)
@@ -867,6 +938,34 @@ function Page.new(context: any): Frame
 				local start = actionButton(item, "START CONTRACT", "Primary", mobile and UDim2.new(1, -36, 0, 40) or UDim2.fromOffset(176, 40), function() perform("STARTING MASTERY CONTRACT", function() return campaignService:StartMastery(definition.Id) end, function() masteryData = nil end) end, busy)
 				start.Position = mobile and UDim2.fromOffset(18, 166) or UDim2.new(1, -194, 0, 96)
 			end
+		end
+	end
+
+	local function renderAcademy(parent: Instance)
+		local response = ClubDynastyService:GetAcademy()
+		local academy = response.Success and response.Data or nil
+		local item = panel(parent, "AcademyIntake", academy and "MONTHLY ACADEMY INTAKE" or "ACADEMY UNAVAILABLE", "ONE SIGNING PER CYCLE", academy and math.max(180, 78 + #(academy.Options or {}) * 96) or 160)
+		if not academy then
+			wrap(label(item, response.Message or "The academy intake could not be loaded.", UDim2.fromOffset(18, 72), UDim2.new(1, -36, 0, 42), 9, Theme.Colors.Muted, Theme.Fonts.Body))
+			return
+		end
+		local rowY = 68
+		for _, option in academy.Options or {} do
+			label(item, string.upper(tostring(option.Name)), UDim2.fromOffset(18, rowY), UDim2.new(.45, 0, 0, 24), 10, Theme.Colors.White, Theme.Fonts.Strong)
+			label(item, tostring(option.Overall) .. " OVR  /  " .. tostring(option.Position) .. "  /  POT " .. tostring(option.Potential or "--"), UDim2.new(.45, 0, 0, rowY), UDim2.new(.3, 0, 0, 24), 8, Theme.Colors.Silver, Theme.Fonts.Strong)
+			local profile = tostring(option.Age or "--") .. " YRS  /  " .. string.upper(tostring(option.PreferredFoot or "--")) .. " FOOT  /  " .. tostring(option.Height or "--") .. " CM  /  " .. string.upper(tostring(option.BodyProfile or "--"))
+			label(item, profile, UDim2.fromOffset(18, rowY + 27), UDim2.new(.66, 0, 0, 19), 7, Theme.Colors.Muted, Theme.Fonts.Strong)
+			local stats = option.MainStats or {}
+			local development = string.upper(tostring(option.Archetype or "ACADEMY")) .. "  /  " .. string.upper(tostring(option.Country or "--")) .. "  /  PAC " .. tostring(stats.PAC or "--") .. " PAS " .. tostring(stats.PAS or "--") .. " DRI " .. tostring(stats.DRI or "--")
+			label(item, development, UDim2.fromOffset(18, rowY + 50), UDim2.new(.72, 0, 0, 19), 7, Theme.Colors.Electric, Theme.Fonts.Strong)
+			local selected = academy.SignedOptionId == option.OptionId
+			local sign = actionButton(item, selected and "SIGNED" or "SIGN", selected and "Secondary" or "Primary", UDim2.fromOffset(118, 34), function()
+				local result = ClubDynastyService:SignAcademy(option.OptionId)
+				if not result.Success then toast(result.Message, "Error") else toast(result.Message, "Success") end
+				render()
+			end, academy.SignedOptionId ~= "")
+			sign.Position = UDim2.new(1, -136, 0, rowY + 24)
+			rowY += 96
 		end
 	end
 
@@ -925,7 +1024,7 @@ function Page.new(context: any): Frame
 		shell.Parent = overlay
 		for _, descendant in shell:GetDescendants() do if descendant:IsA("GuiObject") then descendant.ZIndex = 202 end end
 		local kind = modalState.Kind
-		local titleText = kind == "ProjectPicker" and "SELECT CLUB PROJECT" or kind == "ProjectUpgrade" and "CHOOSE PROJECT UPGRADE" or kind == "PromotionChoice" and "CHOOSE YOUR SIGNING" or "ASCENSION UPDATE"
+		local titleText = kind == "ProjectPicker" and "SELECT CLUB PROJECT" or kind == "ProjectUpgrade" and "CHOOSE PROJECT UPGRADE" or kind == "PromotionChoice" and "CHOOSE YOUR SIGNING" or "CLUB LEAGUE UPDATE"
 		local kickerText = kind == "ProjectPicker" and "PRESEASON" or kind == "ProjectUpgrade" and "PERMANENT DEVELOPMENT" or kind == "PromotionChoice" and "PROMOTION REWARD" or "CLUB PROGRESS"
 		if kind == "Presentation" then
 			titleText = presentationCopy(modalState.Item)
@@ -1049,19 +1148,20 @@ function Page.new(context: any): Frame
 		if state then renderTabs(content) end
 		renderError(content)
 		if not state then
-			local status = panel(content, "LoadState", busy and busyText or "ASCENSION UNAVAILABLE", "MATCH STATE", 180)
+			local status = panel(content, "LoadState", busy and busyText or "CLUB LEAGUE UNAVAILABLE", "MATCH STATE", 180)
 			wrap(label(status, loadError or "Loading your saved season, squad readiness, Project, scouting, facilities, and history.", UDim2.fromOffset(18, 72), UDim2.new(1, -36, 0, 52), 9, Theme.Colors.Muted, Theme.Fonts.Body))
 			if not busy then
 				local retry = actionButton(status, "RETRY", "Primary", UDim2.fromOffset(140, 40), function() refreshState() end)
 				retry.Position = UDim2.fromOffset(18, 128)
 			end
 		else
-			if selectedTab == "Season" then renderSeason(content)
-			elseif selectedTab == "Project" then renderProject(content)
+			if selectedTab == "Overview" or selectedTab == "League" or selectedTab == "Fixtures" then renderSeason(content)
+			elseif selectedTab == "Development" then renderProject(content)
 			elseif selectedTab == "Scouting" then renderScouting(content)
+			elseif selectedTab == "Academy" then renderAcademy(content)
 			elseif selectedTab == "Facilities" then renderFacilities(content)
-			elseif selectedTab == "History" then renderHistory(content)
-			else renderMastery(content) end
+			elseif selectedTab == "Trophy Room" then renderTrophyRoom(content)
+			else renderHistory(content) end
 		end
 		renderStickyAction()
 		renderModal()

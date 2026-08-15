@@ -4,6 +4,7 @@ local MATCHUP_PANEL_DELAY = 0.85
 local ReplicatedStorage=game:GetService("ReplicatedStorage")
 local Players=game:GetService("Players")
 local MarketplaceService=game:GetService("MarketplaceService")
+local AnalyticsService=game:GetService("AnalyticsService")
 local RunService=game:GetService("RunService")
 local TeleportService=game:GetService("TeleportService")
 local MatchConfig=require(ReplicatedStorage.VTR.Shared.MatchConfig)
@@ -13,12 +14,19 @@ local VTRLiteConfig=require(ReplicatedStorage.VTR.Shared.VTRLiteConfig)
 local Catalog=require(ReplicatedStorage.VTR.Shared.Catalog)
 local WorldCupConfig=require(ReplicatedStorage.VTR.Shared.WorldCupConfig)
 local WorldCupQuestConfig=require(ReplicatedStorage.VTR.Shared.WorldCupQuestConfig)
+local CompetitionConfig=require(ReplicatedStorage.VTR.Shared.CompetitionConfig)
 local RewardEconomyConfig=require(ReplicatedStorage.VTR.Shared.RewardEconomyConfig)
 local FormationConfig=require(ReplicatedStorage.VTR.Shared.FormationConfig)
+local CardProgressionResolver=require(ReplicatedStorage.VTR.Shared.CardProgressionResolver)
 local TeamDatabase=require(script.Parent.Parent.Data.TeamDatabase)
 local PlayerDatabase=require(script.Parent.Parent.Data.PlayerDatabase)
+local CardInstanceFactory=require(script.Parent.Parent.Data.CardInstanceFactory)
 local ObjectiveService=require(script.Parent.ObjectiveService)
+local MatchResultPipeline=require(script.Parent.MatchResultPipeline)
+local TutorialProgressService=require(script.Parent.TutorialProgressService)
 local Service={};Service.__index=Service
+
+local function analytics(player:Player,eventName:string,properties:any?)pcall(function()AnalyticsService:LogCustomEvent(player,eventName,1,properties or{})end)end
 
 
 local function contains(list:any,value:any):boolean return table.find(list,value)~=nil end
@@ -86,7 +94,7 @@ local function questContinent(title:any):string?
 	return nil
 end
 function Service.new(profiles:any,publish:(Player,string,any)->(),progression:any,runtime:any,rankedSquads:any?)
-	local self=setmetatable({Profiles=profiles,Publish=publish,Progression=progression,Runtime=runtime,RankedSquads=rankedSquads,CampaignAscension=nil,SoloTeleportConnections={},WorldCupTeleportLocks={},WorldCupStartLocks={},AscensionTeleportLocks={}},Service)
+	local self=setmetatable({Profiles=profiles,Publish=publish,Progression=progression,Runtime=runtime,RankedSquads=rankedSquads,TutorialProgress=nil,CampaignAscension=nil,Competition=nil,SoloTeleportConnections={},WorldCupTeleportLocks={},WorldCupStartLocks={},AscensionTeleportLocks={},CompetitionTeleportLocks={}},Service)
 	task.defer(function()
 		for _,player in Players:GetPlayers()do self:HandleSoloCampaignTeleport(player)end
 		table.insert(self.SoloTeleportConnections,Players.PlayerAdded:Connect(function(player)task.defer(function()self:HandleSoloCampaignTeleport(player)end)end))
@@ -94,6 +102,53 @@ function Service.new(profiles:any,publish:(Player,string,any)->(),progression:an
 	return self
 end
 function Service:SetCampaignAscension(service:any)self.CampaignAscension=service end
+function Service:SetCompetition(service:any)self.Competition=service end
+function Service:SetTutorialProgress(service:any)self.TutorialProgress=service end
+
+function Service:StartClubFoundationTutorial(player:Player):(boolean,string,any?)
+	local profile=self.Profiles:GetProfile(player)
+	if not profile then return false,"Profile unavailable.",nil end
+	local onboarding=profile.Onboarding or{}
+	local tutorialProgress=self.TutorialProgress or TutorialProgressService.new(self.Profiles)
+	self.TutorialProgress=tutorialProgress
+	local tutorial=TutorialProgressService.Normalize(profile)
+	if tutorial.Phase=="Complete"or tutorial.Phase=="TransferChoice"or tutorial.Phase=="DivisionIntroduction"or onboarding.ClubFoundationMatchCompleted==true then return true,"Club foundation match already completed.",{Completed=true,TutorialPhase=tutorial.Phase}end
+	if onboarding.SquadFilled~=true or onboarding.TacticalIdentityConfigured~=true then return false,"Confirm your squad and tactical identity first.",nil end
+	if not self.RankedSquads then return false,"Club squad service unavailable.",nil end
+	local ready,message,homeRoster=self.RankedSquads:GetRoster(player)
+	if not ready or not homeRoster then return false,message,nil end
+	local awayRoster=nil
+	for _,team in TeamDatabase.Teams do
+		if team.overall<=64 then awayRoster=TeamDatabase.GetRoster(team.teamId);if awayRoster then break end end
+	end
+	awayRoster=awayRoster or TeamDatabase.GetRoster(TeamDatabase.Teams[1].teamId)
+	if not awayRoster then return false,"Academy opponent unavailable.",nil end
+	local checkpointSaved,checkpointMessage,checkpoint=tutorialProgress:BeginAttempt(player)
+	if not checkpointSaved or not checkpoint then return false,checkpointMessage,nil end
+	local runtimeState=TutorialProgressService.RuntimeState(checkpoint.Phase)
+	local setup={MatchLength=6,Difficulty="Beginner",MatchType="Objective Match",HomeTeamId=homeRoster.Team.teamId,AwayTeamId=awayRoster.Team.teamId,HomeKit="Home",AwayKit="Away",StadiumId="voltra_arena",Weather="Clear",Time="Evening",Completed=true,WorldCupTutorial=runtimeState.WorldCupTutorial,WorldCupOnboarding=runtimeState.WorldCupOnboarding,ClubFoundationTutorial=true,TutorialResumePhase=checkpoint.Phase,TutorialPenaltyResume=runtimeState.TutorialPenaltyResume,TutorialAttemptId=checkpoint.AttemptId,TutorialPhaseRevision=checkpoint.PhaseRevision,NoPrematch=true,RequireWinner=true,ExtraTime=true,Penalties=true,ManualPenaltyDecider=true,StartingHalf=runtimeState.StartingHalf,StartingHomeScore=runtimeState.StartingHomeScore,StartingAwayScore=runtimeState.StartingAwayScore,StartingGameSeconds=runtimeState.StartingGameSeconds,CompetitionId="club_foundation",CompetitionStage="guided_second_half",PresentationTheme="club_foundation",ResultDestination="Onboarding"}
+	setup.TutorialHooks={Transition=function(attemptId:string,phaseRevision:number,expectedPhase:string,nextPhase:string)return tutorialProgress:Transition(player,attemptId,phaseRevision,expectedPhase,nextPhase)end}
+	local success,text,data=self.Runtime:StartMatch(player,self:_runtimeSetup(profile,setup),nil,nil,homeRoster,awayRoster)
+	if not success then return false,text,nil end
+	analytics(player,"tutorial_stage_entered",{Stage=checkpoint.Phase,PhaseRevision=checkpoint.PhaseRevision})
+	local session=self.Runtime:GetSession(player)
+	if not session then return false,"Club foundation runtime did not initialize.",nil end
+	local function commit(ended:any):any
+		local current=self.Profiles:GetProfile(player)
+		if not current then return nil end
+		local home=tonumber(ended.World.HomeScore.Value)or 0
+		local away=tonumber(ended.World.AwayScore.Value)or 0
+		local committed,message=tutorialProgress:CompleteGameplay(player,tostring(ended.TutorialAttemptId or checkpoint.AttemptId),tonumber(ended.TutorialPhaseRevision)or checkpoint.PhaseRevision,{CompletedAt=os.time(),Home=home,Away=away,PenaltyWinner=ended.PenaltyShootoutWinner})
+		if not committed then warn("[VTR TUTORIAL RESULT] "..message)return nil end
+		player:SetAttribute("VTRClubFoundationMatchCompleted",true)
+		analytics(player,"club_foundation_match_completed",{DecidedBy=home==away and"Penalties"or"Score"})
+		return{Title="CLUB FOUNDATION COMPLETE",Result=home>away and"Win"or home<away and"Loss"or"Decided",Coins=0,XP=0}
+	end
+	MatchResultPipeline.AddBefore(session,"club_foundation",function(ended:any)local reward=commit(ended);return reward and{[player.UserId]=reward}or{}end)
+	MatchResultPipeline.AddCompleted(session,"club_foundation",function(ended:any)commit(ended)end)
+	if data then data.ClubFoundationTutorial=true data.MatchLaunchType="ClubFoundation" data.TutorialPhase=checkpoint.Phase data.TutorialPhaseRevision=checkpoint.PhaseRevision end
+	return true,"Club foundation tutorial loaded.",data
+end
 function Service:_ensure(profile:any):any local setup=profile.MatchSetup;if not setup or not TeamDatabase.Get(setup.HomeTeamId)or not TeamDatabase.Get(setup.AwayTeamId)or(setup.HomeTeamId==setup.AwayTeamId and setup.MatchType~="Friendly")then local home,away=TeamDatabase.Teams[1],TeamDatabase.Teams[2];setup={MatchFormat="Standard",MatchLength=6,Difficulty="Professional",MatchType="Objective Match",HomeTeamId=home.teamId,AwayTeamId=away.teamId,HomeKit="Home",AwayKit="Away",StadiumId="voltra_arena",Weather="Clear",Time="Evening",Completed=false,SavedAt=0,KitConflict=false,CampaignTeamId="",CampaignTier=0,CampaignReplay=false};profile.MatchSetup=setup end;setup.MatchFormat=MatchFormatConfig.Normalize(setup.MatchFormat or setup.MatchLength);setup.CampaignTeamId=setup.CampaignTeamId or"";setup.CampaignTier=tonumber(setup.CampaignTier)or 0;setup.CampaignReplay=setup.CampaignReplay==true;return setup end
 function Service:_validate(setup:any):(boolean,string)
 	if not contains(MatchConfig.MatchFormats,MatchFormatConfig.Normalize(setup.MatchFormat or setup.MatchLength))then return false,"Invalid match format."end;if not contains(MatchConfig.Difficulties,setup.Difficulty)then return false,"Invalid difficulty."end;if not contains(MatchConfig.MatchTypes,setup.MatchType)then return false,"Invalid match type."end;if not contains(MatchConfig.Weather,setup.Weather)or not contains(MatchConfig.Times,setup.Time)then return false,"Invalid presentation settings."end
@@ -365,7 +420,7 @@ function Service:_grantWorldCupMatchReward(player:Player,ended:any):any?
 	local won=homeScore>awayScore
 	local drew=homeScore==awayScore
 	local payload={
-		Title=won and"WORLD CUP WIN"or drew and"WORLD CUP DRAW"or"WORLD CUP MATCH",
+		Title=won and"GLOBAL NATIONS CUP WIN"or drew and"GLOBAL NATIONS CUP DRAW"or"GLOBAL NATIONS CUP MATCH",
 		Coins=won and 900 or drew and 550 or 400,
 		XP=won and 160 or drew and 110 or 80,
 	}
@@ -831,7 +886,7 @@ local function generatedNationalPlayer(country:string,slot:string,index:number):
 	local displayName=firstName.." "..code.." "..lastName
 	return{
 		playerId="wcgen_"..slug(country).."_"..index,displayName=displayName,shortName=code.." "..lastName,
-		country=country,club=country.." National Team",league="World Cup",positions={position},bestPosition=position,overall=overall,potential=overall,rarity="Gold",cardType="Base",
+		country=country,club=country.." National Team",league="Global Nations Cup",positions={position},bestPosition=position,overall=overall,potential=overall,rarity="Gold",cardType="Base",
 		portraitSeed=seed,appearance=table.clone(base and base.appearance or{}),preferredFoot=random:NextNumber()<.22 and"Left"or"Right",weakFoot=random:NextInteger(2,4),skillMoves=random:NextInteger(2,4),
 		mainStats={PAC=pac,SHO=sho,PAS=pas,DRI=dri,DEF=def,PHY=phy},
 		detailedStats={shotPower=math.clamp(sho+random:NextInteger(-4,8),35,92),longShots=math.clamp(sho+random:NextInteger(-7,7),35,90),finishing=math.clamp(sho+random:NextInteger(-6,8),35,92),curve=math.clamp(pas+random:NextInteger(-8,8),35,90),ballControl=math.clamp(dri+random:NextInteger(-5,8),45,92),dribbling=math.clamp(dri+random:NextInteger(-5,8),45,92),stamina=math.clamp(phy+random:NextInteger(-5,10),55,94)},
@@ -876,13 +931,74 @@ local function buildWorldCupNationalRoster(country:string):any
 		colorToHex(configuredColors and(configuredColors.Accent or configuredColors.Tertiary),palette[3]),
 	}
 	local code=wcCode(country)
-	local team={teamId="world_cup_"..slug(country),teamName=country,country=country,league="World Cup",overall=averagePlayers(starting),attack=averagePlayers(starting,function(p)return forwards[p.bestPosition]==true end),midfield=averagePlayers(starting,function(p)return mids[p.bestPosition]==true end),defense=averagePlayers(starting,function(p)return defenders[p.bestPosition]==true end),formation=WORLD_CUP_FORMATION,badgePreset="NationalFlag",logo=code,FlagImage=WorldCupConfig.Flag(country),flagImage=WorldCupConfig.Flag(country),colors={Primary=colors[1],Secondary=colors[2],Accent=colors[3]},kits={Home={Name="Home",Primary=colors[1],Secondary=colors[2],Accent=colors[3],Style="Vertical Stripes",NumberColor=colors[3]},Away={Name="Away",Primary=colors[2],Secondary=colors[3],Accent=colors[1],Style="Solid",NumberColor=colors[1]},Third={Name="Third",Primary=colors[3],Secondary=colors[1],Accent=colors[2],Style="Diagonal Sash",NumberColor=colors[2]}},generated=true,WorldCupNation=true,RosterSource="VTRPlayers",RosterSourceCount=#candidates,GeneratedPlayers=generatedCount}
+	local team={teamId="world_cup_"..slug(country),teamName=country,country=country,league="Global Nations Cup",overall=averagePlayers(starting),attack=averagePlayers(starting,function(p)return forwards[p.bestPosition]==true end),midfield=averagePlayers(starting,function(p)return mids[p.bestPosition]==true end),defense=averagePlayers(starting,function(p)return defenders[p.bestPosition]==true end),formation=WORLD_CUP_FORMATION,badgePreset="NationalFlag",logo=code,FlagImage=WorldCupConfig.Flag(country),flagImage=WorldCupConfig.Flag(country),colors={Primary=colors[1],Secondary=colors[2],Accent=colors[3]},kits={Home={Name="Home",Primary=colors[1],Secondary=colors[2],Accent=colors[3],Style="Vertical Stripes",NumberColor=colors[3]},Away={Name="Away",Primary=colors[2],Secondary=colors[3],Accent=colors[1],Style="Solid",NumberColor=colors[1]},Third={Name="Third",Primary=colors[3],Secondary=colors[1],Accent=colors[2],Style="Diagonal Sash",NumberColor=colors[2]}},generated=true,WorldCupNation=true,RosterSource="VTRPlayers",RosterSourceCount=#candidates,GeneratedPlayers=generatedCount}
 	team.starPlayers={starting[1],starting[2],starting[3]}
 	local best={}
 	for index=1,math.min(3,#team.starPlayers)do local star=team.starPlayers[index];table.insert(best,{playerId=star.playerId,displayName=star.displayName,shortName=star.shortName,overall=star.overall,bestPosition=star.bestPosition})end
 	local roster={Team=team,StartingXI=starting,Bench=bench,Reserves={},Formation=WORLD_CUP_FORMATION,BestPlayers=best}
 	nationalRosterCache[cacheKey]=copyDeep(roster)
 	return copyDeep(roster)
+end
+
+local function buildWorldCupClubRoster(country:string,profile:any,lockedIds:any?):any
+	local roster=buildWorldCupNationalRoster(country)
+	local candidates={}
+	local locked={}
+	for _,id in type(lockedIds)=="table"and lockedIds or{}do locked[tostring(id)]=true end
+	local useLock=next(locked)~=nil
+	for _,card in type(profile.PlayerCardInventory)=="table"and profile.PlayerCardInventory or{}do
+		local cardId=tostring(card.cardInstanceId or card.Id or"")
+		if not useLock or locked[cardId]then
+			local details=CardInstanceFactory.GetDetails(card)
+			local nation=details and tostring(details.country or details.nationality or details.Nation or"")or""
+			if details and canonicalCountry(nation)==canonicalCountry(country)then
+				local resolved=CardProgressionResolver.Resolve(details,profile.PlayerCardMeta and profile.PlayerCardMeta[cardId])
+				resolved.cardInstanceId=cardId
+				table.insert(candidates,resolved)
+			end
+		end
+	end
+	table.sort(candidates,function(a,b)if(tonumber(a.overall)or 0)~=(tonumber(b.overall)or 0)then return(tonumber(a.overall)or 0)>(tonumber(b.overall)or 0)end;return tostring(a.cardInstanceId)<tostring(b.cardInstanceId)end)
+	local used={}
+	local callUps={}
+	local callUpIds={}
+	local function take(positions:any):any?
+		for _,candidate in candidates do
+			if not used[candidate.cardInstanceId]and hasAnyPosition(candidate,positions)then used[candidate.cardInstanceId]=true;return candidate end
+		end
+		return nil
+	end
+	for index,plan in WORLD_CUP_ROSTER_SLOTS do
+		local candidate=take(plan.Positions)
+		if candidate then
+			local existing=roster.StartingXI[index]
+			local called=compactRosterPlayer(candidate)
+			called.cardInstanceId=candidate.cardInstanceId;called.FormationSlot=existing.FormationSlot;called.PositionSlot=existing.PositionSlot;called.SquadSlot=existing.SquadSlot;called.FormationCoordinate=copyDeep(existing.FormationCoordinate);called.FormationLabel=existing.FormationLabel;called.ExpectedPosition=existing.ExpectedPosition;called.ClubCallUp=true
+			roster.StartingXI[index]=called
+			table.insert(callUpIds,candidate.cardInstanceId)
+			table.insert(callUps,{CardInstanceId=candidate.cardInstanceId,PlayerId=candidate.playerId,Name=candidate.displayName,Position=candidate.bestPosition,Overall=candidate.overall,Role="StartingXI"})
+		end
+	end
+	for index,positions in WORLD_CUP_BENCH_POSITIONS do
+		local candidate=take(positions)
+		if candidate then
+			local called=compactRosterPlayer(candidate)
+			called.cardInstanceId=candidate.cardInstanceId;called.SquadSlot="BENCH"..tostring(index);called.ClubCallUp=true
+			roster.Bench[index]=called
+			table.insert(callUpIds,candidate.cardInstanceId)
+			table.insert(callUps,{CardInstanceId=candidate.cardInstanceId,PlayerId=candidate.playerId,Name=candidate.displayName,Position=candidate.bestPosition,Overall=candidate.overall,Role="Bench"})
+		end
+	end
+	roster.Team.overall=averagePlayers(roster.StartingXI)
+	roster.Team.CallUpCount=#callUps
+	local stars=table.clone(roster.StartingXI)
+	table.sort(stars,function(a,b)return(tonumber(a.overall)or 0)>(tonumber(b.overall)or 0)end)
+	roster.Team.starPlayers={stars[1],stars[2],stars[3]}
+	roster.BestPlayers={}
+	for index=1,math.min(3,#stars)do local star=stars[index];table.insert(roster.BestPlayers,{playerId=star.playerId,cardInstanceId=star.cardInstanceId,displayName=star.displayName,shortName=star.shortName,overall=star.overall,bestPosition=star.bestPosition})end
+	roster.CallUps=callUps
+	roster.CallUpCardIds=callUpIds
+	return roster
 end
 
 local function stageValue(state:any):number
@@ -1110,7 +1226,7 @@ function Service:GetWorldCup(player:Player):(boolean,string,any?)
 	local profile=self.Profiles:GetProfile(player);if not profile then return false,"Profile unavailable.",nil end
 	self:_consumeWorldCupRuntimeResult(player,profile)
 	if type(profile.WorldCup)=="table"then self:_worldCupEnsureTeamRanks(profile.WorldCup);self:_worldCupRepairGroupNextFixture(profile.WorldCup)end
-	return true,"World Cup loaded.",self:_worldCupPublic(profile)
+	return true,"Global Nations Cup loaded.",self:_worldCupPublic(profile)
 end
 
 function Service:_worldCupEnsureStanding(state:any,country:string)
@@ -1404,6 +1520,7 @@ function Service:_worldCupGoalEvents(state:any,home:string,away:string,homeGoals
 	local function attackers(country:string):{any}
 		local roster=buildWorldCupNationalRoster(country)
 		local players={}
+		if country==state.SelectedCountry then for _,player in type(state.CallUps)=="table"and state.CallUps or{}do if player.Position~="GK"then table.insert(players,{playerId=player.PlayerId,cardInstanceId=player.CardInstanceId,displayName=player.Name,shortName=player.Name,overall=player.Overall,bestPosition=player.Position})end end end
 		for _,player in ipairs(roster.StartingXI or{})do
 			if player and player.bestPosition~="GK"then table.insert(players,player)end
 		end
@@ -1777,6 +1894,17 @@ function Service:_archiveWorldCup(profile:any)
 	profile.PlayabilityProgress.FirstWorldCupRunCompleted=true
 	profile.WorldCupHistory=type(profile.WorldCupHistory)=="table"and profile.WorldCupHistory or{}
 	self:_recordWorldCupQuestCareer(profile,state)
+	if state.Stage=="Champion"and state.WorldCupWinner==state.SelectedCountry then
+		profile.ClubDynasty=type(profile.ClubDynasty)=="table"and profile.ClubDynasty or{}
+		local dynasty=profile.ClubDynasty
+		dynasty.TrophyRoom=type(dynasty.TrophyRoom)=="table"and dynasty.TrophyRoom or{}
+		dynasty.ClubRecords=type(dynasty.ClubRecords)=="table"and dynasty.ClubRecords or{}
+		local runId="nations:"..tostring(state.RunId or state.CreatedAt or os.time())
+		local trophy=dynasty.TrophyRoom.global_nations_cup
+		if not trophy then dynasty.TrophyRoom.global_nations_cup={TrophyInstanceId="global_nations_cup:"..runId,TrophyId="global_nations_cup",TrophyType="NationsCup",CompetitionId="global_nations_cup",WonAt=os.time(),LastWonAt=os.time(),LastRunId=runId,Country=state.SelectedCountry,Count=1}
+		elseif trophy.LastRunId~=runId then trophy.Count=math.max(1,tonumber(trophy.Count)or 1)+1;trophy.LastWonAt=os.time();trophy.LastRunId=runId;trophy.Country=state.SelectedCountry end
+		dynasty.ClubRecords.NationsTitles=math.max(tonumber(dynasty.ClubRecords.NationsTitles)or 0,tonumber(dynasty.TrophyRoom.global_nations_cup.Count)or 1)
+	end
 	state.Archived=true
 	state.PendingRewards=state.PendingRewards or self:_worldCupRewardForState(state)
 	table.insert(profile.WorldCupHistory,1,{Country=state.SelectedCountry,Code=state.SelectedCode,Reached=self:_worldCupStageLabel(state),Stage=state.Stage,GroupRank=state.GroupRank,Winner=state.WorldCupWinner,FinishedAt=os.time(),Rewards=state.PendingRewards})
@@ -1787,9 +1915,9 @@ function Service:ClaimWorldCupRewards(player:Player):(boolean,string,any?)
 	local profile=self.Profiles:GetProfile(player);if not profile then return false,"Profile unavailable.",nil end
 	self:_consumeWorldCupRuntimeResult(player,profile)
 	local state=type(profile.WorldCup)=="table"and profile.WorldCup or nil
-	if not state or (state.Stage~="Champion"and state.Stage~="Eliminated")then return false,"Finish a World Cup run first.",self:_worldCupPublic(profile)end
+	if not state or (state.Stage~="Champion"and state.Stage~="Eliminated")then return false,"Finish a Global Nations Cup run first.",self:_worldCupPublic(profile)end
 	local reward=state.PendingRewards or self:_worldCupRewardForState(state)
-	if state.RewardsClaimed==true then return false,"World Cup rewards already claimed.",self:_worldCupPublic(profile)end
+	if state.RewardsClaimed==true then return false,"Global Nations Cup rewards already claimed.",self:_worldCupPublic(profile)end
 	local granted={}
 	for _,pack in ipairs(reward.Packs or{})do
 		local packId=tostring(pack.PackId or"")
@@ -1802,13 +1930,13 @@ function Service:ClaimWorldCupRewards(player:Player):(boolean,string,any?)
 	state.PendingRewards=reward
 	state.RewardsClaimed=true
 	if self.Profiles.Save then self.Profiles:Save(player,true)end
-	return true,"World Cup rewards claimed.",{WorldCup=self:_worldCupPublic(profile),Reward=reward,Granted=granted}
+	return true,"Global Nations Cup rewards claimed.",{WorldCup=self:_worldCupPublic(profile),Reward=reward,Granted=granted}
 end
 
 function Service:ClaimWorldCupQuest(player:Player,questId:string):(boolean,string,any?)
 	local profile=self.Profiles:GetProfile(player);if not profile then return false,"Profile unavailable.",nil end
 	local definition=WorldCupQuestConfig.ById[tostring(questId or"")]
-	if not definition then return false,"Unknown World Cup quest.",self:_worldCupPublic(profile)end
+	if not definition then return false,"Unknown Global Nations Cup quest.",self:_worldCupPublic(profile)end
 	self:_refreshWorldCupQuests(profile)
 	local quests=questProfile(profile)
 	if quests.Claimed[definition.Id]==true then return false,"Quest reward already claimed.",self:_worldCupPublic(profile)end
@@ -1824,14 +1952,17 @@ function Service:ClaimWorldCupQuest(player:Player,questId:string):(boolean,strin
 	quests.Claimed[definition.Id]=true
 	if self.Profiles.Save then self.Profiles:Save(player,true)end
 	self.Publish(player,"Progression",self.Progression:GetClientData(player))
-	return true,"World Cup quest reward claimed.",{WorldCup=self:_worldCupPublic(profile),QuestId=definition.Id,Granted=granted}
+	return true,"Global Nations Cup quest reward claimed.",{WorldCup=self:_worldCupPublic(profile),QuestId=definition.Id,Granted=granted}
 end
 
 local WORLD_CUP_ONBOARDING_COUNTRIES={"Argentina","Brazil","England","France","Germany","Portugal","Spain"}
 
 function Service:BeginWorldCup(player:Player,country:string,payload:any?):(boolean,string,any?)
 	local profile=self.Profiles:GetProfile(player);if not profile then return false,"Profile unavailable.",nil end
-	if type(country)~="string"or not table.find(WorldCupConfig.Countries,country)then return false,"Choose a valid World Cup nation.",nil end
+	local availability=CompetitionConfig.Get("global_nations_cup").AvailabilityRule
+	local now=os.time()
+	if availability.Enabled~=true or tonumber(availability.StartsAt)and availability.StartsAt>0 and now<availability.StartsAt or tonumber(availability.EndsAt)and availability.EndsAt>0 and now>availability.EndsAt then return false,"The Global Nations Cup event is not active.",nil end
+	if type(country)~="string"or not table.find(WorldCupConfig.Countries,country)then return false,"Choose a valid Global Nations Cup nation.",nil end
 	local onboarding=type(payload)=="table"and payload.Onboarding==true
 	local random=Random.new(os.time()+player.UserId)
 	local ranked=table.clone(WorldCupConfig.Countries)
@@ -1879,8 +2010,8 @@ function Service:BeginWorldCup(player:Player,country:string,payload:any?):(boole
 			countries[index],countries[swap]=countries[swap],countries[index]
 		end
 	end
-	local state={Active=true,SelectedCountry=country,SelectedCode=wcCode(country),Seed=os.time()+player.UserId,Stage="Group",Groups={},Fixtures={},Standings={},TeamIds={},TeamOverall={},GroupMatchIndex=1,CreatedAt=os.time(),SimIndex=0}
-	for index,groupName in WorldCupConfig.GroupNames do state.Groups[groupName]={};state.Fixtures[groupName]={};for slot=1,4 do local teamCountry=countries[(index-1)*4+slot];local roster=buildWorldCupNationalRoster(teamCountry);table.insert(state.Groups[groupName],teamCountry);state.TeamIds[teamCountry]=roster.Team.teamId;state.TeamOverall[teamCountry]=tonumber(roster.Team.overall)or 76;self:_worldCupEnsureStanding(state,teamCountry)end end
+	local state={Active=true,SelectedCountry=country,SelectedCode=wcCode(country),Seed=os.time()+player.UserId,Stage="Group",Groups={},Fixtures={},Standings={},TeamIds={},TeamOverall={},GroupMatchIndex=1,CreatedAt=os.time(),SimIndex=0,CallUps={},CallUpCardIds={}}
+	for index,groupName in WorldCupConfig.GroupNames do state.Groups[groupName]={};state.Fixtures[groupName]={};for slot=1,4 do local teamCountry=countries[(index-1)*4+slot];local roster=teamCountry==country and buildWorldCupClubRoster(teamCountry,profile,nil)or buildWorldCupNationalRoster(teamCountry);if teamCountry==country then state.CallUps=copyDeep(roster.CallUps);state.CallUpCardIds=table.clone(roster.CallUpCardIds)end;table.insert(state.Groups[groupName],teamCountry);state.TeamIds[teamCountry]=roster.Team.teamId;state.TeamOverall[teamCountry]=tonumber(roster.Team.overall)or 76;self:_worldCupEnsureStanding(state,teamCountry)end end
 	self:_worldCupEnsureTeamRanks(state)
 	for groupName,group in state.Groups do
 		local rounds={{{1,2},{3,4}},{{1,3},{2,4}},{{1,4},{2,3}}}
@@ -1890,14 +2021,15 @@ function Service:BeginWorldCup(player:Player,country:string,payload:any?):(boole
 	end
 	for groupName,group in state.Groups do if table.find(group,country)then state.UserGroup=groupName;for _,fixture in state.Fixtures[groupName]do if fixture.UserFixture then state.NextFixture=fixture;break end end end end
 	profile.WorldCup=state;profile.WorldCupPendingMatch=nil;player:SetAttribute("VTRWorldCupPendingId",nil);if self.Profiles.Save then self.Profiles:Save(player,true)end
-	return true,"World Cup groups created.",self:_worldCupPublic(profile)
+	analytics(player,"nations_cup_entered",{CountryRank=WorldCupConfig.Ranking(country),CallUps=#state.CallUps})
+	return true,"Global Nations Cup groups created.",self:_worldCupPublic(profile)
 end
 
 function Service:ResetWorldCup(player:Player):(boolean,string,any?)
 	local profile=self.Profiles:GetProfile(player);if not profile then return false,"Profile unavailable.",nil end
 	profile.WorldCup=nil;profile.WorldCupPendingMatch=nil;if self.Profiles.Save then self.Profiles:Save(player,true)end
 	player:SetAttribute("VTRWorldCupPendingId",nil)
-	return true,"World Cup reset.",self:_worldCupPublic(profile)
+	return true,"Global Nations Cup reset.",self:_worldCupPublic(profile)
 end
 
 function Service:EndWorldCup(player:Player):(boolean,string,any?)
@@ -1906,39 +2038,39 @@ function Service:EndWorldCup(player:Player):(boolean,string,any?)
 	self:_archiveWorldCup(profile)
 	profile.WorldCup=nil;profile.WorldCupPendingMatch=nil;if self.Profiles.Save then self.Profiles:Save(player,true)end
 	player:SetAttribute("VTRWorldCupPendingId",nil)
-	return true,"World Cup ended.",self:_worldCupPublic(profile)
+	return true,"Global Nations Cup ended.",self:_worldCupPublic(profile)
 end
 
 function Service:_teleportWorldCupMatch(player:Player):(boolean,string,any?)
 	if RunService:IsStudio() or game.PrivateServerId~="" or player:GetAttribute("VTRWorldCupSoloServer")==true then return false,"",nil end
 	local lockedUntil=tonumber(self.WorldCupTeleportLocks[player])or 0
-	if lockedUntil>os.clock() then return true,"World Cup match already queued.",{Teleporting=true,WorldCup=true,AlreadyQueued=true}end
+	if lockedUntil>os.clock() then return true,"Global Nations Cup match already queued.",{Teleporting=true,WorldCup=true,AlreadyQueued=true}end
 	self.WorldCupTeleportLocks[player]=os.clock()+18
 	local code=nil
 	local ok,err=pcall(function()code=TeleportService:ReserveServer(game.PlaceId)end)
-	if not ok or not code then self.WorldCupTeleportLocks[player]=nil;return false,"Could not reserve a World Cup match server.",nil end
+	if not ok or not code then self.WorldCupTeleportLocks[player]=nil;return false,"Could not reserve a Global Nations Cup match server.",nil end
 	local options=Instance.new("TeleportOptions")
 	options.ReservedServerAccessCode=code
 	options:SetTeleportData({MatchMode="WorldCupSolo",ReturnPlaceId=game.PlaceId,AutoStart=true,DirectIntro=true,WorldCup=true})
 	local sent,teleportErr=pcall(function()TeleportService:TeleportAsync(game.PlaceId,{player},options)end)
 	if not sent then self.WorldCupTeleportLocks[player]=nil;return false,tostring(teleportErr),nil end
-	return true,"World Cup match queued.",{Teleporting=true,WorldCup=true}
+	return true,"Global Nations Cup match queued.",{Teleporting=true,WorldCup=true}
 end
 
 function Service:_teleportWorldCupTutorialSelect(player:Player):(boolean,string,any?)
 	if RunService:IsStudio() or game.PrivateServerId~="" or player:GetAttribute("VTRWorldCupSoloServer")==true then return false,"",nil end
 	local lockedUntil=tonumber(self.WorldCupTeleportLocks[player])or 0
-	if lockedUntil>os.clock() then return true,"World Cup tutorial already queued.",{Teleporting=true,WorldCup=true,TutorialSelect=true,AlreadyQueued=true}end
+	if lockedUntil>os.clock() then return true,"Global Nations Cup tutorial already queued.",{Teleporting=true,WorldCup=true,TutorialSelect=true,AlreadyQueued=true}end
 	self.WorldCupTeleportLocks[player]=os.clock()+18
 	local code=nil
 	local ok,err=pcall(function()code=TeleportService:ReserveServer(game.PlaceId)end)
-	if not ok or not code then self.WorldCupTeleportLocks[player]=nil;return false,"Could not reserve a World Cup tutorial server.",nil end
+	if not ok or not code then self.WorldCupTeleportLocks[player]=nil;return false,"Could not reserve a Global Nations Cup tutorial server.",nil end
 	local options=Instance.new("TeleportOptions")
 	options.ReservedServerAccessCode=code
 	options:SetTeleportData({MatchMode="WorldCupSolo",Action="TutorialSelect",ReturnPlaceId=game.PlaceId,AutoStart=false,DirectIntro=true,WorldCup=true,TutorialSelect=true})
 	local sent,teleportErr=pcall(function()TeleportService:TeleportAsync(game.PlaceId,{player},options)end)
 	if not sent then self.WorldCupTeleportLocks[player]=nil;return false,tostring(teleportErr),nil end
-	return true,"World Cup tutorial queued.",{Teleporting=true,WorldCup=true,TutorialSelect=true}
+	return true,"Global Nations Cup tutorial queued.",{Teleporting=true,WorldCup=true,TutorialSelect=true}
 end
 
 function Service:PrepareWorldCupTutorial(player:Player):(boolean,string,any?)
@@ -1970,23 +2102,23 @@ function Service:_teleportCampaignAscension(player:Player,pendingId:string):(boo
 	if RunService:IsStudio()or player:GetAttribute("VTRAscensionSoloServer")==true then return false,"",nil end
 	local profile=self.Profiles:GetProfile(player)
 	local pending=profile and profile.CampaignProgress and profile.CampaignProgress.PendingMatch
-	if type(pending)~="table"or pending.PendingId~=pendingId then return false,"The saved Ascension fixture changed before teleport.",{PendingRecoverable=true}end
+	if type(pending)~="table"or pending.PendingId~=pendingId then return false,"The saved Club League fixture changed before teleport.",{PendingRecoverable=true}end
 	local lockedUntil=tonumber(self.AscensionTeleportLocks[player])or 0
-	if lockedUntil>os.clock()then return true,"Ascension match already queued.",{Teleporting=true,CampaignAscension=true,PendingId=pendingId,AlreadyQueued=true}end
+	if lockedUntil>os.clock()then return true,"Club League match already queued.",{Teleporting=true,CampaignAscension=true,PendingId=pendingId,AlreadyQueued=true}end
 	self.AscensionTeleportLocks[player]=os.clock()+18
 	local code=nil
 	local reserved,reserveError=pcall(function()code=TeleportService:ReserveServer(game.PlaceId)end)
-	if not reserved or not code then self.AscensionTeleportLocks[player]=nil;return false,"Could not reserve an Ascension match server.",{PendingRecoverable=true,Error=tostring(reserveError)}end
+	if not reserved or not code then self.AscensionTeleportLocks[player]=nil;return false,"Could not reserve a Club League match server.",{PendingRecoverable=true,Error=tostring(reserveError)}end
 	local options=Instance.new("TeleportOptions")
 	options.ReservedServerAccessCode=code
 	options:SetTeleportData({MatchMode="AscensionSolo",PendingId=pendingId,SeasonId=pending.SeasonId,FixtureId=pending.FixtureId,ReturnPlaceId=game.PlaceId,DirectIntro=true})
 	local sent,teleportError=pcall(function()TeleportService:TeleportAsync(game.PlaceId,{player},options)end)
-	if not sent then self.AscensionTeleportLocks[player]=nil;return false,"Ascension teleport failed.",{PendingRecoverable=true,Error=tostring(teleportError)}end
-	return true,"Teleporting to your Ascension fixture.",{Teleporting=true,CampaignAscension=true,PendingId=pendingId}
+	if not sent then self.AscensionTeleportLocks[player]=nil;return false,"Club League teleport failed.",{PendingRecoverable=true,Error=tostring(teleportError)}end
+	return true,"Teleporting to your Club League fixture.",{Teleporting=true,CampaignAscension=true,PendingId=pendingId}
 end
 
 function Service:_launchCampaignAscension(player:Player,pendingId:string):(boolean,string,any?)
-	if not self.CampaignAscension then return false,"Ascension service is unavailable.",nil end
+	if not self.CampaignAscension then return false,"Club League service is unavailable.",nil end
 	local valid,message,runtimeData=self.CampaignAscension:BuildPendingRuntime(player,pendingId)
 	if not valid or not runtimeData then return false,message,nil end
 	local profile=self.Profiles:GetProfile(player)
@@ -1994,7 +2126,7 @@ function Service:_launchCampaignAscension(player:Player,pendingId:string):(boole
 	local success,text,data=self.Runtime:StartMatch(player,self:_runtimeSetup(profile,runtimeData.Setup),nil,nil,runtimeData.HomeRoster,runtimeData.AwayRoster)
 	if not success then return false,text,nil end
 	local session=self.Runtime:GetSession(player)
-	if not session then return false,"Ascension runtime did not initialize.",nil end
+	if not session then return false,"Club League runtime did not initialize.",nil end
 	self:_tagSoloCampaignSession(player,session)
 	local attached,attachMessage=self.CampaignAscension:AttachRuntime(player,session,pendingId)
 	if not attached then self.Runtime:ReturnToMenu(player);return false,attachMessage,nil end
@@ -2006,13 +2138,49 @@ function Service:_launchCampaignAscension(player:Player,pendingId:string):(boole
 		data.Objective=runtimeData.Fixture.ObjectiveTitle
 		data.ObjectiveCompletedNow=false
 	end
-	return true,"Ascension fixture loaded.",data
+	return true,"Club League fixture loaded.",data
 end
 
 function Service:StartCampaignAscension(player:Player,pendingId:string):(boolean,string,any?)
-	if type(pendingId)~="string"or#pendingId>96 then return false,"Invalid Ascension pending match.",nil end
+	if type(pendingId)~="string"or#pendingId>96 then return false,"Invalid Club League pending match.",nil end
 	if RunService:IsStudio()or player:GetAttribute("VTRAscensionSoloServer")==true then return self:_launchCampaignAscension(player,pendingId)end
 	return self:_teleportCampaignAscension(player,pendingId)
+end
+
+function Service:_launchCompetition(player:Player,pendingId:string):(boolean,string,any?)
+	if not self.Competition then return false,"Competition service is unavailable.",nil end
+	local valid,message,runtimeData=self.Competition:BuildPendingRuntime(player,pendingId)
+	if not valid or not runtimeData then return false,message,nil end
+	local profile=self.Profiles:GetProfile(player)
+	if not profile then return false,"Profile unavailable.",nil end
+	local success,text,data=self.Runtime:StartMatch(player,self:_runtimeSetup(profile,runtimeData.Setup),nil,nil,runtimeData.HomeRoster,runtimeData.AwayRoster)
+	if not success then return false,text,nil end
+	local session=self.Runtime:GetSession(player)
+	if not session then return false,"Competition runtime did not initialize.",nil end
+	self:_tagSoloCampaignSession(player,session)
+	local attached,attachMessage=self.Competition:AttachRuntime(player,session,pendingId)
+	if not attached then self.Runtime:ReturnToMenu(player);return false,attachMessage,nil end
+	if data then data.AIMatchTeleport=true data.MatchLaunchType="CompetitionManual" data.Competition=true data.CompetitionPendingId=pendingId end
+	return true,"Competition fixture loaded.",data
+end
+
+function Service:StartCompetitionMatch(player:Player,pendingId:string):(boolean,string,any?)
+	if type(pendingId)~="string"or#pendingId>96 then return false,"Invalid competition pending match.",nil end
+	if RunService:IsStudio()or player:GetAttribute("VTRCompetitionSoloServer")==true then return self:_launchCompetition(player,pendingId)end
+	local profile=self.Profiles:GetProfile(player)
+	local pending=profile and profile.ClubDynasty and profile.ClubDynasty.PendingMatch
+	if type(pending)~="table"or pending.PendingId~=pendingId then return false,"The saved competition fixture changed before teleport.",{PendingRecoverable=true}end
+	if (tonumber(self.CompetitionTeleportLocks[player])or 0)>os.clock()then return true,"Competition match already queued.",{Teleporting=true,Competition=true,PendingId=pendingId,AlreadyQueued=true}end
+	self.CompetitionTeleportLocks[player]=os.clock()+18
+	local code=nil
+	local reserved,reserveError=pcall(function()code=TeleportService:ReserveServer(game.PlaceId)end)
+	if not reserved or not code then self.CompetitionTeleportLocks[player]=nil return false,"Could not reserve a competition match server.",{PendingRecoverable=true,Error=tostring(reserveError)}end
+	local options=Instance.new("TeleportOptions")
+	options.ReservedServerAccessCode=code
+	options:SetTeleportData({MatchMode="CompetitionSolo",PendingId=pendingId,RunId=pending.RunId,FixtureId=pending.FixtureId,ReturnPlaceId=game.PlaceId,DirectIntro=true})
+	local sent,teleportError=pcall(function()TeleportService:TeleportAsync(game.PlaceId,{player},options)end)
+	if not sent then self.CompetitionTeleportLocks[player]=nil return false,"Competition teleport failed.",{PendingRecoverable=true,Error=tostring(teleportError)}end
+	return true,"Teleporting to your competition fixture.",{Teleporting=true,Competition=true,PendingId=pendingId}
 end
 
 function Service:_tagSoloCampaignSession(player:Player,session:any?)
@@ -2025,12 +2193,14 @@ end
 function Service:HandleSoloCampaignTeleport(player:Player):boolean
 	local joinData=player:GetJoinData()
 	local teleportData=joinData and joinData.TeleportData
-	if type(teleportData)~="table" or(teleportData.MatchMode~="AICampaignSolo"and teleportData.MatchMode~="WorldCupSolo"and teleportData.MatchMode~="AscensionSolo")then return false end
+	if type(teleportData)~="table" or(teleportData.MatchMode~="AICampaignSolo"and teleportData.MatchMode~="WorldCupSolo"and teleportData.MatchMode~="AscensionSolo"and teleportData.MatchMode~="CompetitionSolo")then return false end
 	local ascensionSolo=teleportData.MatchMode=="AscensionSolo"
 	local worldCupSolo=teleportData.MatchMode=="WorldCupSolo"
+	local competitionSolo=teleportData.MatchMode=="CompetitionSolo"
 	player:SetAttribute("VTRAICampaignSoloServer",true)
 	player:SetAttribute("VTRWorldCupSoloServer",worldCupSolo)
 	player:SetAttribute("VTRAscensionSoloServer",ascensionSolo)
+	player:SetAttribute("VTRCompetitionSoloServer",competitionSolo)
 	player:SetAttribute("VTRAICampaignAutoStarting",true)
 	player:SetAttribute("VTRAICampaignReturnPlaceId",tonumber(teleportData.ReturnPlaceId) or game.PlaceId)
 	task.spawn(function()
@@ -2039,7 +2209,18 @@ function Service:HandleSoloCampaignTeleport(player:Player):boolean
 		while player.Parent==Players and os.clock()-started<45 do
 			local profile=self.Profiles:GetProfile(player)
 			if profile then
-				if ascensionSolo then
+				if competitionSolo then
+					local pendingId=tostring(teleportData.PendingId or"")
+					local pending=profile.ClubDynasty and profile.ClubDynasty.PendingMatch
+					local runMatches=type(pending)=="table"and(teleportData.RunId==nil or tostring(teleportData.RunId)==tostring(pending.RunId))
+					local fixtureMatches=type(pending)=="table"and(teleportData.FixtureId==nil or tostring(teleportData.FixtureId)==tostring(pending.FixtureId))
+					if self.Competition and pendingId~=""and runMatches and fixtureMatches then
+						local ok=self:_launchCompetition(player,pendingId)
+						if ok then player:SetAttribute("VTRAICampaignAutoStarting",false);player:SetAttribute("VTRAICampaignDirectIntro",true);return end
+					end
+					task.wait(.35)
+					continue
+				elseif ascensionSolo then
 					local pendingId=tostring(teleportData.PendingId or"")
 					local pending=profile.CampaignProgress and profile.CampaignProgress.PendingMatch
 					local seasonMatches=type(pending)=="table"and(teleportData.SeasonId==nil or tostring(teleportData.SeasonId)==tostring(pending.SeasonId))
@@ -2184,7 +2365,7 @@ function Service:StartWorldCupMatch(player:Player,payload:any?):(boolean,string,
 	self:_consumeWorldCupRuntimeResult(player,profile)
 	local state=type(profile.WorldCup)=="table"and profile.WorldCup or nil
 	if state then self:_worldCupRepairGroupNextFixture(state)end
-	if not state or not state.NextFixture then return false,"Start a World Cup and create the groups first.",nil end
+	if not state or not state.NextFixture then return false,"Start a Global Nations Cup and create the groups first.",nil end
 	if player:GetAttribute("VTRWorldCupSoloServer")~=true then
 		if self.Profiles.Save then self.Profiles:Save(player,true)end
 		local teleporting,teleportMessage,teleportData=self:_teleportWorldCupMatch(player)
@@ -2193,27 +2374,18 @@ function Service:StartWorldCupMatch(player:Player,payload:any?):(boolean,string,
 	local currentSession=self.Runtime and self.Runtime.GetSession and self.Runtime:GetSession(player)or nil
 	if currentSession and not currentSession.Ended and currentSession.Setup and currentSession.Setup.WorldCup==true then
 		player:SetAttribute("VTRWorldCupMatchStarted",true)
-		return true,"World Cup match already loaded.",{AIMatchTeleport=true,MatchLaunchType="WorldCup",WorldCup=true,ObjectiveCompletedNow=false,AlreadyStarted=true}
+		return true,"Global Nations Cup match already loaded.",{AIMatchTeleport=true,MatchLaunchType="WorldCup",WorldCup=true,ObjectiveCompletedNow=false,AlreadyStarted=true}
 	end
 	local lockedUntil=tonumber(self.WorldCupStartLocks[player])or 0
 	if lockedUntil>os.clock() or player:GetAttribute("VTRWorldCupMatchStarting")==true then
-		return true,"World Cup match already starting.",{AIMatchTeleport=true,MatchLaunchType="WorldCup",WorldCup=true,ObjectiveCompletedNow=false,AlreadyStarting=true}
+		return true,"Global Nations Cup match already starting.",{AIMatchTeleport=true,MatchLaunchType="WorldCup",WorldCup=true,ObjectiveCompletedNow=false,AlreadyStarting=true}
 	end
 	self.WorldCupStartLocks[player]=os.clock()+12
 	player:SetAttribute("VTRWorldCupMatchStarting",true)
 	local setup=table.clone(self:_ensure(profile));local fixture=state.NextFixture
 	local selected=tostring(state.SelectedCountry or"");local opponent=fixture.Home==selected and fixture.Away or fixture.Home
-	local homeRoster=buildWorldCupNationalRoster(selected);local awayRoster=buildWorldCupNationalRoster(opponent)
+	local homeRoster=buildWorldCupClubRoster(selected,profile,state.CallUpCardIds);local awayRoster=buildWorldCupNationalRoster(opponent)
 	local onboarding=type(payload)=="table"and payload.Onboarding==true
-	if onboarding then
-		local onboardingState=profile.Onboarding or{}
-		onboardingState.Complete=true
-		onboardingState.Step=10
-		onboardingState.ObjectivesActivated=true
-		profile.Onboarding=onboardingState
-		profile.OnboardingCompleted=true
-		if self.Profiles.Save then self.Profiles:Save(player,true)end
-	end
 	setup.HomeTeamId=homeRoster.Team.teamId;setup.HomeKit="Home";setup.AwayTeamId=awayRoster.Team.teamId;setup.AwayKit="Away";setup.MatchType="Objective Match";setup.Difficulty=onboarding and"Beginner"or"Professional";setup.Completed=true;setup.CampaignTeamId="";setup.WorldCup=true;setup.WorldCupOnboarding=onboarding;setup.WorldCupTutorial=onboarding;setup.NoPrematch=onboarding or setup.NoPrematch==true;setup.WorldCupOpponent=opponent;setup.WorldCupStage=state.Stage;setup.WorldCupRound=fixture.RoundName or fixture.Name or fixture.Round;setup.WorldCupGroup=state.Stage=="Group";setup.WorldCupKnockout=state.Stage=="Knockout"
 	local pending=self:_worldCupStorePendingMatch(player,profile,state,fixture,opponent)
 	if pending then setup.WorldCupPendingMatchId=pending.Id end
@@ -2259,15 +2431,15 @@ function Service:StartWorldCupMatch(player:Player,payload:any?):(boolean,string,
 			if not ok or not committed then self:_scheduleWorldCupResultRetry(player,"completed-hook")end
 		end
 	end
-	return true,"World Cup match loaded.",data
+	return true,"Global Nations Cup match loaded.",data
 end
 
 function Service:SimulateWorldCupMatch(player:Player):(boolean,string,any?)
 	local profile=self.Profiles:GetProfile(player);if not profile then return false,"Profile unavailable.",nil end
 	local state=type(profile.WorldCup)=="table"and profile.WorldCup or nil
 	if state then self:_worldCupRepairGroupNextFixture(state)end
-	if not state or not state.NextFixture then return false,"No World Cup match is ready to simulate.",nil end
-	if state.Stage=="Champion"or state.Stage=="Eliminated"then return false,"This World Cup run is already complete.",self:_worldCupPublic(profile)end
+	if not state or not state.NextFixture then return false,"No Global Nations Cup match is ready to simulate.",nil end
+	if state.Stage=="Champion"or state.Stage=="Eliminated"then return false,"This Global Nations Cup run is already complete.",self:_worldCupPublic(profile)end
 	local fixture=state.NextFixture
 	local home=tostring(fixture.Home or"")
 	local away=tostring(fixture.Away or"")
@@ -2315,15 +2487,15 @@ end
 function Service:SimulateRestOfWorldCup(player:Player):(boolean,string,any?)
 	local profile=self.Profiles:GetProfile(player);if not profile then return false,"Profile unavailable.",nil end
 	local state=type(profile.WorldCup)=="table"and profile.WorldCup or nil
-	if not state then return false,"Start a World Cup first.",nil end
+	if not state then return false,"Start a Global Nations Cup first.",nil end
 	if state.Stage~="Eliminated"then return false,"You can simulate the rest after you are eliminated.",self:_worldCupPublic(profile)end
-	if state.RestSimulated==true and state.WorldCupWinner then return true,"World Cup already simulated.",{WorldCup=self:_worldCupPublic(profile),Winner=state.WorldCupWinner}end
+	if state.RestSimulated==true and state.WorldCupWinner then return true,"Global Nations Cup already simulated.",{WorldCup=self:_worldCupPublic(profile),Winner=state.WorldCupWinner}end
 	self:_worldCupEnsureTeamRanks(state)
 	local winner=self:_worldCupSimulateKnockoutToChampion(state)
 	state.Stage="Eliminated"
 	state.NextFixture=nil
 	if self.Profiles.Save then self.Profiles:Save(player,true)end
-	return true,string.format("%s win the World Cup.",tostring(winner or"Unknown")),{WorldCup=self:_worldCupPublic(profile),Winner=winner}
+	return true,string.format("%s win the Global Nations Cup.",tostring(winner or"Unknown")),{WorldCup=self:_worldCupPublic(profile),Winner=winner}
 end
 
 function Service:WatchMatch(player:Player):(boolean,string,any?)

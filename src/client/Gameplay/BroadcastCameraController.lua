@@ -22,11 +22,11 @@ local BALL_TRACKING_SMOOTHING = 0.088
 local BALL_FOCUS_MAX_SPEED = 215
 local BALL_FOCUS_HELD_MAX_SPEED = 82
 local PRESETS = {
-	Broadcast = {Height = 112, Side = 250, Fov = 43, Smooth = 0.18},
-	WideBroadcast = {Height = 112, Side = 250, Fov = 43, Smooth = 0.18},
-	["Wide Broadcast"] = {Height = 112, Side = 250, Fov = 43, Smooth = 0.18},
-	Tactical = {Height = 112, Side = 250, Fov = 43, Smooth = 0.18},
-	Pro = {Height = 16, Side = 34, Fov = 55, Smooth = 0.075},
+	Broadcast = {Height = 126, Side = 250, Fov = 43, Smooth = 0.18},
+	WideBroadcast = {Height = 126, Side = 250, Fov = 43, Smooth = 0.18},
+	["Wide Broadcast"] = {Height = 126, Side = 250, Fov = 43, Smooth = 0.18},
+	Tactical = {Height = 126, Side = 250, Fov = 43, Smooth = 0.18},
+	Pro = {Height = 20, Side = 34, Fov = 55, Smooth = 0.075},
 }
 
 local CAMERA_ALIASES = {

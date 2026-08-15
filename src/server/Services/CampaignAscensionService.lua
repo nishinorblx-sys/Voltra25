@@ -5,6 +5,9 @@ local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.VTR.Shared.CampaignAscensionConfig)
+local ClubLeagueTable = require(ReplicatedStorage.VTR.Shared.ClubLeagueTable)
+local MatchResultPipeline = require(script.Parent.MatchResultPipeline)
+local ClubDynastyMigration = require(script.Parent.ClubDynastyMigration)
 local Migration = require(script.Parent.CampaignMigration)
 local SeasonGenerator = require(script.Parent.CampaignSeasonGenerator)
 local ObjectiveEvaluator = require(script.Parent.CampaignObjectiveEvaluator)
@@ -23,6 +26,15 @@ local READ_ACTIONS = {
 	GetCampaignEligibleProjects = true,
 	GetCampaignHistory = true,
 	GetCampaignMastery = true,
+}
+
+local KEY_MOMENTS_SCENARIOS = {
+	{ Id = "level_25", StartingHalf = 2, StartingGameSeconds = 3900, StartingHomeScore = 1, StartingAwayScore = 1, Objective = "Find the winner", TimeRemaining = 1500, PossessionSide = "Home", RestartType = "Kickoff" },
+	{ Id = "trailing_20", StartingHalf = 2, StartingGameSeconds = 4200, StartingHomeScore = 0, StartingAwayScore = 1, Objective = "Turn the match around", TimeRemaining = 1200, PossessionSide = "Home", RestartType = "Kickoff" },
+	{ Id = "protect_15", StartingHalf = 2, StartingGameSeconds = 4500, StartingHomeScore = 2, StartingAwayScore = 1, Objective = "Defend the lead", TimeRemaining = 900, PossessionSide = "Away", RestartType = "Kickoff" },
+	{ Id = "dangerous_free_kick", StartingHalf = 2, StartingGameSeconds = 4440, StartingHomeScore = 1, StartingAwayScore = 1, Objective = "Make the free kick count", TimeRemaining = 960, PossessionSide = "Home", RestartType = "FreeKick", ControlledPlayer = "CAM" },
+	{ Id = "penalty_to_take", StartingHalf = 2, StartingGameSeconds = 4680, StartingHomeScore = 1, StartingAwayScore = 1, Objective = "Score from the spot", TimeRemaining = 720, PossessionSide = "Home", RestartType = "Penalty", ControlledPlayer = "ST" },
+	{ Id = "opponent_attacking", StartingHalf = 2, StartingGameSeconds = 4800, StartingHomeScore = 1, StartingAwayScore = 0, Objective = "Protect the lead under pressure", TimeRemaining = 600, PossessionSide = "Away", RestartType = "FreeKick" },
 }
 
 local function copy(value: any): any
@@ -79,6 +91,7 @@ local function publicFixture(fixture: any, tacticalLab: number): any
 		IsRecovery = fixture.IsRecovery, IsPromotionFinal = fixture.IsPromotionFinal,
 		Played = fixture.Played, Result = fixture.Result, HomeScore = fixture.HomeScore,
 		AwayScore = fixture.AwayScore, StarsEarned = copy(fixture.StarsEarned or {}), Mode = fixture.Mode,
+		IsHome = fixture.IsHome, LeagueFixtureId = fixture.LeagueFixtureId,
 	}
 	if tacticalLab >= 1 then result.Formation = fixture.Formation result.OpponentScouting = OpponentTacticSelector.Scout({Fixture = fixture}) end
 	if tacticalLab >= 2 then result.Strength = fixture.Strength result.Weakness = fixture.Weakness end
@@ -141,6 +154,9 @@ local function publicSeason(season: any, tacticalLab: number): any?
 		PendingProjectUpgrade = copy(season.PendingProjectUpgrade), PendingPromotionChoice = publicChoice(season.PendingPromotionChoice),
 		CompletedAt = season.CompletedAt, Promoted = season.Promoted, PerfectSeason = season.PerfectSeason,
 		ManagerMatches = season.ManagerMatches, ManualMatches = season.ManualMatches,
+		LeagueTable = season.LeagueTable and ClubLeagueTable.Sorted(season.LeagueTable) or {},
+		LeaguePosition = season.LeaguePosition, UserClubId = season.UserClubId, RivalClubId = season.RivalClubId,
+		FinalPosition = season.FinalPosition, Relegated = season.Relegated == true,
 	}
 end
 
@@ -273,7 +289,7 @@ function Service:GetCampaignState(player: Player): any?
 	local divisions = {}
 	for _, definition in Config.Divisions do
 		table.insert(divisions, {
-			Id = definition.Id, Name = definition.Name, Index = definition.Index, Accent = definition.Accent, MinOverall = definition.MinOverall,
+			Id = definition.Id, Name = definition.Name, Index = definition.Index, DisplayNumber = definition.DisplayNumber, Accent = definition.Accent, MinOverall = definition.MinOverall,
 			MaxOverall = definition.MaxOverall, Difficulty = definition.Difficulty, MatchLength = definition.MatchLength,
 			PromotionThreshold = Config.PromotionThreshold, ScoutingMin = definition.ScoutingMin,
 			ScoutingMax = definition.ScoutingMax, ScoutingChoices = definition.ScoutingChoices,
@@ -328,6 +344,7 @@ function Service:GetCampaignState(player: Player): any?
 		ScoutingFocuses = copy(Config.ScoutingFocusOrder),
 		StarMilestones = copy(Config.StarMilestones),
 		MasteryDefinitions = self:_publicMasteryDefinitions(),
+		ClubDynasty = ClubDynastyMigration.ClientSummary(profile),
 		Copy = copy(Config.UI),
 	}
 end
@@ -376,7 +393,7 @@ function Service:StartCampaignPlacement(player: Player, mode: string?): (boolean
 	local ready, message, roster = self:_readyRoster(player)
 	if not ready then return false, message, { Navigate = "Squad" } end
 	if not progress.Placement.Fixture then progress.Placement.Fixture = SeasonGenerator.CreatePlacement(player.UserId, roster.Team.overall, roster.Team.teamId) end
-	if not progress.Placement.Fixture then return false, "Ascension could not build a valid placement opponent.", nil end
+	if not progress.Placement.Fixture then return false, "Club League could not build a valid placement opponent.", nil end
 	return self:_startFixture(player, profile, progress, progress.Placement.Fixture, mode or "Manual", true, false)
 end
 
@@ -385,7 +402,7 @@ function Service:StartCampaignSeason(player: Player): (boolean, string, any?)
 	if not profile then return false, "Profile unavailable.", nil end
 	if not progress.Placement.Completed then return false, "Complete placement before starting a season.", nil end
 	local active = progress.ActiveSeason
-	if active and active.Status ~= "Promoted" and active.Status ~= "Failed" then return false, "Your current Ascension season is still active.", self:GetCampaignState(player) end
+	if active and not table.find({ "Promoted", "Failed", "Retained", "Relegated", "Champion", "Qualified" }, active.Status) then return false, "Your current Club League season is still active.", self:GetCampaignState(player) end
 	if active and active.PendingPromotionChoice and active.PendingPromotionChoice.Claimed ~= true then return false, "Choose your promotion player before starting another season.", self:GetCampaignState(player) end
 	if progress.ActiveProject and progress.ActiveProject.PendingUpgradeChoice then return false, "Resolve your Club Project upgrade before starting another season.", self:GetCampaignState(player) end
 	local ready, message, roster = self:_readyRoster(player)
@@ -395,15 +412,28 @@ function Service:StartCampaignSeason(player: Player): (boolean, string, any?)
 	local record = progress.DivisionRecords[Config.Divisions[divisionIndex].Id]
 	local seasonNumber = (tonumber(record.SeasonsPlayed) or 0) + 1
 	local activeSnapshot = copy(active)
-	progress.ActiveSeason = SeasonGenerator.CreateSeason(player.UserId, divisionIndex, seasonNumber, roster.Team.teamId)
-	if not progress.ActiveSeason then return false, "Ascension could not build a complete opponent schedule.", nil end
+	progress.ActiveSeason = SeasonGenerator.CreateSeason(player.UserId, divisionIndex, seasonNumber, roster.Team.teamId, roster.Team.overall, roster.Team.teamName)
+	if not progress.ActiveSeason then return false, "Club League could not build a complete opponent schedule.", nil end
+	profile.ClubDynasty = type(profile.ClubDynasty) == "table" and profile.ClubDynasty or {}
+	local previousSeasonKey = profile.ClubDynasty.CurrentSeasonKey
+	profile.ClubDynasty.CurrentSeasonKey = progress.ActiveSeason.SeasonId
+	profile.ClubDynasty.Rivalry = type(profile.ClubDynasty.Rivalry) == "table" and profile.ClubDynasty.Rivalry or {}
+	for _, fixture in progress.ActiveSeason.LeagueFixtures do
+		if fixture.OpponentTeamId == progress.ActiveSeason.RivalClubId then
+			profile.ClubDynasty.Rivalry.ClubId = fixture.OpponentTeamId
+			profile.ClubDynasty.Rivalry.ClubName = fixture.OpponentTeamName
+			break
+		end
+	end
 	progress.ActiveSeason.ProjectDecision = progress.ActiveProject and "Continue" or nil
 	if not self:_save(player, profile, true) then
 		progress.ActiveSeason = activeSnapshot
-		return false, "Ascension could not save the new season.", nil
+		profile.ClubDynasty.CurrentSeasonKey = previousSeasonKey
+		return false, "Club League could not save the new season.", nil
 	end
 	analytics(player, "ascension_season_started", { Division = progress.ActiveSeason.DivisionId, Season = seasonNumber })
-	return true, "Ascension preseason opened.", self:GetCampaignState(player)
+	analytics(player, "club_league_season_started", { Division = progress.ActiveSeason.DivisionId, Season = seasonNumber })
+	return true, "Club League preseason opened.", self:GetCampaignState(player)
 end
 
 function Service:ChooseCampaignScoutingFocus(player: Player, focus: string): (boolean, string, any?)
@@ -475,7 +505,7 @@ function Service:RetireCampaignProject(player: Player): (boolean, string, any?)
 	local profile, progress = self:_profile(player)
 	if not profile then return false, "Profile unavailable.", nil end
 	local season = progress.ActiveSeason
-	local atBoundary = not season or season.Status == "Preseason" or season.Status == "Promoted" or season.Status == "Failed"
+	local atBoundary = not season or table.find({ "Preseason", "Promoted", "Failed", "Retained", "Relegated", "Champion", "Qualified" }, season.Status) ~= nil
 	local project = progress.ActiveProject
 	local hadPermanentUpgrade = project and #(project.AppliedNodeIds or {}) > 0 or false
 	local progressSnapshot = copy(progress)
@@ -500,18 +530,18 @@ end
 function Service:StartCampaignFixture(player: Player, mode: string): (boolean, string, any?)
 	local profile, progress = self:_profile(player)
 	local season = progress and progress.ActiveSeason
-	if not profile or not season then return false, "Start an Ascension season first.", nil end
+	if not profile or not season then return false, "Start an Club League season first.", nil end
 	if progress.ActiveProject and progress.ActiveProject.PendingUpgradeChoice then return false, "Resolve your Club Project upgrade before the next fixture.", self:GetCampaignState(player) end
 	if not season.ScoutingFocus then return false, "Choose a scouting focus before the first fixture.", nil end
 	if not season.ProjectDecision then return false, "Select a Club Project or choose to play this season without one.", nil end
 	local fixture = currentFixture(season)
-	if not fixture then return false, "No Ascension fixture is ready.", self:GetCampaignState(player) end
+	if not fixture then return false, "No Club League fixture is ready.", self:GetCampaignState(player) end
 	return self:_startFixture(player, profile, progress, fixture, mode, false, false)
 end
 
 function Service:_launchPending(player: Player, profile: any, progress: any, fixture: any): (boolean, string, any?)
 	local pending = progress.PendingMatch
-	if type(pending) ~= "table" then return false, "No pending Ascension match exists.", nil end
+	if type(pending) ~= "table" then return false, "No pending Club League match exists.", nil end
 	if not self.MatchSetup then
 		progress.PendingMatch = nil
 		if fixture.IsPromotionFinal then
@@ -519,7 +549,7 @@ function Service:_launchPending(player: Player, profile: any, progress: any, fix
 			if season then season.PromotionFinalAttempts = math.max(0, (tonumber(season.PromotionFinalAttempts) or 0) - 1) end
 		end
 		self.Profiles:Save(player, true)
-		return false, "Ascension match coordinator is unavailable.", nil
+		return false, "Club League match coordinator is unavailable.", nil
 	end
 	local success, launchMessage, data = self.MatchSetup:StartCampaignAscension(player, pending.PendingId)
 	if not success then
@@ -538,24 +568,27 @@ end
 function Service:ResumeCampaignMatch(player: Player): (boolean, string, any?)
 	local profile, progress = self:_profile(player)
 	local pending = progress and progress.PendingMatch
-	if not profile or type(pending) ~= "table" then return false, "No pending Ascension match exists.", nil end
+	if not profile or type(pending) ~= "table" then return false, "No pending Club League match exists.", nil end
 	local fixture = self:_fixtureForPending(progress, pending)
 	if not fixture or fixture.Played then
 		progress.PendingMatch = nil
 		self.Profiles:Save(player, true)
-		return false, "The pending Ascension fixture is no longer available.", nil
+		return false, "The pending Club League fixture is no longer available.", nil
 	end
 	return self:_launchPending(player, profile, progress, fixture)
 end
 
 function Service:_startFixture(player: Player, profile: any, progress: any, fixture: any, mode: string, placement: boolean, mastery: boolean): (boolean, string, any?)
-	mode = mode == "Manage" and "Manage" or mode == "Manual" and "Manual" or ""
-	if mode == "" then return false, "Choose PLAY MATCH or MANAGE MATCH.", nil end
+	mode = mode == "Manage" and "Manage" or mode == "Manual" and "Manual" or mode == "KeyMoments" and "KeyMoments" or mode == "QuickSim" and "QuickSim" or ""
+	if mode == "" then return false, "Choose Full Match, Key Moments, Manage Match, or Quick Sim.", nil end
 	if placement and mode == "Manage" then return false, "Placement must be played manually.", nil end
+	if (placement or mastery or fixture.IsPromotionFinal or fixture.IsRecovery) and (mode == "QuickSim" or mode == "KeyMoments") then return false, "This decisive fixture must be played in Full Match or Manage Match.", nil end
+	local activeSeason = progress.ActiveSeason
+	if mode == "QuickSim" and activeSeason and activeSeason.RivalClubId == fixture.OpponentTeamId then return false, "Rivalry fixtures cannot be Quick Simmed.", nil end
 	if fixture.Mode and fixture.Mode ~= mode then return false, "This fixture is locked to " .. fixture.Mode .. " mode.", nil end
 	local pending = progress.PendingMatch
 	if type(pending) == "table" and pending.ResultState ~= "Committed" and (tonumber(pending.ExpiresAt) or 0) >= os.time() then
-		if pending.FixtureId ~= fixture.FixtureId or pending.Mode ~= mode then return false, "Another Ascension fixture is already pending.", { PendingId = pending.PendingId } end
+		if pending.FixtureId ~= fixture.FixtureId or pending.Mode ~= mode then return false, "Another Club League fixture is already pending.", { PendingId = pending.PendingId } end
 		return self:_launchPending(player, profile, progress, fixture)
 	end
 	local ready, message, roster = self:_readyRoster(player)
@@ -586,6 +619,20 @@ function Service:_startFixture(player: Player, profile: any, progress: any, fixt
 		SquadOverall = roster.Team.overall, ProjectCardInstanceId = projectStarting and projectCard or nil,
 		SetupSnapshot = { OpponentTeamId = fixture.OpponentTeamId, Difficulty = Config.GetDivision(fixture.DivisionId).Difficulty, MatchLength = Config.GetDivision(fixture.DivisionId).MatchLength },
 	}
+	if mode == "KeyMoments" then
+		local scenarioIndex = bit32.band((tonumber(season.Seed) or 1) + fixture.Index * 1879, 0x7fffffff) % #KEY_MOMENTS_SCENARIOS + 1
+		local scenario = KEY_MOMENTS_SCENARIOS[scenarioIndex]
+		progress.PendingMatch.SetupSnapshot.KeyMomentsScenarioId = scenario.Id
+		progress.PendingMatch.SetupSnapshot.StartingHalf = scenario.StartingHalf
+		progress.PendingMatch.SetupSnapshot.StartingGameSeconds = scenario.StartingGameSeconds
+		progress.PendingMatch.SetupSnapshot.StartingHomeScore = scenario.StartingHomeScore
+		progress.PendingMatch.SetupSnapshot.StartingAwayScore = scenario.StartingAwayScore
+		progress.PendingMatch.SetupSnapshot.ScenarioObjective = scenario.Objective
+		progress.PendingMatch.SetupSnapshot.ScenarioTimeRemaining = scenario.TimeRemaining
+		progress.PendingMatch.SetupSnapshot.PossessionSide = scenario.PossessionSide
+		progress.PendingMatch.SetupSnapshot.RestartType = scenario.RestartType
+		progress.PendingMatch.SetupSnapshot.ControlledPlayer = scenario.ControlledPlayer
+	end
 	if not self.Profiles:Save(player, true) then
 		progress.PendingMatch = nil
 		table.clear(fixture)
@@ -595,18 +642,31 @@ function Service:_startFixture(player: Player, profile: any, progress: any, fixt
 			season.Status = seasonSnapshot.Status
 			season.PromotionFinalAttempts = seasonSnapshot.PromotionFinalAttempts
 		end
-		return false, "Ascension could not save the pending fixture.", nil
+		return false, "Club League could not save the pending fixture.", nil
 	end
 	analytics(player, placement and "ascension_placement_started" or fixture.IsPromotionFinal and "ascension_promotion_final_started" or "ascension_fixture_started", { Division = fixture.DivisionId, Mode = mode, OpponentOVR = fixture.OpponentOverall })
+	analytics(player, mode == "KeyMoments" and "key_moments_selected" or mode == "Manage" and "manage_mode_selected" or mode == "QuickSim" and "quick_sim_selected" or "club_league_fixture_started", { Division = fixture.DivisionId, Mode = mode, OpponentOVR = fixture.OpponentOverall })
+	if mode == "QuickSim" then
+		local simulationRandom = Random.new(bit32.band((tonumber(season.Seed) or 1) + fixture.Index * 3001, 0x7fffffff))
+		local strength = roster.Team.overall - fixture.OpponentOverall
+		local scoreFor = math.clamp(simulationRandom:NextInteger(0, 3) + (strength >= 5 and 1 or 0), 0, 5)
+		local scoreAgainst = math.clamp(simulationRandom:NextInteger(0, 3) + (strength <= -5 and 1 or 0), 0, 5)
+		local stats = { HomeScore = scoreFor, AwayScore = scoreAgainst, Home = { PassesCompleted = simulationRandom:NextInteger(18, 42), Shots = simulationRandom:NextInteger(4, 12), ShotsOnTarget = math.max(scoreFor, simulationRandom:NextInteger(2, 7)), TacklesCompleted = simulationRandom:NextInteger(4, 12), Possession = simulationRandom:NextInteger(40, 60), Corners = simulationRandom:NextInteger(1, 7), Fouls = simulationRandom:NextInteger(2, 10) }, Away = {}, PlayerRatings = {} }
+		local scoreHome = { Value = scoreFor }
+		local scoreAway = { Value = scoreAgainst }
+		local simulatedSession = { MatchId = "quick_sim:" .. pendingId, World = { HomeScore = scoreHome, AwayScore = scoreAway }, Stats = { Serialize = function() return stats end }, Clock = { Payload = function() return { GameSeconds = 5400 } end }, Ended = true, CampaignAscension = { PendingId = pendingId, SeasonId = progress.PendingMatch.SeasonId, FixtureId = fixture.FixtureId, DivisionId = fixture.DivisionId, Mode = mode, Placement = false, Mastery = false }, CampaignManager = {} }
+		local payload = self:CommitResult(player, simulatedSession)
+		return payload ~= nil, payload and "Club League fixture simulated." or "Quick Sim could not be committed.", payload and self:GetCampaignState(player) or nil
+	end
 	return self:_launchPending(player, profile, progress, fixture)
 end
 
 function Service:BuildPendingRuntime(player: Player, pendingId: string): (boolean, string, any?)
 	local profile, progress = self:_profile(player)
 	local pending = progress and progress.PendingMatch
-	if not profile or type(pending) ~= "table" then return false, "No pending Ascension match exists.", nil end
-	if type(pendingId) ~= "string" or #pendingId > 96 or pending.PendingId ~= pendingId then return false, "Pending Ascension match does not match this server.", nil end
-	if pending.ResultState == "Committed" or (tonumber(pending.ExpiresAt) or 0) < os.time() then return false, "Pending Ascension match expired.", nil end
+	if not profile or type(pending) ~= "table" then return false, "No pending Club League match exists.", nil end
+	if type(pendingId) ~= "string" or #pendingId > 96 or pending.PendingId ~= pendingId then return false, "Pending Club League match does not match this server.", nil end
+	if pending.ResultState == "Committed" or (tonumber(pending.ExpiresAt) or 0) < os.time() then return false, "Pending Club League match expired.", nil end
 	local fixture = nil
 	if pending.Placement then
 		fixture = progress.Placement.Fixture
@@ -615,13 +675,13 @@ function Service:BuildPendingRuntime(player: Player, pendingId: string): (boolea
 		for _, value in active and active.Fixtures or {} do if value.FixtureId == pending.FixtureId then fixture = value break end end
 	else
 		local season = progress.ActiveSeason
-		if not season or season.SeasonId ~= pending.SeasonId then return false, "Ascension season changed before launch.", nil end
+		if not season or season.SeasonId ~= pending.SeasonId then return false, "Club League season changed before launch.", nil end
 		for _, value in season.LeagueFixtures or {} do if value.FixtureId == pending.FixtureId then fixture = value break end end
 		for _, value in season.RecoveryFixtures or {} do if value.FixtureId == pending.FixtureId then fixture = value break end end
 		if season.PromotionFinal and season.PromotionFinal.FixtureId == pending.FixtureId then fixture = season.PromotionFinal end
 	end
-	if not fixture or fixture.Played then return false, "Ascension fixture is no longer available.", nil end
-	if fixture.OpponentTeamId ~= pending.SetupSnapshot.OpponentTeamId then return false, "Ascension fixture validation failed.", nil end
+	if not fixture or fixture.Played then return false, "Club League fixture is no longer available.", nil end
+	if fixture.OpponentTeamId ~= pending.SetupSnapshot.OpponentTeamId then return false, "Club League fixture validation failed.", nil end
 	local ready, message, homeRoster = self:_readyRoster(player)
 	if not ready then return false, message, nil end
 	local awayRoster = TeamDatabase.GetRoster(fixture.OpponentTeamId)
@@ -638,20 +698,29 @@ function Service:BuildPendingRuntime(player: Player, pendingId: string): (boolea
 		Completed = true, CampaignAscension = true, AscensionPendingId = pending.PendingId,
 		AscensionSeasonId = pending.SeasonId, AscensionFixtureId = pending.FixtureId, AscensionDivisionId = pending.DivisionId,
 		AscensionMode = pending.Mode, AscensionObjective = fixture.ObjectiveTitle, WatchMode = pending.Mode == "Manage",
-		TeamTactics = copy(profile.TeamTactics), RequireWinner = fixture.IsPromotionFinal == true,
+		TeamTactics = copy(profile.TeamTactics), RequireWinner = fixture.IsPromotionFinal == true or fixture.IsRecovery == true,
+		ExtraTime = fixture.IsPromotionFinal == true or fixture.IsRecovery == true, Penalties = fixture.IsPromotionFinal == true or fixture.IsRecovery == true,
+		ManualPenaltyDecider = fixture.IsPromotionFinal == true or fixture.IsRecovery == true,
 		HomeFormation = homeRoster.Formation, AwayFormation = awayRoster.Formation,
 		AwayTactics = opponentTactics, AscensionOpponentTactics = opponentTactics, OpponentScouting = opponentScouting,
 		AscensionPromotionFinal = fixture.IsPromotionFinal == true,
+		CompetitionId = "club_league", CompetitionRunId = pending.SeasonId, CompetitionStage = fixture.IsPromotionFinal and "promotion_playoff" or fixture.IsRecovery and "survival_playoff" or "league",
+		CompetitionFixtureId = pending.FixtureId, TeamType = "Club", PresentationTheme = "club_league", ResultDestination = "CampaignProgress",
+		StartingHalf = pending.SetupSnapshot.StartingHalf, StartingGameSeconds = pending.SetupSnapshot.StartingGameSeconds,
+		StartingHomeScore = pending.SetupSnapshot.StartingHomeScore, StartingAwayScore = pending.SetupSnapshot.StartingAwayScore,
+		KeyMomentsScenario = pending.Mode == "KeyMoments" and { Id = pending.SetupSnapshot.KeyMomentsScenarioId, Objective = pending.SetupSnapshot.ScenarioObjective, TimeRemaining = pending.SetupSnapshot.ScenarioTimeRemaining, PossessionSide = pending.SetupSnapshot.PossessionSide, RestartType = pending.SetupSnapshot.RestartType, ControlledPlayer = pending.SetupSnapshot.ControlledPlayer } or nil,
+		ScenarioObjective = pending.SetupSnapshot.ScenarioObjective, ScenarioTimeRemaining = pending.SetupSnapshot.ScenarioTimeRemaining,
+		PossessionSide = pending.SetupSnapshot.PossessionSide, RestartType = pending.SetupSnapshot.RestartType, ControlledPlayer = pending.SetupSnapshot.ControlledPlayer,
 		NoPrematch = false, StadiumAscensionLevel = progress.Facilities.stadium,
 	}
 	if fixture.CounterPlanApplied and progress.Facilities.tactical_lab >= 3 then setup.AscensionCounterPlan = fixture.CounterTactic end
-	return true, "Ascension fixture validated.", { Setup = setup, HomeRoster = homeRoster, AwayRoster = awayRoster, Pending = copy(pending), Fixture = copy(fixture) }
+	return true, "Club League fixture validated.", { Setup = setup, HomeRoster = homeRoster, AwayRoster = awayRoster, Pending = copy(pending), Fixture = copy(fixture) }
 end
 
 function Service:AttachRuntime(player: Player, session: any, pendingId: string): (boolean, string)
 	local profile, progress = self:_profile(player)
 	local pending = progress and progress.PendingMatch
-	if not profile or type(pending) ~= "table" or pending.PendingId ~= pendingId then return false, "Pending Ascension match changed." end
+	if not profile or type(pending) ~= "table" or pending.PendingId ~= pendingId then return false, "Pending Club League match changed." end
 	session.CampaignAscension = { PendingId = pending.PendingId, SeasonId = pending.SeasonId, FixtureId = pending.FixtureId, DivisionId = pending.DivisionId, Mode = pending.Mode, Placement = pending.Placement, Mastery = pending.Mastery }
 	session.CampaignManager = {
 		Total = 0, FirstHalfInteractions = 0, SecondHalfInteractions = 0, UniqueCategories = {},
@@ -660,12 +729,12 @@ function Service:AttachRuntime(player: Player, session: any, pendingId: string):
 		FirstHalfGoalDifference = 0, CurrentFormation = session.Setup.HomeFormation or session.Setup.Formation,
 		CurrentMentality = session.Setup.TeamTactics and session.Setup.TeamTactics.Identity or "Balanced",
 	}
-	session.OnBeforeResult = function(ended: any)
+	MatchResultPipeline.AddBefore(session, "club_league", function(ended: any)
 		local reward = self:CommitResult(player, ended)
 		return reward and { [player.UserId] = reward } or {}
-	end
-	session.OnCompleted = function(ended: any) self:CommitResult(player, ended) end
-	return true, "Ascension runtime attached."
+	end)
+	MatchResultPipeline.AddCompleted(session, "club_league", function(ended: any) self:CommitResult(player, ended) end)
+	return true, "Club League runtime attached."
 end
 
 function Service:_fixtureForPending(progress: any, pending: any): (any?, any?)
@@ -723,6 +792,47 @@ function Service:CommitResult(player: Player, session: any): any?
 
 	local rewardOk, breakdown = RewardService.GrantMatch(player, profile, season, fixture, result, objectiveCompleted, managerQualified, self.Progression, pending.PendingId)
 	if not rewardOk then return finish(nil) end
+	local dynasty = type(profile.ClubDynasty) == "table" and profile.ClubDynasty or nil
+	local recordsReceiptKey = "club_records:" .. ledgerKey
+	local updateClubRecords = dynasty and type(dynasty.ResultLedger) == "table" and dynasty.ResultLedger[recordsReceiptKey] == nil
+	if updateClubRecords then dynasty.ResultLedger[recordsReceiptKey] = { CommittedAt = os.time(), Type = "ClubRecords" } end
+	local records = dynasty and dynasty.ClubRecords
+	if updateClubRecords and type(records) == "table" then
+		records.Matches = (tonumber(records.Matches) or 0) + 1
+		records.Wins = (tonumber(records.Wins) or 0) + (result == "Win" and 1 or 0)
+		records.Draws = (tonumber(records.Draws) or 0) + (result == "Draw" and 1 or 0)
+		records.Losses = (tonumber(records.Losses) or 0) + (result == "Loss" and 1 or 0)
+		records.GoalsFor = (tonumber(records.GoalsFor) or 0) + scoreFor
+		records.GoalsAgainst = (tonumber(records.GoalsAgainst) or 0) + scoreAgainst
+		records.CleanSheets = (tonumber(records.CleanSheets) or 0) + (scoreAgainst == 0 and 1 or 0)
+		records.CurrentWinningRun = result == "Win" and (tonumber(records.CurrentWinningRun) or 0) + 1 or 0
+		records.LongestWinningRun = math.max(tonumber(records.LongestWinningRun) or 0, records.CurrentWinningRun)
+		records.CurrentUnbeatenRun = result ~= "Loss" and (tonumber(records.CurrentUnbeatenRun) or 0) + 1 or 0
+		records.LongestUnbeatenRun = math.max(tonumber(records.LongestUnbeatenRun) or 0, records.CurrentUnbeatenRun)
+		local margin = scoreFor - scoreAgainst
+		if margin > 0 and (type(records.BiggestWin) ~= "table" or margin > (tonumber(records.BiggestWin.Margin) or 0)) then records.BiggestWin = { Opponent = fixture.OpponentTeamName, Score = tostring(scoreFor) .. "-" .. tostring(scoreAgainst), Margin = margin, At = os.time() } end
+		if margin < 0 and (type(records.BiggestLoss) ~= "table" or -margin > (tonumber(records.BiggestLoss.Margin) or 0)) then records.BiggestLoss = { Opponent = fixture.OpponentTeamName, Score = tostring(scoreFor) .. "-" .. tostring(scoreAgainst), Margin = -margin, At = os.time() } end
+		MatchResultPipeline.UpdateClubPlayerRecords(records, stats, "Home", scoreAgainst == 0)
+	end
+	if updateClubRecords then
+		profile.PlayabilityProgress = type(profile.PlayabilityProgress) == "table" and profile.PlayabilityProgress or {}
+		local playability = profile.PlayabilityProgress
+		playability.CompletedClubLeagueMatches = math.max(0, math.floor(tonumber(playability.CompletedClubLeagueMatches) or 0)) + 1
+		playability.FirstClubLeagueMatchCompleted = true
+		if playability.CompletedClubLeagueMatches >= 3 then playability.CompeteUnlocked = true end
+	end
+	local rivalry = dynasty and dynasty.Rivalry
+	if updateClubRecords and type(rivalry) == "table" and rivalry.ClubId == fixture.OpponentTeamId then
+		rivalry.Matches = (tonumber(rivalry.Matches) or 0) + 1
+		rivalry.Wins = (tonumber(rivalry.Wins) or 0) + (result == "Win" and 1 or 0)
+		rivalry.Draws = (tonumber(rivalry.Draws) or 0) + (result == "Draw" and 1 or 0)
+		rivalry.Losses = (tonumber(rivalry.Losses) or 0) + (result == "Loss" and 1 or 0)
+		rivalry.GoalsFor = (tonumber(rivalry.GoalsFor) or 0) + scoreFor
+		rivalry.GoalsAgainst = (tonumber(rivalry.GoalsAgainst) or 0) + scoreAgainst
+		rivalry.CurrentStreak = result == "Win" and (tonumber(rivalry.CurrentStreak) or 0) + 1 or result == "Loss" and math.min(-1, (tonumber(rivalry.CurrentStreak) or 0) - 1) or 0
+		local rivalryMargin = scoreFor - scoreAgainst
+		if rivalryMargin > 0 and (type(rivalry.BiggestWin) ~= "table" or rivalryMargin > (tonumber(rivalry.BiggestWin.Margin) or 0)) then rivalry.BiggestWin = { Score = tostring(scoreFor) .. "-" .. tostring(scoreAgainst), Margin = rivalryMargin, At = os.time() } end
+	end
 	fixture.Result = result
 	fixture.HomeScore = scoreFor
 	fixture.AwayScore = scoreAgainst
@@ -755,13 +865,17 @@ function Service:CommitResult(player: Player, session: any): any?
 		season.Losses += result == "Loss" and 1 or 0
 		season.GoalsFor += scoreFor
 		season.GoalsAgainst += scoreAgainst
+		if not fixture.IsRecovery and season.LeagueTable then
+			ClubLeagueTable.CommitMatchday(season.LeagueTable, fixture.Index, season.UserClubId, scoreFor, scoreAgainst)
+			season.LeaguePosition = ClubLeagueTable.Position(season.LeagueTable, season.UserClubId)
+		end
 	else
 		fixture.Played = result == "Win" or season.PromotionFinalAttempts >= Config.MaximumPromotionAttempts
 	end
 	if pending.Mode == "Manage" then season.ManagerMatches += 1 else season.ManualMatches += 1 end
 	self:_advanceSeason(player, profile, progress, season, fixture, result)
 	local payload = {
-		Title = result == "Win" and "ASCENSION VICTORY" or result == "Draw" and "ASCENSION DRAW" or "ASCENSION DEFEAT",
+		Title = result == "Win" and "CLUB LEAGUE VICTORY" or result == "Draw" and "CLUB LEAGUE DRAW" or "CLUB LEAGUE DEFEAT",
 		CampaignAscension = true, Result = result, Division = Config.GetDivision(season.DivisionId).Name,
 		Opponent = fixture.OpponentTeamName, Home = scoreFor, Away = scoreAgainst, LeaguePoints = points,
 		SeasonPoints = season.Points, Stars = stars, SeasonStars = season.Stars, RewardBreakdown = breakdown,
@@ -795,6 +909,7 @@ function Service:CommitResult(player: Player, session: any): any?
 			})
 		end
 		analytics(player, "ascension_fixture_completed", { Division = season.DivisionId, Mode = pending.Mode, Result = result, Stars = season.Stars, Objective = fixture.ObjectiveId })
+		analytics(player, "club_league_fixture_completed", { Division = season.DivisionId, Mode = pending.Mode, Result = result, Stars = season.Stars })
 	end
 	return finish(payload)
 end
@@ -810,7 +925,7 @@ function Service:_commitPlacement(player: Player, profile: any, progress: any, p
 	assigned = math.clamp(math.max(assigned, progress.HighestUnlockedDivision), 1, #Config.Divisions)
 	local division = Config.GetDivision(assigned)
 	local rewardBand = Config.Divisions[1].Rewards[result]
-	local reward = self.Progression:GrantMatchRewards(player, { Title = "ASCENSION PLACEMENT", Coins = rewardBand.Coins, XP = rewardBand.XP, TransactionId = "ascension:placement:" .. pending.PendingId })
+	local reward = self.Progression:GrantMatchRewards(player, { Title = "CLUB LEAGUE PLACEMENT", Coins = rewardBand.Coins, XP = rewardBand.XP, TransactionId = "ascension:placement:" .. pending.PendingId })
 	if not reward then return nil end
 	fixture.Played = true fixture.Result = result fixture.HomeScore = scoreFor fixture.AwayScore = scoreAgainst fixture.MatchId = ledgerKey fixture.PlayedAt = os.time()
 	progress.Placement.Completed = true
@@ -864,20 +979,51 @@ function Service:_advanceSeason(player: Player, profile: any, progress: any, sea
 			season.Status = "PromotionFinal"
 		end
 	elseif fixture.IsRecovery then
-		local played = 0
-		for _, value in season.RecoveryFixtures do if value.Played then played += 1 end end
-		if season.RecoveryPoints >= Config.RecoveryThreshold then season.Status = "PromotionFinal"
-		elseif played >= Config.RecoveryFixtureCount then season.Status = "Failed" self:_completeSeason(player, profile, progress, season, false) end
+		local division = Config.GetDivision(season.DivisionId)
+		if result == "Win" or division.Index == 1 then
+			season.Status = "Retained"
+		else
+			season.Status = "Relegated"
+			season.Relegated = true
+			progress.HighestUnlockedDivision = math.max(1, division.Index - 1)
+		end
+		self:_completeSeason(player, profile, progress, season, false)
 	elseif season.LeagueFixturesCompleted >= Config.LeagueFixtureCount then
-		if season.Points >= Config.PromotionThreshold then
+		local division = Config.GetDivision(season.DivisionId)
+		local position = season.LeagueTable and ClubLeagueTable.Position(season.LeagueTable, season.UserClubId) or 8
+		season.LeaguePosition = position
+		season.FinalPosition = position
+		local outcome = Config.LeagueOutcome(division.Index, position)
+		if outcome == "Champion" then
+			season.Status = "Champion"
+			season.Promoted = true
+			profile.ClubDynasty = type(profile.ClubDynasty) == "table" and profile.ClubDynasty or {}
+			profile.ClubDynasty.Qualifications = type(profile.ClubDynasty.Qualifications) == "table" and profile.ClubDynasty.Qualifications or {}
+			profile.ClubDynasty.Qualifications.continental_crown = profile.ClubDynasty.Qualifications.continental_crown or { Source = "Division 1 champion", EarnedAt = os.time(), SeasonId = season.SeasonId, Consumed = false }
+			profile.ClubDynasty.Qualifications.global_club_finals = profile.ClubDynasty.Qualifications.global_club_finals or { Source = "Division 1 champion", EarnedAt = os.time(), SeasonId = season.SeasonId, Consumed = false }
+			self:_completeSeason(player, profile, progress, season, true)
+		elseif outcome == "Qualified" then
+			season.Status = "Qualified"
+			profile.ClubDynasty = type(profile.ClubDynasty) == "table" and profile.ClubDynasty or {}
+			profile.ClubDynasty.Qualifications = type(profile.ClubDynasty.Qualifications) == "table" and profile.ClubDynasty.Qualifications or {}
+			profile.ClubDynasty.Qualifications.continental_crown = profile.ClubDynasty.Qualifications.continental_crown or { Source = "Division 1 top four", EarnedAt = os.time(), SeasonId = season.SeasonId, Consumed = false }
+			self:_completeSeason(player, profile, progress, season, false)
+		elseif outcome == "Promoted" then
+			season.Status = "Promoted"
+			season.Promoted = true
+			self:_completeSeason(player, profile, progress, season, true)
+		elseif outcome == "PromotionFinal" then
 			season.Status = "PromotionFinal"
+		elseif outcome == "Retained" then
+			season.Status = "Retained"
+			self:_completeSeason(player, profile, progress, season, false)
 		else
 			season.Status = "Recovery"
 			if #season.RecoveryFixtures == 0 then
 				local ready, _, roster = self.RankedSquads:GetRoster(player)
 				season.RecoveryFixtures = SeasonGenerator.CreateRecovery(season, ready and roster.Team.teamId or nil)
 			end
-			analytics(player, "ascension_recovery_started", { Division = season.DivisionId })
+			analytics(player, "club_league_survival_started", { Division = season.DivisionId })
 		end
 	end
 	local nextFixture = currentFixture(season)
@@ -889,6 +1035,19 @@ function Service:_completeSeason(player: Player, profile: any, progress: any, se
 	if season.CompletedAt and season.CompletedAt > 0 then return end
 	season.CompletedAt = os.time()
 	local division = Config.GetDivision(season.DivisionId)
+	profile.ClubDynasty = type(profile.ClubDynasty) == "table" and profile.ClubDynasty or {}
+	local dynasty = profile.ClubDynasty
+	dynasty.Reputation = math.max(0, tonumber(dynasty.Reputation) or 0) + (promoted and 100 + division.Index * 15 or season.Status == "Qualified" and 90 or 20)
+	dynasty.ClubLevel = math.clamp(1 + math.floor(dynasty.Reputation / 250), 1, 50)
+	dynasty.ClubRecords = type(dynasty.ClubRecords) == "table" and dynasty.ClubRecords or {}
+	dynasty.ClubRecords.HighestDivision = math.max(tonumber(dynasty.ClubRecords.HighestDivision) or 1, division.Index)
+	if season.Status == "Champion" then
+		dynasty.ClubRecords.LeagueTitles = (tonumber(dynasty.ClubRecords.LeagueTitles) or 0) + 1
+		dynasty.TrophyRoom = type(dynasty.TrophyRoom) == "table" and dynasty.TrophyRoom or {}
+		local trophy = dynasty.TrophyRoom.club_league_title
+		if not trophy then dynasty.TrophyRoom.club_league_title = { TrophyInstanceId = "club_league_title:" .. season.SeasonId, TrophyId = "club_league_title", TrophyType = "LeagueTitle", CompetitionId = "club_league", WonAt = os.time(), LastWonAt = os.time(), SeasonId = season.SeasonId, LastSeasonId = season.SeasonId, DivisionId = division.Id, FinalPosition = season.FinalPosition, Count = 1 }
+		elseif trophy.LastSeasonId ~= season.SeasonId then trophy.Count = math.max(1, tonumber(trophy.Count) or 1) + 1;trophy.LastWonAt = os.time();trophy.LastSeasonId = season.SeasonId end
+	end
 	local record = progress.DivisionRecords[division.Id]
 	record.SeasonsPlayed += 1
 	record.BestPoints = math.max(record.BestPoints, season.Points)
@@ -905,12 +1064,18 @@ function Service:_completeSeason(player: Player, profile: any, progress: any, se
 	if season.PerfectSeason then record.PerfectSeasons += 1 end
 	local promotionReward = nil
 	if promoted then
+		profile.PlayabilityProgress = type(profile.PlayabilityProgress) == "table" and profile.PlayabilityProgress or {}
+		profile.PlayabilityProgress.FirstPromotionCompleted = true
 		record.Promotions += 1
-		record.Titles += 1
-		if season.ManagerMatches > 0 and season.ManualMatches == 0 then record.ManagerTitles += 1 else record.ManualTitles += 1 end
+		if season.FinalPosition == 1 then record.Titles += 1;if season.ManagerMatches > 0 and season.ManualMatches == 0 then record.ManagerTitles += 1 else record.ManualTitles += 1 end end
 		progress.HighestUnlockedDivision = math.max(progress.HighestUnlockedDivision, math.min(#Config.Divisions, division.Index + 1))
 		promotionReward = RewardService.GrantPromotion(profile, season)
 		season.PromotionReward = copy(promotionReward)
+		dynasty.TrophyRoom = type(dynasty.TrophyRoom) == "table" and dynasty.TrophyRoom or {}
+		local promotionTrophyId = "promotion:" .. division.Id
+		local promotionTrophy = dynasty.TrophyRoom[promotionTrophyId]
+		if not promotionTrophy then dynasty.TrophyRoom[promotionTrophyId] = { TrophyInstanceId = promotionTrophyId .. ":" .. season.SeasonId, TrophyId = promotionTrophyId, TrophyType = "Promotion", CompetitionId = "club_league", WonAt = os.time(), LastWonAt = os.time(), SeasonId = season.SeasonId, LastSeasonId = season.SeasonId, DivisionId = division.Id, Count = 1 }
+		elseif promotionTrophy.LastSeasonId ~= season.SeasonId then promotionTrophy.Count = math.max(1, tonumber(promotionTrophy.Count) or 1) + 1;promotionTrophy.LastWonAt = os.time();promotionTrophy.LastSeasonId = season.SeasonId end
 		local shouldGenerate = promotionReward.FirstPromotion or promotionReward.RepeatTokens >= 3
 		if shouldGenerate then
 			local choice = ScoutingService.Generate(profile, season, false)
@@ -922,8 +1087,10 @@ function Service:_completeSeason(player: Player, profile: any, progress: any, se
 		if division.Id == "voltra_masters" then progress.AscensionChampion = true progress.Mastery.Unlocked = true end
 		table.insert(progress.PendingPresentation, { Id = "promotion:" .. season.SeasonId, Type = "Promotion", Data = copy(promotionReward) })
 		analytics(player, "ascension_promoted", { Division = division.Id, Stars = season.Stars })
+		analytics(player, "promotion_earned", { Division = division.Id, Stars = season.Stars })
 	else
 		analytics(player, "ascension_season_failed", { Division = division.Id, Stars = season.Stars })
+		if season.Status == "Retained" then analytics(player, "relegation_survived", { Division = division.Id }) elseif season.Status == "Relegated" then analytics(player, "relegation_occurred", { Division = division.Id }) end
 	end
 	if progress.ActiveProject then
 		progress.ActiveProject.SeasonsCompleted += 1
@@ -959,7 +1126,7 @@ end
 function Service:_nextCTA(season: any): string
 	if season.PendingProjectUpgrade then return "CHOOSE PROJECT UPGRADE" end
 	if season.PendingPromotionChoice and season.PendingPromotionChoice.Claimed ~= true then return "CHOOSE PROMOTION PLAYER" end
-	if season.Status == "Promoted" or season.Status == "Failed" then return "RETURN TO ASCENSION" end
+	if table.find({ "Promoted", "Failed", "Retained", "Relegated", "Champion", "Qualified" }, season.Status) then return "RETURN TO CLUB" end
 	return "NEXT FIXTURE"
 end
 
@@ -1063,6 +1230,7 @@ function Service:UpgradeCampaignFacility(player: Player, facilityId: string, req
 			return false, "The facility upgrade could not be saved. No points were spent.", nil
 		end
 		analytics(player, "ascension_facility_upgraded", { Facility = facilityId, Level = data.Level })
+		analytics(player, "facility_upgraded", { Facility = facilityId, Level = data.Level })
 	end
 	return success, message, success and self:GetCampaignState(player) or data
 end
@@ -1102,7 +1270,7 @@ end
 function Service:GetCampaignHistory(player: Player): (boolean, string, any?)
 	local profile, progress = self:_profile(player)
 	if not profile then return false, "Profile unavailable.", nil end
-	return true, "Ascension history loaded.", { History = copy(progress.History), DivisionRecords = copy(progress.DivisionRecords), ProjectHistory = publicProjectHistory(progress.ProjectHistory) }
+	return true, "Club League history loaded.", { History = copy(progress.History), DivisionRecords = copy(progress.DivisionRecords), ProjectHistory = publicProjectHistory(progress.ProjectHistory) }
 end
 
 local function weekKey(): string
@@ -1212,7 +1380,7 @@ function Service:_commitMastery(player: Player, profile: any, progress: any, pen
 	local finished = nextIndex > definition.FixtureCount
 	local requiredWins = tonumber(definition.Rules.RequiredWins) or 0
 	local succeeded = finished and nextWins >= requiredWins
-	local rewardSeason = { DivisionId = Config.Divisions[6].Id, PromotionFinalAttempts = 1 }
+	local rewardSeason = { DivisionId = Config.Divisions[#Config.Divisions].Id, PromotionFinalAttempts = 1 }
 	local rewardFixture = { Mode = pending.Mode, IsPromotionFinal = false, IsRecovery = false }
 	local breakdown = RewardService.Calculate(profile, rewardSeason, rewardFixture, result, false, managerQualified)
 	local reward = self.Progression:GrantMatchRewards(player, { Title = "MASTERY FIXTURE", Coins = breakdown.PreVIPCoins, XP = breakdown.PreVIPXP, TransactionId = "ascension:mastery:fixture:" .. pending.PendingId })
@@ -1252,12 +1420,21 @@ function Service:_commitMastery(player: Player, profile: any, progress: any, pen
 			end
 			if contractReward.CosmeticId then profile.StoreOwnership.Cosmetics = profile.StoreOwnership.Cosmetics or {} if not table.find(profile.StoreOwnership.Cosmetics, contractReward.CosmeticId) then table.insert(profile.StoreOwnership.Cosmetics, contractReward.CosmeticId) end end
 			progress.Mastery.CompletedWeeks[active.WeekKey] = true
+			profile.ClubDynasty = type(profile.ClubDynasty) == "table" and profile.ClubDynasty or {}
+			local dynasty = profile.ClubDynasty
+			dynasty.TrophyRoom = type(dynasty.TrophyRoom) == "table" and dynasty.TrophyRoom or {}
+			dynasty.ClubRecords = type(dynasty.ClubRecords) == "table" and dynasty.ClubRecords or {}
+			local trophyId = "mastery:" .. active.ContractId
+			local trophy = dynasty.TrophyRoom[trophyId]
+			if not trophy then dynasty.TrophyRoom[trophyId] = { TrophyInstanceId = trophyId .. ":" .. active.WeekKey, TrophyId = trophyId, TrophyType = "ClubMastery", CompetitionId = "club_mastery", WonAt = os.time(), LastWonAt = os.time(), LastWeekKey = active.WeekKey, ContractId = active.ContractId, Count = 1 }
+			elseif trophy.LastWeekKey ~= active.WeekKey then trophy.Count = math.max(1, tonumber(trophy.Count) or 1) + 1;trophy.LastWonAt = os.time();trophy.LastWeekKey = active.WeekKey end
+			dynasty.ClubRecords.MasteryHonors = (tonumber(dynasty.ClubRecords.MasteryHonors) or 0) + 1
 		end
 		table.insert(progress.Mastery.History, 1, copy(active))
 		while #progress.Mastery.History > Config.HistoryLimit do table.remove(progress.Mastery.History) end
 		analytics(player, succeeded and "ascension_mastery_completed" or "ascension_mastery_failed", { Contract = active.ContractId, Wins = active.Wins })
 	end
-	local payload = { Title = finished and (succeeded and "MASTERY COMPLETE" or "MASTERY FAILED") or "MASTERY " .. result:upper(), CampaignAscension = true, Mastery = true, Result = result, Home = scoreFor, Away = scoreAgainst, Coins = reward.Coins + (completionCoins and completionCoins.Coins or 0), XP = reward.XP, RewardBreakdown = breakdown, Contract = active.ContractId, ContractCompleted = active.Completed, ContractSucceeded = active.Succeeded, Wins = active.Wins, RequiredWins = requiredWins, ProjectXP = completionProjectXP, FacilityPoints = completionFacilityPoints, MasteryReward = succeeded and copy(definition.Reward) or nil, NextCTA = active.Completed and "RETURN TO ASCENSION" or "NEXT MASTERY FIXTURE" }
+	local payload = { Title = finished and (succeeded and "MASTERY COMPLETE" or "MASTERY FAILED") or "MASTERY " .. result:upper(), CampaignAscension = true, Mastery = true, Result = result, Home = scoreFor, Away = scoreAgainst, Coins = reward.Coins + (completionCoins and completionCoins.Coins or 0), XP = reward.XP, RewardBreakdown = breakdown, Contract = active.ContractId, ContractCompleted = active.Completed, ContractSucceeded = active.Succeeded, Wins = active.Wins, RequiredWins = requiredWins, ProjectXP = completionProjectXP, FacilityPoints = completionFacilityPoints, MasteryReward = succeeded and copy(definition.Reward) or nil, NextCTA = active.Completed and "RETURN TO CLUB LEAGUE" or "NEXT MASTERY FIXTURE" }
 	progress.ResultLedger[ledgerKey] = { CommittedAt = os.time(), Payload = copy(payload) }
 	progress.PendingMatch = nil
 	self.Profiles:RecordMatchResult(player, "Campaign", ledgerKey, result, { Mastery = true, Contract = active.ContractId })
@@ -1274,8 +1451,9 @@ function Service:_dispatchAction(player: Player, action: string, payload: any): 
 				Division = data.CurrentDivision and data.CurrentDivision.Id or data.HighestUnlockedDivision,
 				Season = data.ActiveSeason and data.ActiveSeason.SeasonNumber or 0,
 			})
+			analytics(player, "club_page_opened", { Division = data.CurrentDivision and data.CurrentDivision.Id or data.HighestUnlockedDivision, Season = data.ActiveSeason and data.ActiveSeason.SeasonNumber or 0 })
 		end
-		return data ~= nil, data and "Ascension loaded." or "Ascension unavailable.", data
+		return data ~= nil, data and "Club League loaded." or "Club League unavailable.", data
 	elseif action == "GetCampaignEligibleProjects" then return self:GetCampaignEligibleProjects(player)
 	elseif action == "StartCampaignPlacement" then return self:StartCampaignPlacement(player, payload.Mode)
 	elseif action == "StartCampaignSeason" then return self:StartCampaignSeason(player)
@@ -1309,13 +1487,13 @@ function Service:Handle(player: Player, action: string, payload: any): (boolean,
 	local cooldown = READ_ACTIONS[action] and 0.1 or 0.45
 	if now - (playerActions[action] or 0) < cooldown then return false, "Please wait.", nil end
 	playerActions[action] = now
-	if not READ_ACTIONS[action] and self.TransactionLocks[player] then return false, "Another Ascension action is still processing.", nil end
+	if not READ_ACTIONS[action] and self.TransactionLocks[player] then return false, "Another Club League action is still processing.", nil end
 	if not READ_ACTIONS[action] then self.TransactionLocks[player] = true end
 	local ok, success, message, data = pcall(self._dispatchAction, self, player, action, payload)
 	if not READ_ACTIONS[action] then self.TransactionLocks[player] = nil end
 	if not ok then
-		warn("[VTR ASCENSION] " .. action .. " failed for " .. player.UserId .. ": " .. tostring(success))
-		return false, "Ascension could not complete that action. Please try again.", nil
+		warn("[VTR CLUB LEAGUE] " .. action .. " failed for " .. player.UserId .. ": " .. tostring(success))
+		return false, "Club League could not complete that action. Please try again.", nil
 	end
 	return success, message, data
 end

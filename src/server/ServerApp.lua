@@ -43,7 +43,9 @@ local MonetizationReceiptService = require(script.Parent.Services.MonetizationRe
 local DeveloperPackGrantService = require(script.Parent.Services.DeveloperPackGrantService)
 local RuntimeInspectorService = require(script.Parent.Services.RuntimeInspectorService)
 local CampaignAscensionService = require(script.Parent.Services.CampaignAscensionService)
+local CompetitionService = require(script.Parent.Services.CompetitionService)
 local PlayabilityAnalyticsService = require(script.Parent.Services.PlayabilityAnalyticsService)
+local TutorialProgressService = require(script.Parent.Services.TutorialProgressService)
 
 local ServerApp = {}
 
@@ -107,9 +109,11 @@ function ServerApp.Start()
 	local packs = PackService.new(profiles, inventory)
 	local playerDatabase = PlayerDatabaseService.new(inventory)
 	local matchRuntime = MatchRuntimeService.new()
+	local tutorialProgress = TutorialProgressService.new(profiles)
 	local launch = LaunchService.new(profiles, progression, publish, inventory, packs)
 	local rewards = RewardService.new(profiles, inventory)
 	local squad = SquadService.new(profiles, publish, progression)
+	launch:SetSquads(squad)
 	local transferMarket=TransferMarketService.new(profiles,inventory,squad)
 	local store = StoreService.new(profiles, inventory)
 	local rankedProfile = RankedProfileService.new(profiles, publish, progression)
@@ -119,8 +123,14 @@ function ServerApp.Start()
 	local rankedSquads=RankedSquadService.new(profiles)
 	local matchSetup = MatchSetupService.new(profiles,publish,progression,matchRuntime,rankedSquads)
 	local campaignAscension=CampaignAscensionService.new(profiles,publish,progression,inventory,rankedSquads)
+	local competition=CompetitionService.new(profiles,publish,progression,inventory,rankedSquads)
+	launch:SetTutorialProgress(tutorialProgress)
+	matchSetup:SetTutorialProgress(tutorialProgress)
+	competition:SetTutorialProgress(tutorialProgress)
 	campaignAscension:SetMatchSetup(matchSetup)
+	competition:SetMatchSetup(matchSetup)
 	matchSetup:SetCampaignAscension(campaignAscension)
+	matchSetup:SetCompetition(competition)
 	matchRuntime:SetCampaignAscension(campaignAscension)
 	matchRuntime:SetAnalytics(analytics)
 	if matchRuntime.SetPlayWinPackGrant then
@@ -174,9 +184,11 @@ function ServerApp.Start()
 		ClubIdentity = clubIdentity,
 		Onboarding = onboarding,
 		PlayerDatabase = playerDatabase,
+		TutorialProgress = tutorialProgress,
 		MatchSetup = matchSetup,
 		MatchRuntime = matchRuntime,
 		Campaign = campaignAscension,
+		ClubDynasty = competition,
 	}
 	profiles:Start()
 	analytics:Start()
@@ -339,9 +351,10 @@ function ServerApp.Start()
 	end
 	local lastMatchAction:{[Player]:number}={}
 	local campaignActions={GetCampaignState=true,GetCampaignEligibleProjects=true,StartCampaignPlacement=true,StartCampaignSeason=true,ChooseCampaignScoutingFocus=true,SelectCampaignProject=true,SkipCampaignProject=true,RetireCampaignProject=true,StartCampaignFixture=true,ResumeCampaignMatch=true,ChooseCampaignProjectUpgrade=true,GenerateCampaignPromotionChoice=true,RerollCampaignPromotionChoice=true,ChooseCampaignPromotionPlayer=true,UpgradeCampaignFacility=true,ApplyCampaignCounterPlan=true,AcknowledgeCampaignPresentation=true,GetCampaignHistory=true,GetCampaignMastery=true,StartCampaignMastery=true,StartCampaignMasteryFixture=true}
+	local competitionActions={GetClubDynastyState=true,GetCompetitionState=true,StartCompetition=true,StartCompetitionRun=true,StartCompetitionFixture=true,ResumeCompetitionMatch=true,SimulateCompetitionFixture=true,AcknowledgeCompetitionPresentation=true,ClaimCompetitionReward=true,GetTrophyRoom=true,GetAcademyIntake=true,GetAcademyState=true,GenerateAcademyIntake=true,SignAcademyPlayer=true,GetStarterTransfer=true,GetStarterTransferChoice=true,SelectStarterTransfer=true}
 	matchAction.OnServerInvoke=function(player:Player,action:any,payload:any)
-		if type(action)~="string"or#action>32 then return{Success=false,Message="Invalid match action."}end;payload=type(payload)=="table"and payload or{};local now=os.clock();if action~="GetConfig"and action~="GetRoster"and action~="GetTeams"and action~="GetWorldCup"and action~="GetRankedLeaderboards"and action~="PlayabilityTelemetry"and now-(lastMatchAction[player]or 0)<.2 then return{Success=false,Message="Please wait."}end;if action~="PlayabilityTelemetry"then lastMatchAction[player]=now end
-		local ok,success,message,data=pcall(function()if campaignActions[action]then return campaignAscension:Handle(player,action,payload)elseif action=="PlayabilityTelemetry"then local accepted=analytics:HandleClientHint(player,payload);return accepted,accepted and"Telemetry accepted."or"Telemetry rejected.",nil elseif action=="GetConfig"then local result=matchSetup:GetClientData(player);if not result and profiles.WaitForProfile then profiles:WaitForProfile(player,8);result=matchSetup:GetClientData(player)end;return result~=nil,result and"Match setup loaded."or"Match setup unavailable.",result elseif action=="GetRoster"then local result=matchSetup:GetRoster(player,payload.TeamId);return result~=nil,result and"Roster loaded."or"Unknown team.",result elseif action=="GetTeams"then local result=matchSetup:GetTeams(player,payload.Country,payload.League);return result~=nil,result and"Teams loaded."or"Invalid country or league.",result elseif action=="SaveSetup"then return matchSetup:Save(player,payload)elseif action=="StartMatch"then return matchSetup:StartMatch(player)elseif action=="WatchMatch"then return matchSetup:WatchMatch(player)elseif action=="StartShootingPractice"then return matchSetup:StartShootingPractice(player,payload) elseif action=="GetWorldCup"then return matchSetup:GetWorldCup(player)elseif action=="PrepareWorldCupTutorial"then return matchSetup:PrepareWorldCupTutorial(player)elseif action=="BeginWorldCup"then return matchSetup:BeginWorldCup(player,tostring(payload.Country or""),payload)elseif action=="ResetWorldCup"then return matchSetup:ResetWorldCup(player)elseif action=="EndWorldCup"then return matchSetup:EndWorldCup(player)elseif action=="ClaimWorldCupRewards"then return matchSetup:ClaimWorldCupRewards(player)elseif action=="ClaimWorldCupQuest"then return matchSetup:ClaimWorldCupQuest(player,tostring(payload.QuestId or ""))elseif action=="StartWorldCupMatch"then return matchSetup:StartWorldCupMatch(player,payload)elseif action=="SimulateWorldCupMatch"then return matchSetup:SimulateWorldCupMatch(player)elseif action=="SimulateRestOfWorldCup"then return matchSetup:SimulateRestOfWorldCup(player)elseif action=="JoinRankedQueue"then
+		if type(action)~="string"or#action>48 then return{Success=false,Message="Invalid match action."}end;payload=type(payload)=="table"and payload or{};local now=os.clock();if action~="GetConfig"and action~="GetRoster"and action~="GetTeams"and action~="GetWorldCup"and action~="GetRankedLeaderboards"and action~="PlayabilityTelemetry"and now-(lastMatchAction[player]or 0)<.2 then return{Success=false,Message="Please wait."}end;if action~="PlayabilityTelemetry"then lastMatchAction[player]=now end
+		local ok,success,message,data=pcall(function()if campaignActions[action]then return campaignAscension:Handle(player,action,payload)elseif competitionActions[action]then return competition:Handle(player,action,payload)elseif action=="StartClubFoundationTutorial"then return matchSetup:StartClubFoundationTutorial(player)elseif action=="PlayabilityTelemetry"then local accepted=analytics:HandleClientHint(player,payload);return accepted,accepted and"Telemetry accepted."or"Telemetry rejected.",nil elseif action=="GetConfig"then local result=matchSetup:GetClientData(player);if not result and profiles.WaitForProfile then profiles:WaitForProfile(player,8);result=matchSetup:GetClientData(player)end;return result~=nil,result and"Match setup loaded."or"Match setup unavailable.",result elseif action=="GetRoster"then local result=matchSetup:GetRoster(player,payload.TeamId);return result~=nil,result and"Roster loaded."or"Unknown team.",result elseif action=="GetTeams"then local result=matchSetup:GetTeams(player,payload.Country,payload.League);return result~=nil,result and"Teams loaded."or"Invalid country or league.",result elseif action=="SaveSetup"then return matchSetup:Save(player,payload)elseif action=="StartMatch"then return matchSetup:StartMatch(player)elseif action=="WatchMatch"then return matchSetup:WatchMatch(player)elseif action=="StartShootingPractice"then return matchSetup:StartShootingPractice(player,payload) elseif action=="GetWorldCup"then return matchSetup:GetWorldCup(player)elseif action=="PrepareWorldCupTutorial"then return matchSetup:PrepareWorldCupTutorial(player)elseif action=="BeginWorldCup"then return matchSetup:BeginWorldCup(player,tostring(payload.Country or""),payload)elseif action=="ResetWorldCup"then return matchSetup:ResetWorldCup(player)elseif action=="EndWorldCup"then return matchSetup:EndWorldCup(player)elseif action=="ClaimWorldCupRewards"then return matchSetup:ClaimWorldCupRewards(player)elseif action=="ClaimWorldCupQuest"then return matchSetup:ClaimWorldCupQuest(player,tostring(payload.QuestId or ""))elseif action=="StartWorldCupMatch"then return matchSetup:StartWorldCupMatch(player,payload)elseif action=="SimulateWorldCupMatch"then return matchSetup:SimulateWorldCupMatch(player)elseif action=="SimulateRestOfWorldCup"then return matchSetup:SimulateRestOfWorldCup(player)elseif action=="JoinRankedQueue"then
 		if player:GetAttribute("VTRInMatch")==true or (tonumber(player:GetAttribute("VTRRankedQueueLockedUntil"))or 0)>os.clock() then
 			return{Success=false,Message="Finish the current ranked match first."}
 		end
