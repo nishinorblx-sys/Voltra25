@@ -6,6 +6,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Theme = require(ReplicatedStorage.VTR.Shared.Theme)
 local UIMotionService = require(script.Parent.Parent.Services.UIMotionService)
+local WorkspaceTransition = require(script.Parent.Parent.Components.WorkspaceTransition)
 
 local NavigationController = {}
 NavigationController.__index = NavigationController
@@ -58,13 +59,22 @@ function NavigationController:RegisterPage(id: string, page: GuiObject)
 	local old = self.Pages[id]
 	if old and old ~= page then
 		event(old, "Cleanup"):Fire()
+		old:SetAttribute("VTRDestroyedEventFired", true)
+		event(old, "Destroyed"):Fire()
 		old:Destroy()
 	end
-	for _, name in {"FirstShown", "Shown", "Hidden", "Refreshed", "Updated", "Cleanup"} do event(page, name) end
+	for _, name in {"Mounted", "FirstShown", "Shown", "Hidden", "Refreshed", "Updated", "Cleanup", "Destroyed"} do event(page, name) end
 	page.Visible = false
 	setInteractive(page, false)
 	self.Pages[id] = page
 	self.RestingPositions[id] = page.Position
+	page.Destroying:Once(function()
+		if page:GetAttribute("VTRDestroyedEventFired") == true then return end
+		page:SetAttribute("VTRDestroyedEventFired", true)
+		local destroyed = page:FindFirstChild("Destroyed")
+		if destroyed and destroyed:IsA("BindableEvent") then destroyed:Fire() end
+	end)
+	event(page, "Mounted"):Fire()
 end
 
 function NavigationController:RegisterItem(id: string, item: any)
@@ -136,6 +146,9 @@ function NavigationController:Navigate(id: string)
 	local outgoing = outgoingId and self.Pages[outgoingId] or nil
 	local direction = self:_direction(outgoingId, id)
 	self.Current = id
+	local routeRoot: Instance = incoming
+	while routeRoot.Parent and routeRoot.Name ~= "Root" do routeRoot = routeRoot.Parent end
+	routeRoot:SetAttribute("VTRActiveRoute", id)
 	self.PendingTarget = id
 	self.BusyUntil = os.clock() + math.max(Theme.Animation.Page, 0.28)
 	for itemId, item in self.Items do item:SetActive(itemId == id) end
@@ -151,8 +164,8 @@ function NavigationController:Navigate(id: string)
 		if scroll then self.ScrollPositions[outgoingId] = scroll.CanvasPosition end
 		setInteractive(outgoing, false)
 		local resting = self.RestingPositions[outgoingId] or outgoing.Position
-		local target = UIMotionService.IsReduced() and resting or resting - UDim2.fromOffset(direction * 10, 0)
-		UIMotionService.Tween(outgoing, "navigation", {Position = target}, "Page", function()
+		local target = WorkspaceTransition.Outgoing(outgoing, resting, direction)
+		UIMotionService.Tween(outgoing, "workspace", {Position = target}, "Page", function()
 			if transitionId ~= self.TransitionId or outgoing == self.Pages[self.Current] then return end
 			outgoing.Position = resting
 			self:HidePage(outgoingId)
@@ -160,14 +173,12 @@ function NavigationController:Navigate(id: string)
 	end
 
 	local resting = self.RestingPositions[id] or incoming.Position
-	UIMotionService.CancelAll(incoming)
-	incoming.Visible = true
+	WorkspaceTransition.Incoming(incoming, resting, direction)
 	setInteractive(incoming, true)
-	if not UIMotionService.IsReduced() then incoming.Position = resting + UDim2.fromOffset(direction * Theme.Animation.PageOffset, 0) end
 	local saved = self.ScrollPositions[id]
 	local incomingScroll = scrollFor(incoming)
 	if incomingScroll and saved then incomingScroll.CanvasPosition = saved end
-	UIMotionService.Tween(incoming, "navigation", {Position = resting}, "Page", function(completed)
+	WorkspaceTransition.Play(incoming, resting, function(completed)
 		if not completed or transitionId ~= self.TransitionId or self.Current ~= id then return end
 		self.BusyUntil = 0
 		self.PendingTarget = nil
