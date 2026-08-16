@@ -46,14 +46,12 @@ local function insetValues(): (number, number, number, number)
 	return top, bottom, left, right
 end
 
-function Service.GetProfile(root: Instance?): Profile
-	local size = viewport()
-	local safeTop, safeBottom, safeLeft, safeRight = insetValues()
+local function resolveProfile(size: Vector2, safeTop: number, safeBottom: number, safeLeft: number, safeRight: number, isTouch: boolean, isGamepad: boolean): Profile
 	local usable = Vector2.new(math.max(1, size.X - safeLeft - safeRight), math.max(1, size.Y - safeTop - safeBottom))
 	local portrait = usable.Y >= usable.X
 	local phonePortrait = usable.X < 600 and portrait
 	local phoneLandscape = usable.Y < 600 and usable.X > usable.Y
-	local tablet = not phonePortrait and not phoneLandscape and usable.X < 1024
+	local tablet = not phonePortrait and not phoneLandscape and usable.X < 1100
 	local wide = usable.X >= 1440
 	local name = if phonePortrait then "PhonePortrait" elseif phoneLandscape then "PhoneLandscape" elseif tablet and portrait then "TabletPortrait" elseif tablet then "TabletLandscape" elseif wide then "WideDesktop" else "Desktop"
 	local navigationMode = if phonePortrait or phoneLandscape then "Bottom" elseif tablet then "Rail" else "Dock"
@@ -72,8 +70,8 @@ function Service.GetProfile(root: Instance?): Profile
 		SafeLeft = safeLeft,
 		SafeRight = safeRight,
 		Orientation = portrait and "Portrait" or "Landscape",
-		IsTouch = UserInputService.TouchEnabled,
-		IsGamepad = UserInputService.GamepadEnabled,
+		IsTouch = isTouch,
+		IsGamepad = isGamepad,
 		IsNarrow = usable.X < 980,
 		IsPortrait = portrait,
 		NavigationMode = navigationMode,
@@ -85,6 +83,17 @@ function Service.GetProfile(root: Instance?): Profile
 		ColumnCount = columns,
 		MinTouchTarget = phonePortrait and 44 or phoneLandscape and 42 or 36,
 	}
+end
+
+function Service.ResolveProfile(size: Vector2, isTouch: boolean?, isGamepad: boolean?, safeInsets: any?): Profile
+	local safe = type(safeInsets) == "table" and safeInsets or {}
+	return resolveProfile(size, tonumber(safe.Top) or 0, tonumber(safe.Bottom) or 0, tonumber(safe.Left) or 0, tonumber(safe.Right) or 0, isTouch == true, isGamepad == true)
+end
+
+function Service.GetProfile(root: Instance?): Profile
+	local size = viewport()
+	local safeTop, safeBottom, safeLeft, safeRight = insetValues()
+	return resolveProfile(size, safeTop, safeBottom, safeLeft, safeRight, UserInputService.TouchEnabled, UserInputService.GamepadEnabled)
 end
 
 function Service.ApplyAttributes(root: Instance, profile: Profile?)

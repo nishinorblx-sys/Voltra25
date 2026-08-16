@@ -141,6 +141,12 @@ function Service.Tween(instance: Instance, channel: string, goals: {[string]: an
 	end
 	bindCleanup(instance)
 	cancelEntry(instance, channel)
+	local info = tweenInfo(preset, duration)
+	if info.Time <= 0 then
+		for property, value in goals do pcall(function() (instance :: any)[property] = value end) end
+		if callback then task.defer(callback, true) end
+		return nil
+	end
 	if activeTweenCount >= Theme.Nexus.MaxConcurrentTweens then
 		for property, value in goals do pcall(function() (instance :: any)[property] = value end) end
 		if callback then task.defer(callback, true) end
@@ -151,7 +157,7 @@ function Service.Tween(instance: Instance, channel: string, goals: {[string]: an
 		channels = {}
 		registry[instance] = channels
 	end
-	local tween = TweenService:Create(instance, tweenInfo(preset, duration), goals)
+	local tween = TweenService:Create(instance, info, goals)
 	channels[channel] = tween
 	activeTweens[tween] = true
 	activeTweenCount += 1

@@ -11,7 +11,7 @@ local Config = {
 	},
 	Breakpoints = {
 		Phone = 620,
-		Tablet = 980,
+		Tablet = 1100,
 		Wide = 1500,
 	},
 	RouteMotifs = {
