@@ -81,10 +81,11 @@ function Metrics.IconMetric(icon: string, value: string, caption: string, accent
 	return root
 end
 
-function Metrics.StatusChip(textValue: string, kind: string?): Frame
+function Metrics.StatusChip(textValue: string, kind: string?, zIndex: number?): Frame
 	local color = kind == "Critical" and Theme.Colors.Critical or kind == "Info" and Theme.Colors.DiagnosticCyan or kind == "Warning" and Theme.Colors.Warning or Theme.Colors.SignalGreen
-	local root = Surface.HexDataCell({Name = "StatusChip", Size = UDim2.fromOffset(116, 26), Accent = color, Transparency = .2})
-	label(root, string.upper(textValue), Theme.Type.Micro, color, Theme.Fonts.Strong)
+	local root = Surface.HexDataCell({Name = "StatusChip", Size = UDim2.fromOffset(116, 26), Accent = color, Transparency = .2, ZIndex = zIndex})
+	local value = label(root, string.upper(textValue), Theme.Type.Micro, color, Theme.Fonts.Strong)
+	value.ZIndex = root.ZIndex + 1
 	return root
 end
 

@@ -3,6 +3,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Theme = require(ReplicatedStorage.VTR.Shared.Theme)
 local UIMotionService = require(script.Parent.Parent.Services.UIMotionService)
+local Telemetry = require(script.Parent.NexusTelemetry)
 
 local LoadingScreen = {}
 
@@ -14,6 +15,23 @@ function LoadingScreen.new(parent: Instance, statusText: string?): Frame
 	group.Size = UDim2.fromScale(1, 1)
 	group.ZIndex = 100
 	group.Parent = parent
+	local topRail = Telemetry.TelemetryLine(Theme.Colors.DiagnosticCyan)
+	topRail.Position = UDim2.fromScale(.08, .12)
+	topRail.Size = UDim2.fromScale(.84, 0)
+	topRail.ZIndex = 101
+	topRail.Parent = group
+	local routeCode = Instance.new("TextLabel")
+	routeCode.BackgroundTransparency = 1
+	routeCode.Position = UDim2.fromScale(.08, .135)
+	routeCode.Size = UDim2.fromScale(.84, .04)
+	routeCode.Text = "NEXUS//BOOT  •  PROFILE LINK  •  CLUB NETWORK  •  MATCH SYSTEM"
+	routeCode.TextColor3 = Theme.Colors.DiagnosticCyan
+	routeCode.TextSize = Theme.Type.Micro
+	routeCode.Font = Theme.Fonts.Strong
+	routeCode.TextTransparency = .38
+	routeCode.TextXAlignment = Enum.TextXAlignment.Left
+	routeCode.ZIndex = 101
+	routeCode.Parent = group
 	local logo = Instance.new("ImageLabel")
 	logo.Name = "Logo"
 	logo.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -35,7 +53,7 @@ function LoadingScreen.new(parent: Instance, statusText: string?): Frame
 	title.BackgroundTransparency = 1
 	title.Position = UDim2.fromScale(0.5, 0.515)
 	title.Size = UDim2.fromOffset(320, 28)
-	title.Text = "VOLTRA"
+	title.Text = "VOLTRA NEXUS"
 	title.TextColor3 = Theme.Colors.White
 	title.TextSize = 20
 	title.Font = Theme.Fonts.Display
@@ -49,7 +67,7 @@ function LoadingScreen.new(parent: Instance, statusText: string?): Frame
 	status.Size = UDim2.fromOffset(360, 28)
 	status.Text = statusText or "CONNECTING TO VOLTRA SERVICES"
 	status.TextColor3 = Theme.Colors.Muted
-	status.TextSize = 9
+	status.TextSize = Theme.Type.Caption
 	status.Font = Theme.Fonts.Strong
 	status.ZIndex = 101
 	status.Parent = group

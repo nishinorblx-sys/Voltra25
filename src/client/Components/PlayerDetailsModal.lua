@@ -5,10 +5,12 @@ local GuiService = game:GetService("GuiService")
 
 local Theme = require(ReplicatedStorage.VTR.Shared.Theme)
 local Button = require(script.Parent.Button)
-local Panel = require(script.Parent.Panel)
+local NexusSurface = require(script.Parent.NexusSurface)
+local NexusMetrics = require(script.Parent.NexusMetrics)
 local RadarChart = require(script.Parent.RadarChart)
 local AvatarPortraitGenerator = require(script.Parent.Parent.Services.PlayerPortraitService)
 local UIMotionService = require(script.Parent.Parent.Services.UIMotionService)
+local ResponsiveLayoutService = require(script.Parent.Parent.Services.ResponsiveLayoutService)
 
 local PlayerDetailsModal = {}
 
@@ -91,7 +93,7 @@ local function readable(key: string): string
 end
 
 local function statGroup(parent: Instance, title: string, keys: { string }, stats: any, order: number)
-	local group = Panel.new({ Name = title, Size = UDim2.new(0.5, -7, 0, 32 + #keys * 26) })
+	local group = NexusSurface.CutCornerSurface({ Name = title, Size = UDim2.new(0.5, -7, 0, 32 + #keys * 26), Accent = Theme.Colors.DiagnosticCyan })
 	group.LayoutOrder = order
 	group.Parent = parent
 	label(group, title, UDim2.fromOffset(12, 6), UDim2.new(1, -24, 0, 20), 9, Theme.Colors.Electric, Theme.Fonts.Strong)
@@ -137,7 +139,7 @@ function PlayerDetailsModal.open(root: Frame, data: any)
 	shield.ZIndex=140
 	shield.Parent=overlay
 
-	local modal = Panel.new({ Name = "PlayerDetails", Size = UDim2.fromOffset(1040, 620), ClipsDescendants = false })
+	local modal = NexusSurface.GlassTelemetrySurface({ Name = "PlayerDetails", Size = ResponsiveLayoutService.ModalSize(root, 1040, 620), ClipsDescendants = false, Accent = Theme.Colors.DiagnosticCyan, ZIndex = 141 })
 	modal.AnchorPoint = Vector2.new(0.5, 0.5)
 	modal.Position = UDim2.fromScale(0.5, 0.5)
 	modal.ZIndex = 141
@@ -150,7 +152,7 @@ function PlayerDetailsModal.open(root: Frame, data: any)
 	UIMotionService.Tween(modalScale, "entrance", {Scale = 1}, "Modal")
 	local constraint = Instance.new("UISizeConstraint")
 	constraint.MaxSize = Vector2.new(1040, 620)
-	constraint.MinSize = Vector2.new(760, 520)
+	constraint.MinSize = Vector2.new(320, 460)
 	constraint.Parent = modal
 
 	local closing = false
@@ -176,9 +178,14 @@ function PlayerDetailsModal.open(root: Frame, data: any)
 	closeButton.Position = UDim2.new(1, -144, 0, 24)
 	closeButton.ZIndex = 143
 	closeButton.Parent = modal
+	local liveStatus = NexusMetrics.StatusChip("LIVE PLAYER DATA", "Info", 143)
+	liveStatus.Position = UDim2.new(1, -278, 0, 30)
+	liveStatus.ZIndex = 143
+	liveStatus.Parent = modal
 
 	local left = Instance.new("Frame")
 	left.BackgroundTransparency = 1
+	left.ClipsDescendants = true
 	left.Position = UDim2.fromOffset(24, 104)
 	left.Size = UDim2.fromOffset(300, 492)
 	left.ZIndex = 142
@@ -225,7 +232,7 @@ function PlayerDetailsModal.open(root: Frame, data: any)
 	if isGoalkeeper then
 		for index, item in GK_MAIN_ORDER do
 			local value = (data.detailedStats and data.detailedStats[item.Key]) or data[item.Key] or 0
-			local chip = Panel.new({ Name = item.Label })
+			local chip = NexusSurface.HexDataCell({ Name = item.Label, Accent = Theme.Colors.DiagnosticCyan })
 			chip.LayoutOrder = index
 			chip.Parent = mainHolder
 			label(chip, tostring(value), UDim2.fromOffset(0, 7), UDim2.new(1, 0, 0, 28), 19, statColor(value), Theme.Fonts.Display).TextXAlignment = Enum.TextXAlignment.Center
@@ -234,7 +241,7 @@ function PlayerDetailsModal.open(root: Frame, data: any)
 	else
 	for index, key in MAIN_ORDER do
 		local value = data.mainStats[key]
-		local chip = Panel.new({ Name = key })
+		local chip = NexusSurface.HexDataCell({ Name = key, Accent = Theme.Colors.DiagnosticCyan })
 		chip.LayoutOrder = index
 		chip.Parent = mainHolder
 		label(chip, tostring(value), UDim2.fromOffset(0, 7), UDim2.new(1, 0, 0, 28), 19, statColor(value), Theme.Fonts.Display).TextXAlignment = Enum.TextXAlignment.Center
@@ -257,6 +264,41 @@ function PlayerDetailsModal.open(root: Frame, data: any)
 	rootLayout.Padding = UDim.new(0, 12)
 	rootLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	rootLayout.Parent = right
+	ResponsiveLayoutService.BindToRootAttributes(modal, function(profile)
+		modal.Size = ResponsiveLayoutService.ModalSize(root, 1040, 620)
+		local narrow = profile.UsableSize.X < 720
+		if narrow then
+			constraint.MinSize = Vector2.new(300, 460)
+			left.Position = UDim2.fromOffset(16, 102)
+			left.Size = UDim2.new(1, -32, 0, 220)
+			portrait.Size = UDim2.fromOffset(math.min(300, math.max(160, modal.AbsoluteSize.X - 48)), 150)
+			radarFrame.Visible = false
+			right.Position = UDim2.fromOffset(16, 334)
+			right.Size = UDim2.new(1, -32, 1, -350)
+			mainHolder.Size = UDim2.new(1, -8, 0, 124)
+			mainLayout.CellSize = UDim2.new(1/3, -6, 0, 58)
+			mainLayout.CellPadding = UDim2.fromOffset(7, 6)
+			contentLayout.CellSize = UDim2.new(1, 0, 0, 190)
+			liveStatus.Visible = false
+			closeButton.Position = UDim2.new(1, -112, 0, 22)
+			closeButton.Size = UDim2.fromOffset(94, 38)
+		else
+			constraint.MinSize = Vector2.new(760, 520)
+			left.Position = UDim2.fromOffset(24, 104)
+			left.Size = UDim2.fromOffset(300, 492)
+			portrait.Size = UDim2.fromOffset(300, 150)
+			radarFrame.Visible = true
+			right.Position = UDim2.fromOffset(342, 104)
+			right.Size = UDim2.new(1, -366, 1, -128)
+			mainHolder.Size = UDim2.new(1, -8, 0, 62)
+			mainLayout.CellSize = UDim2.new(1 / (isGoalkeeper and 5 or 6), -7, 0, 58)
+			mainLayout.CellPadding = UDim2.fromOffset(7, 0)
+			contentLayout.CellSize = UDim2.new(.5, -7, 0, 190)
+			liveStatus.Visible = true
+			closeButton.Position = UDim2.new(1, -144, 0, 24)
+			closeButton.Size = UDim2.fromOffset(120, 38)
+		end
+	end)
 	task.defer(function() GuiService.SelectedObject = nil end)
 end
 

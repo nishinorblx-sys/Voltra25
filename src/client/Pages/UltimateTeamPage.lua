@@ -35,6 +35,11 @@ local AIBehaviorTuningConfig=require(ReplicatedStorage.VTR.Shared.AIBehaviorTuni
 local QuickSellValueConfig=require(ReplicatedStorage.VTR.Shared.QuickSellValueConfig)
 local PlayabilityUnlockConfig=require(ReplicatedStorage.VTR.Shared.PlayabilityUnlockConfig)
 local AIPlayerInstructionConfig=require(ReplicatedStorage.VTR.Shared.AIPlayerInstructionConfig)
+local NexusSurface=require(script.Parent.Parent.Components.NexusSurface)
+local NexusMetrics=require(script.Parent.Parent.Components.NexusMetrics)
+local ContextActionRail=require(script.Parent.Parent.Components.ContextActionRail)
+local ResponsiveLayoutService=require(script.Parent.Parent.Services.ResponsiveLayoutService)
+local WorkspaceLifecycle=require(script.Parent.Parent.Services.WorkspaceLifecycle)
 
 local UltimateTeamPage={}
 local TABS={"Starting XI","Packs","Bench","Reserves","Club","Customize"}
@@ -492,7 +497,9 @@ local function createCelebrationViewport(parent:Instance,celebrationId:string,po
 end
 
 function UltimateTeamPage.new(context:any):Frame
-	local group,scroll=PageBase.new("UltimateTeam",930)
+	local group,scroll=PageBase.new("UltimateTeam",980)
+	PageBase.intentional(group,true)
+	group:SetAttribute("VTRWorkspaceComposition","SquadCommand")
 	PageBase.heading(scroll,"VTR X","SQUAD","Build your XI, manage club depth, and open sealed packs.")
 	local response=SquadService:GetSquad();local snapshot=response.Success and response.Data or {Slots={},SlotOrder={},Bench={},Reserves={},Club={},Rating=0,Chemistry=0,Filled=0,Formation="4-3-3",FormationOptions={"4-3-3"},CardMeta={}}
 	local function lineupComplete(data:any):boolean
@@ -515,10 +522,10 @@ function UltimateTeamPage.new(context:any):Frame
 	local lineupWarning=text(scroll,"INCOMPLETE LINEUP AND BENCH",UDim2.fromOffset(0,70),UDim2.new(1,0,0,20),10,Theme.Colors.Danger,Theme.Fonts.Strong)
 	local function syncLineupWarning()local incomplete=not lineupComplete(snapshot);lineupWarning.Visible=incomplete;if context.SetSquadIncomplete then context.SetSquadIncomplete(incomplete)end end
 
-	local summary=Panel.new({Name="TeamSummary",Position=UDim2.fromOffset(0,96),Size=UDim2.new(.19,-8,0,558)});summary.Parent=scroll
-	local pitch=Panel.new({Name="FormationPitch",Position=UDim2.new(.19,8,0,96),Size=UDim2.new(.55,-16,0,558),Color=Theme.Colors.Pitch,ClipsDescendants=true});pitch.Parent=scroll
-	local preview=Panel.new({Name="PlayerPreview",Position=UDim2.new(.74,8,0,96),Size=UDim2.new(.26,-8,0,558)});preview.Parent=scroll
-	local tray=Panel.new({Name="RosterTray",Position=UDim2.fromOffset(0,670),Size=UDim2.new(1,0,0,230),ClipsDescendants=true});tray.Parent=scroll
+	local summary=NexusSurface.PrismSurface({Name="TeamSummary",Position=UDim2.fromOffset(0,162),Size=UDim2.new(.19,-8,0,558),Accent=Theme.Colors.Electric});summary.Parent=scroll
+	local pitch=NexusSurface.CutCornerSurface({Name="FormationPitch",Position=UDim2.new(.19,8,0,162),Size=UDim2.new(.55,-16,0,558),Color=Theme.Colors.Pitch,Accent=Theme.Colors.SignalGreen,ClipsDescendants=true});pitch.Parent=scroll
+	local preview=NexusSurface.DossierCard({Name="PlayerPreview",Position=UDim2.new(.74,8,0,162),Size=UDim2.new(.26,-8,0,558),Accent=Theme.Colors.DiagnosticCyan});preview.Parent=scroll
+	local tray=NexusSurface.GlassTelemetrySurface({Name="RosterTray",Position=UDim2.fromOffset(0,736),Size=UDim2.new(1,0,0,230),Accent=Theme.Colors.DiagnosticCyan,ClipsDescendants=true});tray.Parent=scroll
 
 	-- Clean pitch markings sit behind fixed formation slots.
 	local field=Instance.new("Frame");field.BackgroundTransparency=1;field.Position=UDim2.fromOffset(18,18);field.Size=UDim2.new(1,-36,1,-36);field.Parent=pitch
@@ -529,7 +536,7 @@ function UltimateTeamPage.new(context:any):Frame
 
 	local teamContent=Instance.new("Frame");teamContent.BackgroundTransparency=1;teamContent.Position=UDim2.fromOffset(14,12);teamContent.Size=UDim2.new(1,-28,1,-24);teamContent.Parent=summary
 	local previewContent=Instance.new("Frame");previewContent.BackgroundTransparency=1;previewContent.Position=UDim2.fromOffset(14,12);previewContent.Size=UDim2.new(1,-28,1,-24);previewContent.Parent=preview
-	local tabBar=Instance.new("Frame");tabBar.BackgroundTransparency=1;tabBar.Position=UDim2.fromOffset(12,10);tabBar.Size=UDim2.new(1,-24,0,34);tabBar.Parent=tray
+	local tabBar=Instance.new("ScrollingFrame");tabBar.BackgroundTransparency=1;tabBar.BorderSizePixel=0;tabBar.Position=UDim2.fromOffset(12,10);tabBar.Size=UDim2.new(1,-24,0,34);tabBar.AutomaticCanvasSize=Enum.AutomaticSize.X;tabBar.CanvasSize=UDim2.new();tabBar.ScrollingDirection=Enum.ScrollingDirection.X;tabBar.ScrollBarThickness=0;tabBar.Parent=tray
 	local tabLayout=Instance.new("UIListLayout");tabLayout.FillDirection=Enum.FillDirection.Horizontal;tabLayout.Padding=UDim.new(0,7);tabLayout.Parent=tabBar
 	local trayContent=Instance.new("Frame");trayContent.BackgroundTransparency=1;trayContent.Position=UDim2.fromOffset(12,52);trayContent.Size=UDim2.new(1,-24,1,-62);trayContent.Parent=tray
 	local tabButtons={}
@@ -744,10 +751,11 @@ function UltimateTeamPage.new(context:any):Frame
 			local fill=Instance.new("Frame");fill.BackgroundColor3=color;fill.BorderSizePixel=0;fill.Size=UDim2.fromScale(math.clamp(ratio,0,1),1);fill.Parent=bar;corner(fill,3)
 		end
 		meter("MATCHDAY XI  "..tostring(math.min(filled,11)).." / 11",math.min(filled,11)/11,108,filled>=11 and Theme.Colors.Electric or Theme.Colors.Warning)
-		text(teamContent,"FORMATION",UDim2.fromOffset(0,154),UDim2.new(1,0,0,18),8,Theme.Colors.Muted,Theme.Fonts.Strong)
-		local formationValue=text(teamContent,tostring(snapshot.Formation or"4-3-3"),UDim2.fromOffset(0,176),UDim2.new(1,0,0,28),18,Theme.Colors.White,Theme.Fonts.Display);formationValue.TextXAlignment=Enum.TextXAlignment.Center
-		local tacticsButton=Button.new({Text="TACTICS",Variant="Secondary",Size=UDim2.new(1,0,0,34),OnActivated=function()if openTacticsHub then openTacticsHub()end end});tacticsButton.Position=UDim2.fromOffset(0,208);tacticsButton.Parent=teamContent
-		local objective=snapshot.Objective;local objectiveY=260;text(teamContent,"STARTER OBJECTIVE",UDim2.fromOffset(0,objectiveY),UDim2.new(1,0,0,18),8,Theme.Colors.Electric,Theme.Fonts.Strong);text(teamContent,objective and (objective.title.."\n"..objective.progress.." / "..objective.target) or "JOURNEY COMPLETE",UDim2.fromOffset(0,objectiveY+20),UDim2.new(1,0,0,43),8,Theme.Colors.Silver,Theme.Fonts.Strong);if objective and (objective.status=="claimable" or objective.status=="completed") then local claim=Button.new({Text="CLAIM REWARD",Variant="Primary",Size=UDim2.new(1,0,0,32),OnActivated=function() local result=ProgressionService:Claim("Objective",objective.objectiveId);if result.Success then toast(result.Message or "Reward claimed.","Reward");local refresh=SquadService:GetSquad();if refresh.Success then snapshot=refresh.Data;renderAll() end else toast(result.Message or "Claim failed.","Error") end end});claim.Position=UDim2.fromOffset(0,330);claim.Parent=teamContent end
+		local readiness=NexusMetrics.StatusChip(filled>=11 and"XI READY"or"XI INCOMPLETE",filled>=11 and"Success"or"Warning");readiness.Position=UDim2.fromOffset(8,132);readiness.Size=UDim2.new(1,-16,0,26);readiness.Parent=teamContent
+		text(teamContent,"FORMATION",UDim2.fromOffset(0,166),UDim2.new(1,0,0,18),10,Theme.Colors.Muted,Theme.Fonts.Strong)
+		local formationValue=text(teamContent,tostring(snapshot.Formation or"4-3-3"),UDim2.fromOffset(0,188),UDim2.new(1,0,0,28),18,Theme.Colors.White,Theme.Fonts.Display);formationValue.TextXAlignment=Enum.TextXAlignment.Center
+		local tacticsButton=Button.new({Text="TACTICS",Variant="Secondary",Size=UDim2.new(1,0,0,36),OnActivated=function()if openTacticsHub then openTacticsHub()end end});tacticsButton.Position=UDim2.fromOffset(0,220);tacticsButton.Parent=teamContent
+		local objective=snapshot.Objective;local objectiveY=272;text(teamContent,"STARTER OBJECTIVE",UDim2.fromOffset(0,objectiveY),UDim2.new(1,0,0,18),10,Theme.Colors.Electric,Theme.Fonts.Strong);text(teamContent,objective and (objective.title.."\n"..objective.progress.." / "..objective.target) or "JOURNEY COMPLETE",UDim2.fromOffset(0,objectiveY+20),UDim2.new(1,0,0,43),10,Theme.Colors.Silver,Theme.Fonts.Strong);if objective and (objective.status=="claimable" or objective.status=="completed") then local claim=Button.new({Text="CLAIM REWARD",Variant="Primary",Size=UDim2.new(1,0,0,32),OnActivated=function() local result=ProgressionService:Claim("Objective",objective.objectiveId);if result.Success then toast(result.Message or "Reward claimed.","Reward");local refresh=SquadService:GetSquad();if refresh.Success then snapshot=refresh.Data;renderAll() end else toast(result.Message or "Claim failed.","Error") end end});claim.Position=UDim2.fromOffset(0,342);claim.Parent=teamContent end
 		local auto=Button.new({Text="AUTO BUILD",Variant="Primary",Size=UDim2.new(1,0,0,36),OnActivated=function() apply(SquadService:AutoBuildSquad()) end});auto.Position=UDim2.new(0,0,1,-120);auto.Parent=teamContent
 		local clear=Button.new({Text="CLEAR XI",Variant="Secondary",Size=UDim2.new(1,0,0,36),OnActivated=function() context.Flow:Confirmation("CLEAR STARTING XI","Move all starters to reserves?","CLEAR XI",function() apply(SquadService:ClearSquad()) end) end});clear.Position=UDim2.new(0,0,1,-78);clear.Parent=teamContent
 		text(teamContent,"SAVED  "..os.date("!%H:%M:%S",snapshot.SavedAt or os.time()),UDim2.new(0,0,1,-28),UDim2.new(1,0,0,20),7,Theme.Colors.Electric,Theme.Fonts.Strong)
@@ -764,7 +772,7 @@ function UltimateTeamPage.new(context:any):Frame
 		if not selectedCard then text(previewContent,"SELECT A PLAYER",UDim2.fromOffset(0,210),UDim2.new(1,0,0,30),15,Theme.Colors.Muted,Theme.Fonts.Display).TextXAlignment=Enum.TextXAlignment.Center;return end
 		local card=selectedCard;local portrait=AvatarPortraitGenerator.new(previewContent,card,UDim2.new(1,0,0,156),false);portrait.Position=UDim2.fromOffset(0,0)
 		text(previewContent,card.Rating.."  "..card.Position,UDim2.fromOffset(10,10),UDim2.new(1,-20,0,27),18,Theme.Colors.White,Theme.Fonts.Display).ZIndex=4;text(previewContent,card.Name,UDim2.fromOffset(0,164),UDim2.new(1,0,0,28),14,Theme.Colors.White,Theme.Fonts.Display)
-		local stats=selectedDetails and selectedDetails.mainStats or {PAC="-",SHO="-",PAS="-",DRI="-",DEF="-",PHY="-"};local details=selectedDetails and (selectedDetails.detailedStats or selectedDetails.DetailedStats) or {};local isGoalkeeper=string.upper(tostring(card.Position or card.bestPosition or ""))=="GK";local statHolder=Instance.new("Frame");statHolder.BackgroundTransparency=1;statHolder.Position=UDim2.fromOffset(0,202);statHolder.Size=UDim2.new(1,0,0,94);statHolder.Parent=previewContent;local grid=Instance.new("UIGridLayout");grid.CellSize=UDim2.new(1/3,-5,0,43);grid.CellPadding=UDim2.fromOffset(6,6);grid.SortOrder=Enum.SortOrder.LayoutOrder;grid.Parent=statHolder;local displayStats=isGoalkeeper and {{Key="gkDiving",Label="DIV",Value=details.gkDiving or details.GKDiving or 0},{Key="gkHandling",Label="HAN",Value=details.gkHandling or details.GKHandling or 0},{Key="gkKicking",Label="KIC",Value=details.gkKicking or details.GKKicking or 0},{Key="gkPositioning",Label="POS",Value=details.gkPositioning or details.GKPositioning or 0},{Key="gkReflexes",Label="REF",Value=details.gkReflexes or details.GKReflexes or 0}} or {{Key="PAC",Label="PAC",Value=stats.PAC},{Key="SHO",Label="SHO",Value=stats.SHO},{Key="PAS",Label="PAS",Value=stats.PAS},{Key="DRI",Label="DRI",Value=stats.DRI},{Key="DEF",Label="DEF",Value=stats.DEF},{Key="PHY",Label="PHY",Value=stats.PHY}};for index,item in displayStats do local chip=Panel.new({Name=item.Label});chip.LayoutOrder=index;chip.Parent=statHolder;text(chip,tostring(item.Value or "-"),UDim2.fromOffset(0,4),UDim2.new(1,0,0,20),13,Theme.Colors.Electric,Theme.Fonts.Display).TextXAlignment=Enum.TextXAlignment.Center;text(chip,item.Label,UDim2.fromOffset(0,24),UDim2.new(1,0,0,14),7,Theme.Colors.Muted,Theme.Fonts.Strong).TextXAlignment=Enum.TextXAlignment.Center end
+		local stats=selectedDetails and selectedDetails.mainStats or {PAC="-",SHO="-",PAS="-",DRI="-",DEF="-",PHY="-"};local details=selectedDetails and (selectedDetails.detailedStats or selectedDetails.DetailedStats) or {};local isGoalkeeper=string.upper(tostring(card.Position or card.bestPosition or ""))=="GK";local statHolder=Instance.new("Frame");statHolder.BackgroundTransparency=1;statHolder.Position=UDim2.fromOffset(0,202);statHolder.Size=UDim2.new(1,0,0,94);statHolder.Parent=previewContent;local grid=Instance.new("UIGridLayout");grid.CellSize=UDim2.new(1/3,-5,0,43);grid.CellPadding=UDim2.fromOffset(6,6);grid.SortOrder=Enum.SortOrder.LayoutOrder;grid.Parent=statHolder;local displayStats=isGoalkeeper and {{Key="gkDiving",Label="DIV",Value=details.gkDiving or details.GKDiving or 0},{Key="gkHandling",Label="HAN",Value=details.gkHandling or details.GKHandling or 0},{Key="gkKicking",Label="KIC",Value=details.gkKicking or details.GKKicking or 0},{Key="gkPositioning",Label="POS",Value=details.gkPositioning or details.GKPositioning or 0},{Key="gkReflexes",Label="REF",Value=details.gkReflexes or details.GKReflexes or 0}} or {{Key="PAC",Label="PAC",Value=stats.PAC},{Key="SHO",Label="SHO",Value=stats.SHO},{Key="PAS",Label="PAS",Value=stats.PAS},{Key="DRI",Label="DRI",Value=stats.DRI},{Key="DEF",Label="DEF",Value=stats.DEF},{Key="PHY",Label="PHY",Value=stats.PHY}};for index,item in displayStats do local chip=NexusSurface.HexDataCell({Name=item.Label,Accent=Theme.Colors.DiagnosticCyan});chip.LayoutOrder=index;chip.Parent=statHolder;text(chip,tostring(item.Value or "-"),UDim2.fromOffset(0,4),UDim2.new(1,0,0,20),14,Theme.Colors.Electric,Theme.Fonts.Display).TextXAlignment=Enum.TextXAlignment.Center;text(chip,item.Label,UDim2.fromOffset(0,24),UDim2.new(1,0,0,14),10,Theme.Colors.Muted,Theme.Fonts.Strong).TextXAlignment=Enum.TextXAlignment.Center end
 		local location,locationSlot="Club",nil;for _,clubCard in snapshot.Club do if clubCard.Id==card.Id then location=clubCard.RosterLocation;locationSlot=clubCard.RosterSlot;break end end;local impact=location=="StartingXI" and snapshot.Slots[locationSlot] and snapshot.Slots[locationSlot].OutOfPosition and "OUT OF POSITION  /  -2 BASE CHEM" or location=="StartingXI" and "NATURAL ROLE  /  +2 BASE CHEM" or "NOT IN STARTING XI";text(previewContent,chemistryUnlocked and"CHEMISTRY IMPACT"or"CHEMISTRY LOCKED",UDim2.fromOffset(0,318),UDim2.new(1,0,0,18),8,Theme.Colors.Muted,Theme.Fonts.Strong);text(previewContent,chemistryUnlocked and impact or"COMPLETE INTRO MATCH 3",UDim2.fromOffset(0,338),UDim2.new(1,0,0,32),8,chemistryUnlocked and location=="StartingXI" and Theme.Colors.White or Theme.Colors.Silver,Theme.Fonts.Strong)
 		local actions=Button.new({Text="PLAYER ACTIONS",Variant="Primary",Size=UDim2.new(1,0,0,40),OnActivated=actionMenu});actions.Position=UDim2.new(0,0,1,-50);actions.Parent=previewContent
 	end
@@ -1282,19 +1290,43 @@ function UltimateTeamPage.new(context:any):Frame
 	end
 
 	for _,name in TABS do local tab=Button.new({Text=string.upper(name),Variant=name==activeTab and "Primary" or "Secondary",Size=UDim2.fromOffset(126,32),OnActivated=function() activeTab=name;saveTrayState();renderTray();if name=="Packs"then openPackHub()elseif name=="Customize"then openCustomizeHub()end end});tab.Parent=tabBar;tabButtons[name]=tab end
-	local shortcuts=Instance.new("Frame");shortcuts.BackgroundTransparency=1;shortcuts.Position=UDim2.new(1,-736,0,18);shortcuts.Size=UDim2.fromOffset(736,34);shortcuts.Parent=scroll;local shortcutLayout=Instance.new("UIListLayout");shortcutLayout.FillDirection=Enum.FillDirection.Horizontal;shortcutLayout.Padding=UDim.new(0,6);shortcutLayout.Parent=shortcuts
-	local squadShortcut=Button.new({Text="SQUAD",Variant="Primary",Size=UDim2.fromOffset(116,34),OnActivated=function()toast("Squad is active.")end});squadShortcut.Parent=shortcuts
-	if packsUnlocked then local packsButton=Button.new({Text="PACKS",Variant="Secondary",Size=UDim2.fromOffset(116,34),OnActivated=openPackHub});packsButton.Parent=shortcuts end
 	local navigatingToPlayers=false
-	local playersButton=Button.new({Text="PLAYER INVENTORY",Variant="Secondary",Size=UDim2.fromOffset(132,34),OnActivated=function()
+	local function openPlayers()
 		if navigatingToPlayers or(context.Flow and context.Flow.Busy)then return end
 		navigatingToPlayers=true;clearShortcutOverlays()
 		context.Data.UIState.SelectedTabs.Inventory="Players";context.StateService:SetTab("Inventory","Players")
 		if context.IsCurrentPage and context.IsCurrentPage("Inventory")then navigatingToPlayers=false;return end
 		context.Navigate("Inventory");task.delay(.65,function()navigatingToPlayers=false end)
-	end});playersButton.Parent=shortcuts
-	local objectivesButton=Button.new({Text="OBJECTIVES",Variant="Secondary",Size=UDim2.fromOffset(116,34),OnActivated=openObjectivesHub});objectivesButton.Parent=shortcuts
-	local customizeButton=Button.new({Text="CUSTOMIZE",Variant="Secondary",Size=UDim2.fromOffset(116,34),OnActivated=function()activeTab="Customize";saveTrayState();renderTray();openCustomizeHub()end});customizeButton.Parent=shortcuts
+	end
+	local actions={{Label="Squad",Primary=true,OnActivated=function()toast("Squad command is active.")end},{Label="Players",OnActivated=openPlayers},{Label="Objectives",OnActivated=openObjectivesHub},{Label="Customize",OnActivated=function()activeTab="Customize";saveTrayState();renderTray();openCustomizeHub()end}}
+	if packsUnlocked then table.insert(actions,2,{Label="Packs",OnActivated=openPackHub})end
+	local commandRail=ContextActionRail.new("SQUAD COMMAND",actions);commandRail.Position=UDim2.fromOffset(0,96);commandRail.Parent=scroll
+	ResponsiveLayoutService.BindToRootAttributes(group,function(profile)
+		local width=profile.UsableSize.X
+		if width<720 then
+			commandRail.Position=UDim2.fromOffset(0,96)
+			summary.Position=UDim2.fromOffset(0,216);summary.Size=UDim2.new(1,0,0,520)
+			pitch.Position=UDim2.fromOffset(0,752);pitch.Size=UDim2.new(1,0,0,600)
+			preview.Position=UDim2.fromOffset(0,1368);preview.Size=UDim2.new(1,0,0,520)
+			tray.Position=UDim2.fromOffset(0,1904);tray.Size=UDim2.new(1,0,0,248)
+			scroll.CanvasSize=UDim2.fromOffset(0,2180)
+		elseif width<1100 then
+			commandRail.Position=UDim2.fromOffset(0,96)
+			summary.Position=UDim2.fromOffset(0,174);summary.Size=UDim2.new(.28,-8,0,540)
+			pitch.Position=UDim2.new(.28,8,0,174);pitch.Size=UDim2.new(.72,-8,0,540)
+			preview.Position=UDim2.fromOffset(0,730);preview.Size=UDim2.new(1,0,0,470)
+			tray.Position=UDim2.fromOffset(0,1216);tray.Size=UDim2.new(1,0,0,236)
+			scroll.CanvasSize=UDim2.fromOffset(0,1480)
+		else
+			commandRail.Position=UDim2.fromOffset(0,96)
+			summary.Position=UDim2.fromOffset(0,174);summary.Size=UDim2.new(.19,-8,0,546)
+			pitch.Position=UDim2.new(.19,8,0,174);pitch.Size=UDim2.new(.55,-16,0,546)
+			preview.Position=UDim2.new(.74,8,0,174);preview.Size=UDim2.new(.26,-8,0,546)
+			tray.Position=UDim2.fromOffset(0,736);tray.Size=UDim2.new(1,0,0,230)
+			scroll.CanvasSize=UDim2.fromOffset(0,990)
+		end
+	end)
+	WorkspaceLifecycle.Bind(group,{Shown=function()group:SetAttribute("VTRWorkspaceActive",true)end,Hidden=function()group:SetAttribute("VTRWorkspaceActive",false)end})
 	renderAll()
 	return group
 end

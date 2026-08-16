@@ -3,7 +3,7 @@ local ReplicatedStorage=game:GetService("ReplicatedStorage")
 local GuiService=game:GetService("GuiService")
 local TweenService=game:GetService("TweenService")
 local Theme=require(ReplicatedStorage.VTR.Shared.Theme)
-local Panel=require(script.Parent.Panel)
+local NexusSurface=require(script.Parent.NexusSurface)
 local Button=require(script.Parent.Button)
 local UIMotionService=require(script.Parent.Parent.Services.UIMotionService)
 local ResponsiveLayoutService=require(script.Parent.Parent.Services.ResponsiveLayoutService)
@@ -45,11 +45,11 @@ function Modal.open(parent:Instance,props:any)
 	local profile=ResponsiveLayoutService.GetProfile(parent)
 	local narrow=profile.IsNarrow or profile.Name=="PhonePortrait"or profile.Name=="PhoneLandscape"
 	local preferredHeight=hasFields and(narrow and 430 or 350)or(narrow and 320 or 270)
-	local panel=Panel.new({Name="Modal",Size=ResponsiveLayoutService.ModalSize(parent,500,preferredHeight),ClipsDescendants=true});panel.AnchorPoint=Vector2.new(.5,.5);panel.Position=UDim2.fromScale(.5,.5);panel.ZIndex=121;panel.Parent=overlay
+	local panel=NexusSurface.CutCornerSurface({Name="Modal",Size=ResponsiveLayoutService.ModalSize(parent,500,preferredHeight),ClipsDescendants=true,Accent=Theme.Colors.DiagnosticCyan,ZIndex=121});panel.AnchorPoint=Vector2.new(.5,.5);panel.Position=UDim2.fromScale(.5,.5);panel.Parent=overlay
 	local panelScale=Instance.new("UIScale");panelScale.Name="ModalScale";panelScale.Scale=UIMotionService.IsReduced()and 1 or Theme.Animation.ModalScale;panelScale.Parent=panel
 	UIMotionService.Tween(overlay,"entrance",{BackgroundTransparency=.18},"Modal")
 	UIMotionService.Tween(panelScale,"entrance",{Scale=1},"Modal")
-	text(panel,props.Kicker or "VTR 25",UDim2.fromOffset(24,18),UDim2.new(1,-48,0,20),8,Theme.Colors.Electric,Theme.Fonts.Strong).ZIndex=122
+	text(panel,props.Kicker or "VOLTRA NEXUS  //  ACTION",UDim2.fromOffset(24,18),UDim2.new(1,-48,0,20),10,Theme.Colors.DiagnosticCyan,Theme.Fonts.Strong).ZIndex=122
 	text(panel,props.Title or "CONFIRM ACTION",UDim2.fromOffset(24,48),UDim2.new(1,-48,0,36),22,Theme.Colors.White,Theme.Fonts.Display).ZIndex=122
 	text(panel,props.Meta or "",UDim2.fromOffset(24,84),UDim2.new(1,-48,0,20),8,Theme.Colors.Electric,Theme.Fonts.Strong).ZIndex=122
 	text(panel,props.Description or "Continue with this action?",UDim2.fromOffset(24,108),UDim2.new(1,-48,0,hasFields and(narrow and 58 or 42)or 70),10,Theme.Colors.Muted,Theme.Fonts.Body).ZIndex=122

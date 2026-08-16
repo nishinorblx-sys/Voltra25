@@ -11,6 +11,11 @@ local PlayerManagementWorkspace=require(script.Parent.Parent.Components.PlayerMa
 local WorldNewsWorkspace=require(script.Parent.Parent.Components.WorldNewsWorkspace)
 local ClubArchiveWorkspace=require(script.Parent.Parent.Components.ClubArchiveWorkspace)
 local TrainingGroundWorkspace=require(script.Parent.Parent.Components.TrainingGroundWorkspace)
+local NexusSurface=require(script.Parent.Parent.Components.NexusSurface)
+local ContextActionRail=require(script.Parent.Parent.Components.ContextActionRail)
+local LiveTicker=require(script.Parent.Parent.Components.LiveTicker)
+local ResponsiveLayoutService=require(script.Parent.Parent.Services.ResponsiveLayoutService)
+local WorkspaceLifecycle=require(script.Parent.Parent.Services.WorkspaceLifecycle)
 local DefaultService:any?=nil
 local Shell={}
 local TABS={"HQ","SQUAD","MARKET","COMPETITIONS","CLUB"}
@@ -19,6 +24,8 @@ function Shell.new(context:any):Frame
 	local service=context.CampaignService
 	if not service then DefaultService=DefaultService or require(script.Parent.Parent.Services.CampaignService);service=DefaultService end
 	local group,scroll=PageBase.new("Campaign",1100)
+	PageBase.intentional(group,true)
+	group:SetAttribute("VTRWorkspaceComposition","ClubOperations")
 	local state:any?=nil
 	local tab="HQ"
 	local selectedId:string?=nil
@@ -61,14 +68,24 @@ function Shell.new(context:any):Frame
 		task.spawn(function()local response=service:GetPlayerWorkspace(cardId);if not alive then return end;busy=false;if response.Success then playerData=response.Data else selectedId=nil;toast(response.Message,"Error")end;render()end)
 	end
 	local function heading()
-		local root=Instance.new("Frame");root.Name="ClubModeHeading";root.BackgroundTransparency=1;root.Size=UDim2.new(1,0,0,126);root.Parent=content
-		Visual.Label(root,"RUN THE CLUB",UDim2.fromOffset(0,0),UDim2.new(1,0,0,16),8,Theme.Colors.Electric,Theme.Fonts.Strong)
-		Visual.Label(root,"FIRST-TEAM OPERATIONS",UDim2.fromOffset(0,18),UDim2.new(1,0,0,36),mobile()and 23 or 30,Theme.Colors.White,Theme.Fonts.Display)
+		local root=NexusSurface.CutCornerSurface({Name="ClubModeHeading",Size=UDim2.new(1,0,0,138),Accent=Theme.Colors.Electric,Transparency=.16});root.Parent=content
+		Visual.Label(root,"RUN THE CLUB  //  OPERATIONS DESK",UDim2.fromOffset(18,8),UDim2.new(1,-36,0,16),10,Theme.Colors.Electric,Theme.Fonts.Strong)
+		Visual.Label(root,"FIRST-TEAM OPERATIONS",UDim2.fromOffset(18,27),UDim2.new(1,-36,0,36),mobile()and 23 or 30,Theme.Colors.White,Theme.Fonts.Display)
 		local month=state and state.Management and state.Management.CalendarMonth
-		Visual.Label(root,month and os.date("!%A  %d  %B  %Y",month.CurrentTimestamp):upper()or"LOADING CLUB CALENDAR",UDim2.fromOffset(0,60),UDim2.new(1,0,0,20),9,Theme.Colors.Silver,Theme.Fonts.Strong)
-		local tabs=Instance.new("ScrollingFrame");tabs.BackgroundTransparency=1;tabs.BorderSizePixel=0;tabs.Position=UDim2.fromOffset(0,86);tabs.Size=UDim2.new(1,0,0,40);tabs.AutomaticCanvasSize=Enum.AutomaticSize.X;tabs.CanvasSize=UDim2.new();tabs.ScrollBarThickness=0;tabs.Parent=root
+		Visual.Label(root,month and os.date("!%A  %d  %B  %Y",month.CurrentTimestamp):upper()or"LOADING CLUB CALENDAR",UDim2.fromOffset(18,67),UDim2.new(1,-36,0,20),10,Theme.Colors.Silver,Theme.Fonts.Strong)
+		local tabs=Instance.new("ScrollingFrame");tabs.BackgroundTransparency=1;tabs.BorderSizePixel=0;tabs.Position=UDim2.fromOffset(18,94);tabs.Size=UDim2.new(1,-36,0,36);tabs.AutomaticCanvasSize=Enum.AutomaticSize.X;tabs.CanvasSize=UDim2.new();tabs.ScrollBarThickness=0;tabs.Parent=root
 		local list=Instance.new("UIListLayout");list.FillDirection=Enum.FillDirection.Horizontal;list.Padding=UDim.new(0,7);list.Parent=tabs
 		for _,name in TABS do local button=Button.new({Text=name,Variant=tab==name and"Primary"or"Secondary",Size=UDim2.fromOffset(mobile()and 94 or 132,36),OnActivated=function()tab=name;selectedId=nil;playerData=nil;render()end});button.Parent=tabs end
+	end
+	local function actionRail()
+		local rail=ContextActionRail.new(tab.." WORKSPACE",{
+			{Label="HQ",Primary=tab=="HQ",OnActivated=function()tab="HQ";selectedId=nil;render()end},
+			{Label="Squad",Primary=tab=="SQUAD",OnActivated=function()tab="SQUAD";selectedId=nil;render()end},
+			{Label="Refresh Data",OnActivated=refresh},
+		})
+		rail.Parent=content
+		local ticker=LiveTicker.new({"BOARD CHANNEL ACTIVE","SCOUT NETWORK LIVE","SQUAD REGISTRATION LINKED"})
+		ticker.Parent=content
 	end
 	local function setupStrip(parent:Instance)
 		local day=state.Management.CalendarMonth.CurrentDay or 1
@@ -134,10 +151,12 @@ function Shell.new(context:any):Frame
 		ClubArchiveWorkspace.new(parent,{Seasons=state.History,Alumni=management.ClubAlumni,Recruitment=management.RecruitmentArchive,Trophies=management.TrophyHistory})
 	end
 	render=function()
-		for _,child in content:GetChildren()do if child~=layout then child:Destroy()end end;heading()
+		for _,child in content:GetChildren()do if child~=layout then child:Destroy()end end;heading();actionRail()
 		if not state then local loading=Visual.CutCornerSurface(content,UDim2.new(1,0,0,160),Theme.Colors.Electric);Visual.Label(loading,busy and"LOADING CLUB OPERATIONS"or"CLUB DATA UNAVAILABLE",UDim2.fromOffset(18,24),UDim2.new(1,-36,0,30),18,Theme.Colors.White,Theme.Fonts.Display);if not busy then local retry=Button.new({Text="RETRY",Variant="Primary",Size=UDim2.fromOffset(130,38),OnActivated=refresh});retry.Position=UDim2.fromOffset(18,82);retry.Parent=loading end;return end
 		if tab=="HQ"then renderHQ(content)elseif tab=="SQUAD"then renderSquad(content)elseif tab=="MARKET"then renderMarket(content)elseif tab=="COMPETITIONS"then renderCompetitions(content)else renderClub(content)end;focusTaskSection()
 	end
+	ResponsiveLayoutService.BindToRootAttributes(group,function(profile)context.ViewportWidth=profile.UsableSize.X;if alive and state then render()end end)
+	WorkspaceLifecycle.Bind(group,{Shown=function()group:SetAttribute("VTRWorkspaceActive",true)end,Hidden=function()group:SetAttribute("VTRWorkspaceActive",false)end,Destroyed=function()alive=false end})
 	group.Destroying:Connect(function()alive=false end);task.defer(function()render();refresh()end);return group
 end
 
