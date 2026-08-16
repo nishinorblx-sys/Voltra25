@@ -1024,6 +1024,7 @@ function UIController:_bindResponsive()
 		local topbarHeight = profile.TopbarHeight
 		local bottomHeight = profile.BottomNavigationHeight
 		local mode = profile.NavigationMode
+		local compactDock = mode == "Dock" or mode == "Rail"
 		self.NavigationMode = mode
 		local navigationHidden = self.Sidebar:GetAttribute("VTRHiddenForMatch") == true or Players.LocalPlayer:GetAttribute("VTRInMatch") == true
 		self.BottomNavigation.Visible = not navigationHidden and self.BottomNavigation:GetAttribute("VTRHiddenForWorldCupOnboarding") ~= true and mode == "Bottom"
@@ -1060,11 +1061,11 @@ function UIController:_bindResponsive()
 			if self.Logo.Parent ~= self.Sidebar then self.Logo.Parent = self.Sidebar end
 			if self.Breadcrumb then self.Breadcrumb.Visible = true end
 			local logoTop = 14 + profile.SafeTop / scaleValue
-			local navTop = mode == "Rail" and logoTop + 58 or logoTop + 68
-			self.Logo.Position = UDim2.fromOffset(mode == "Rail" and 12 or 24, logoTop)
-			self.Logo.Size = UDim2.new(1, mode == "Rail" and -24 or -48, 0, 60)
-			self.NavHolder.Position = UDim2.fromOffset(mode == "Rail" and 8 or 14, navTop)
-			self.NavHolder.Size = UDim2.new(1, mode == "Rail" and -16 or -28, 1, -(navTop + (mode == "Rail" and 26 or 250)))
+			local navTop = compactDock and logoTop + 58 or logoTop + 68
+			self.Logo.Position = UDim2.fromOffset(compactDock and math.max(12, (sidebarWidth - 42) * .5) or 24, logoTop)
+			self.Logo.Size = compactDock and UDim2.fromOffset(42, 48) or UDim2.new(1, -48, 0, 60)
+			self.NavHolder.Position = UDim2.fromOffset(compactDock and 8 or 14, navTop)
+			self.NavHolder.Size = UDim2.new(1, compactDock and -16 or -28, 1, -(navTop + (compactDock and 26 or 250)))
 			self.NavHolder.ScrollingDirection = Enum.ScrollingDirection.Y
 			self.NavHolder.AutomaticCanvasSize = Enum.AutomaticSize.Y
 			self.NavHolder.ScrollBarThickness = 0
@@ -1082,17 +1083,21 @@ function UIController:_bindResponsive()
 			self.NotificationStack.Position = UDim2.new(1, -(14 + profile.SafeRight), 0, topbarHeight + 12)
 			self.NotificationStack.Size = UDim2.fromOffset(toastWidth, math.min(460, math.max(240, profile.UsableSize.Y - topbarHeight - bottomHeight - 24)))
 		end
+		if self.CommandTicker then
+			self.CommandTicker.Visible = not profile.IsNarrow
+			self.CommandTicker.Size = profile.UsableSize.X >= 1500 and UDim2.new(.38, 0, 0, 28) or UDim2.new(.29, 0, 0, 28)
+		end
 		self.Currency.Visible = true
 		if self.Currency then
 			self.Currency.AnchorPoint = mode == "Bottom" and Vector2.new(.5, .5) or Vector2.new(1, .5)
-			self.Currency.Position = mode == "Bottom" and UDim2.new(.5, 0, 0.5, 0) or mode == "Rail" and UDim2.new(1, -118, 0.5, 0) or UDim2.new(1, -132, 0.5, 0)
+			self.Currency.Position = mode == "Bottom" and UDim2.new(.5, 0, 0.5, 0) or compactDock and UDim2.new(1, -118, 0.5, 0) or UDim2.new(1, -132, 0.5, 0)
 		end
 		if self.Profile then
 			self.Profile.Visible = true
 			self.Profile.Position = UDim2.new(1, -116, 0, math.max(10, (topbarHeight - 44) * .5))
 		end
 		if self.SettingsButton then
-			self.SettingsButton.Position = mode == "Bottom" and UDim2.new(1, -136, 0.5, 0) or mode == "Rail" and UDim2.new(1, -232, 0.5, 0) or UDim2.new(1, -238, 0.5, 0)
+			self.SettingsButton.Position = mode == "Bottom" and UDim2.new(1, -136, 0.5, 0) or compactDock and UDim2.new(1, -232, 0.5, 0) or UDim2.new(1, -238, 0.5, 0)
 		end
 		if self.ProfileName then self.ProfileName.Visible = mode == "Sidebar" or mode == "Bottom" end
 		for _, item in pairs(self.Navigation and self.Navigation.Items or {}) do

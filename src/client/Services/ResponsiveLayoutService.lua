@@ -53,14 +53,14 @@ function Service.GetProfile(root: Instance?): Profile
 	local portrait = usable.Y >= usable.X
 	local phonePortrait = usable.X < 600 and portrait
 	local phoneLandscape = usable.Y < 600 and usable.X > usable.Y
-	local tablet = not phonePortrait and not phoneLandscape and usable.X < 900
+	local tablet = not phonePortrait and not phoneLandscape and usable.X < 1024
 	local wide = usable.X >= 1440
 	local name = if phonePortrait then "PhonePortrait" elseif phoneLandscape then "PhoneLandscape" elseif tablet and portrait then "TabletPortrait" elseif tablet then "TabletLandscape" elseif wide then "WideDesktop" else "Desktop"
-	local navigationMode = if phoneLandscape or (usable.X < 900 and not phonePortrait) then "Rail" else "Bottom"
+	local navigationMode = if phonePortrait or phoneLandscape then "Bottom" elseif tablet then "Rail" else "Dock"
 	local padding = if phonePortrait then 14 elseif phoneLandscape then 16 elseif tablet then 20 elseif wide then 34 else 28
-	local topbar = if phonePortrait then 62 elseif phoneLandscape then 58 elseif tablet then 68 else 78
+	local topbar = if phonePortrait then 62 elseif phoneLandscape then 58 else 68
 	local bottomNav = if navigationMode == "Bottom" then 76 + safeBottom else 0
-	local sidebar = if navigationMode == "Sidebar" then 220 elseif navigationMode == "Rail" then 68 else 0
+	local sidebar = if navigationMode == "Dock" then 72 elseif navigationMode == "Rail" then 68 else 0
 	local density = if phonePortrait then 0.9 elseif phoneLandscape then 0.92 elseif tablet then 0.96 elseif wide then 1.08 else 1
 	local columns = if usable.X < 420 then 1 elseif usable.X < 760 then 2 elseif usable.X < 1100 then 3 elseif usable.X < 1500 then 4 else 5
 	return {
@@ -74,7 +74,7 @@ function Service.GetProfile(root: Instance?): Profile
 		Orientation = portrait and "Portrait" or "Landscape",
 		IsTouch = UserInputService.TouchEnabled,
 		IsGamepad = UserInputService.GamepadEnabled,
-		IsNarrow = usable.X < 900,
+		IsNarrow = usable.X < 980,
 		IsPortrait = portrait,
 		NavigationMode = navigationMode,
 		ContentPadding = padding,

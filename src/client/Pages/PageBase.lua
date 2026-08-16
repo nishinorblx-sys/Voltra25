@@ -121,7 +121,7 @@ function PageBase.new(name: string, canvasHeight: number?): (Frame, ScrollingFra
 	group.Visible = false
 	group.Active = true
 	group.Selectable = false
-	for _, eventName in {"FirstShown", "Shown", "Hidden", "Refreshed", "Updated", "Cleanup"} do
+	for _, eventName in {"Mounted", "FirstShown", "Shown", "Hidden", "Refreshed", "Updated", "Cleanup", "Destroyed"} do
 		local event = Instance.new("BindableEvent")
 		event.Name = eventName
 		event.Parent = group
@@ -152,6 +152,7 @@ function PageBase.new(name: string, canvasHeight: number?): (Frame, ScrollingFra
 	group:SetAttribute("VTRResponsivePage", true)
 	local reflowQueued = false
 	local function queueReflow(profile: any?)
+		if group:GetAttribute("VTRIntentionalComposition") == true then return end
 		if reflowQueued then return end
 		reflowQueued = true
 		task.defer(function()
@@ -173,6 +174,14 @@ function PageBase.new(name: string, canvasHeight: number?): (Frame, ScrollingFra
 	end)
 	pageDiagnostics(group)
 	return group, scroll
+end
+
+function PageBase.intentional(group: Frame, enabled: boolean?)
+	group:SetAttribute("VTRIntentionalComposition", enabled ~= false)
+	local scroll = group:FindFirstChild("Scroll")
+	if scroll and scroll:IsA("ScrollingFrame") then
+		scroll:SetAttribute("VTRIntentionalComposition", enabled ~= false)
+	end
 end
 
 function PageBase.label(text: string, size: number, color: Color3?, font: Enum.Font?): TextLabel
