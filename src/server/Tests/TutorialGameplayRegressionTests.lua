@@ -5,8 +5,11 @@ local BallCollisionService = require(script.Parent.Parent.Gameplay.BallCollision
 local KickoffPositionService = require(script.Parent.Parent.Gameplay.KickoffPositionService)
 local PitchConfig = require(script.Parent.Parent.Gameplay.PitchConfig)
 local PossessionService = require(script.Parent.Parent.Gameplay.PossessionService)
+local ReceiverMovementService = require(script.Parent.Parent.Gameplay.ReceiverMovementService)
+local PassTargetingService = require(script.Parent.Parent.Gameplay.PassTargetingService)
 local FormationConfig = require(ReplicatedStorage.VTR.Shared.FormationConfig)
 local GoalModelResolver = require(ReplicatedStorage.VTR.Shared.GoalModelResolver)
+local TackleResolver = require(ReplicatedStorage.VTR.Shared.TackleResolver)
 local GoalkeeperReturnService = require(script.Parent.Parent.Gameplay.GoalkeeperReturnService)
 
 local Tests = {}
@@ -105,7 +108,7 @@ function Tests.Run(): any
 		carrier:Destroy()
 	end)
 
-	test("passing drill defender applies pressure without taking possession", function()
+	test("passing drill defender can take possession and trigger the turnover state", function()
 		local remote = Instance.new("RemoteEvent")
 		remote.Parent = workspace
 		local ball = Instance.new("Part")
@@ -114,7 +117,6 @@ function Tests.Run(): any
 		ball.Parent = workspace
 		local defender = Instance.new("Model")
 		defender:SetAttribute("VTRTeam", "Away")
-		defender:SetAttribute("VTRCannotPossessBall", true)
 		local defenderRoot = Instance.new("Part")
 		defenderRoot.Name = "HumanoidRootPart"
 		defenderRoot.Position = ball.Position
@@ -123,13 +125,70 @@ function Tests.Run(): any
 		humanoid.Parent = defender
 		defender.Parent = workspace
 		local possession = PossessionService.new(ball, remote)
-		expect(possession:Pickup(defender) == false, "Pressure defender picked up a loose pass")
-		expect(possession:ForcePickup(defender) == false, "Pressure defender forced a turnover")
-		defender:SetAttribute("VTRCannotPossessBall", nil)
-		expect(possession:ForcePickup(defender) == true, "Normal possession did not resume after the drill restriction cleared")
+		expect(possession:ForcePickup(defender, 6.5) == true, "Passing defender could not force the turnover")
+		expect(possession:GetOwner() == defender and ball:GetAttribute("VTRPossessionTeam") == "Away", "Passing defender turnover did not enter the restart state")
 		defender:Destroy()
 		ball:Destroy()
 		remote:Destroy()
+	end)
+
+	test("passing drill receives an authoritative possession completion callback", function()
+		local remote=Instance.new("RemoteEvent")
+		remote.Parent=workspace
+		local ball=Instance.new("Part")
+		ball.Position=Vector3.new(0,3,0)
+		ball.Parent=workspace
+		local receiver=Instance.new("Model")
+		receiver:SetAttribute("VTRTeam","Home")
+		local receiverRoot=Instance.new("Part")
+		receiverRoot.Name="HumanoidRootPart"
+		receiverRoot.Position=ball.Position
+		receiverRoot.Parent=receiver
+		Instance.new("Humanoid",receiver)
+		receiver.Parent=workspace
+		local possession=PossessionService.new(ball,remote)
+		local callbackReceiver=nil
+		possession:SetOwnerChangedCallback(function(model)callbackReceiver=model end)
+		expect(possession:ForcePickup(receiver,6.5)==true,"Tutorial receiver could not collect the completed pass")
+		expect(callbackReceiver==receiver,"Tutorial pass completion did not receive the possession callback")
+		receiver:Destroy()
+		ball:Destroy()
+		remote:Destroy()
+	end)
+
+	test("passing drill pressure produces a registered standing tackle", function()
+		local result=TackleResolver.Resolve({Slide=false,StartPosition=Vector3.new(0,3,0),EndPosition=Vector3.new(0,3,0),BallStartPosition=Vector3.new(0,3,2.2),BallPosition=Vector3.new(0,3,2.2),OwnerStartPosition=Vector3.new(0,3,2.8),OwnerPosition=Vector3.new(0,3,2.8),Facing=Vector3.zAxis,OwnerFacing=-Vector3.zAxis,Tackle=99,Dribbling=55,Strength=99,OwnerBalance=60,Stamina=100,Exposure=.45})
+		expect(result.Outcome=="TackleWonPossession", "Tutorial pressure did not resolve as a registered tackle win")
+	end)
+
+	test("passing drill receiver routes toward the live interception point", function()
+		local receiver=Instance.new("Model")
+		local receiverRoot=Instance.new("Part")
+		receiverRoot.Name="HumanoidRootPart"
+		receiverRoot.Position=Vector3.new(0,3,0)
+		receiverRoot.Parent=receiver
+		local direction=ReceiverMovementService.RouteDirection(receiver,Vector3.new(18,3,24))
+		expect(direction.Magnitude>.99 and direction:Dot(Vector3.new(18,0,24).Unit)>.999,"Tutorial receiver route did not lead to the pass interception point")
+		receiver:Destroy()
+	end)
+
+	test("passing drill PCI selects the nearby assisted receiver", function()
+		local folder=Instance.new("Folder")
+		folder.Name="TutorialPassingPCITest"
+		folder.Parent=workspace
+		local passer=model("Passer","Home","CM",folder)
+		local near=model("NearPCI","Home","RW",folder)
+		local far=model("FarFromPCI","Home","LW",folder)
+		local passerRoot=passer:FindFirstChild("HumanoidRootPart")::BasePart
+		local nearRoot=near:FindFirstChild("HumanoidRootPart")::BasePart
+		local farRoot=far:FindFirstChild("HumanoidRootPart")::BasePart
+		passerRoot.Position=Vector3.new(0,3,0)
+		nearRoot.Position=Vector3.new(22,3,-34)
+		farRoot.Position=Vector3.new(-24,3,-32)
+		local targeting=PassTargetingService.new({Home={passer,near,far},Away={}},CFrame.new())
+		local receiver=targeting:ChooseAtPoint(passer,nearRoot.Position+Vector3.new(2,0,1),.55,"Ground",0)
+		expect(receiver==near,"Standard assisted passing did not select the teammate nearest the PCI")
+		folder:Destroy()
 	end)
 
 	test("legacy goalkeeper return excludes managed match and tutorial keepers", function()

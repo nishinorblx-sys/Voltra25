@@ -1,0 +1,54 @@
+--!strict
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Theme = require(ReplicatedStorage.VTR.Shared.Theme)
+local Visual = require(script.Parent.ClubVisualComponents)
+local Button = require(script.Parent.Button)
+local Workspace = {}
+
+local function group(position: string): string
+	position = string.upper(position)
+	if position == "GK" then return "GOALKEEPERS" end
+	if table.find({ "LB", "LWB", "CB", "RB", "RWB" }, position) then return "DEFENDERS" end
+	if table.find({ "CDM", "CM", "CAM", "LM", "RM" }, position) then return "MIDFIELDERS" end
+	return "ATTACKERS"
+end
+
+local function playerRow(parent: Instance, player: any, callback: () -> ()): TextButton
+	local row = Instance.new("TextButton") row.Name = "OfficialSquadPlayerCard" row.AutoButtonColor = false row.Text = "" row.BackgroundColor3 = Color3.fromRGB(18, 22, 20) row.BorderSizePixel = 0 row.Size = UDim2.new(1, -6, 0, 92) row.Parent = parent
+	local corner = Instance.new("UICorner") corner.CornerRadius = UDim.new(0, 11) corner.Parent = row
+	Visual.PortraitChip(row, player, UDim2.fromOffset(10, 10), UDim2.new(.34, 0, 0, 72))
+	local mood = player.Mood or {}
+	local moodData = mood.Score and (mood.Score >= 60 and { Emoji = "🤩", State = "Inspired", Modifier = 2 } or mood.Score >= 20 and { Emoji = "🙂", State = "Happy", Modifier = 1 } or mood.Score > -20 and { Emoji = "😐", State = "Stable", Modifier = 0 } or mood.Score > -60 and { Emoji = "😟", State = "Unhappy", Modifier = -1 } or { Emoji = "😡", State = "Furious", Modifier = -2 }) or { Emoji = "😐", State = "Stable", Modifier = 0 }
+	Visual.MoodIndicator(row, moodData, UDim2.new(.35, 0, 0, 12), UDim2.fromOffset(154, 34))
+	Visual.Label(row, string.upper(tostring(player.Promise and player.Promise.Role or "PROSPECT")), UDim2.new(.35, 0, 0, 53), UDim2.fromOffset(160, 18), 7, Theme.Colors.Electric, Theme.Fonts.Strong)
+	local contract = player.Contract or {}
+	Visual.Label(row, tostring(contract.MatchesRemaining or 0) .. " MATCH CONTRACT", UDim2.new(.53, 0, 0, 15), UDim2.fromOffset(130, 18), 7, (contract.MatchesRemaining or 0) <= 3 and Theme.Colors.Danger or Theme.Colors.Silver, Theme.Fonts.Strong)
+	Visual.Label(row, "SHARP " .. tostring(player.Sharpness or 0) .. "  •  " .. string.upper(tostring(player.Form or "AVERAGE")), UDim2.new(.53, 0, 0, 43), UDim2.fromOffset(150, 18), 7, Theme.Colors.White, Theme.Fonts.Strong)
+	Visual.CircularStatusMeter(row, tonumber(player.Fitness) or 0, "FIT", UDim2.new(1, -76, 0, 11), 66, (player.Fitness or 0) < 70 and Theme.Colors.Warning or Theme.Colors.Electric)
+	if player.UnreadMessage then Visual.Label(row, "● MESSAGE", UDim2.new(1, -170, 0, 67), UDim2.fromOffset(84, 16), 7, Theme.Colors.Warning, Theme.Fonts.Strong) end
+	row.Activated:Connect(callback)
+	return row
+end
+
+function Workspace.new(parent: Instance, props: any): Frame
+	local squad = props.Squad or {}
+	local root = Instance.new("Frame") root.Name = "OfficialSquadWorkspace" root.BackgroundTransparency = 1 root.Size = UDim2.new(1, 0, 0, 680) root.Parent = parent
+	local ribbon = Visual.CutCornerSurface(root, UDim2.new(1, 0, 0, 84), Theme.Colors.Electric)
+	Visual.Label(ribbon, "OFFICIAL FIRST TEAM", UDim2.fromOffset(18, 12), UDim2.new(1, -210, 0, 30), 22, Theme.Colors.White, Theme.Fonts.Display)
+	Visual.Label(ribbon, tostring(squad.Count or 0) .. "/22 REGISTERED  •  COLLECTION AND ACADEMY KEPT SEPARATE", UDim2.fromOffset(18, 48), UDim2.new(1, -210, 0, 18), 8, squad.RegistrationComplete and Theme.Colors.Electric or Theme.Colors.Warning, Theme.Fonts.Strong)
+	if not squad.RegistrationComplete then local auto = Button.new({ Text = "AUTO REGISTER 22", Variant = "Primary", Size = UDim2.fromOffset(170, 40), OnActivated = props.OnAutoRegister }) auto.Position = UDim2.new(1, -188, 0, 22) auto.Parent = ribbon end
+	local list = Instance.new("ScrollingFrame") list.BackgroundTransparency = 1 list.BorderSizePixel = 0 list.Position = UDim2.fromOffset(0, 98) list.Size = UDim2.new(1, 0, 1, -98) list.AutomaticCanvasSize = Enum.AutomaticSize.Y list.CanvasSize = UDim2.new() list.ScrollBarThickness = 3 list.Parent = root
+	local layout = Instance.new("UIListLayout") layout.Padding = UDim.new(0, 8) layout.Parent = list
+	local grouped = { GOALKEEPERS = {}, DEFENDERS = {}, MIDFIELDERS = {}, ATTACKERS = {} }
+	for _, player in squad.Players or {} do table.insert(grouped[group(player.Position)], player) end
+	local order = 0
+	for _, groupName in { "GOALKEEPERS", "DEFENDERS", "MIDFIELDERS", "ATTACKERS" } do
+		order += 1
+		local heading = Visual.Label(list, groupName .. "  " .. tostring(#grouped[groupName]), UDim2.new(), UDim2.new(1, -6, 0, 28), 10, Theme.Colors.Electric, Theme.Fonts.Display) heading.LayoutOrder = order
+		for _, player in grouped[groupName] do order += 1 local row = playerRow(list, player, function() props.OnPlayer(player.CardInstanceId) end) row.LayoutOrder = order end
+	end
+	return root
+end
+
+return Workspace

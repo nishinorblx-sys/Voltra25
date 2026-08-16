@@ -3477,7 +3477,7 @@ function Controller:ShowResult(payload: any, onReturn: () -> ())
 		local rewardData=payload.Reward
 		if rewardData.CampaignAscension==true then
 			local reducedMotion=workspace:GetAttribute("VTRReducedMotion")==true
-			local reward=panel(overlay,UDim2.new(.08,0,.88,-8),UDim2.new(.84,0,0,170));reward.AnchorPoint=Vector2.new(0,1);reward.ZIndex=70;reward.BackgroundTransparency=.05
+			local reward=panel(overlay,UDim2.new(.08,0,.88,-8),UDim2.new(.84,0,0,220));reward.AnchorPoint=Vector2.new(0,1);reward.ZIndex=70;reward.BackgroundTransparency=.05
 			local rewardScale=Instance.new("UIScale");rewardScale.Scale=reducedMotion and 1 or .7;rewardScale.Parent=reward
 			local division=tostring(rewardData.Division or"CLUB LEAGUE")
 			local summary=division.."  /  +"..tostring(rewardData.LeaguePoints or 0).." PTS  /  "..tostring(rewardData.SeasonPoints or 0).." SEASON PTS  /  "..tostring(rewardData.SeasonStars or 0).." STARS"
@@ -3501,12 +3501,18 @@ function Controller:ShowResult(payload: any, onReturn: () -> ())
 			if finance>0 then table.insert(economy,"FINANCE +"..tostring(finance).."%")end
 			local vip=tonumber(breakdown.VipModifier)or 1;if vip>1 then table.insert(economy,"VIP X"..tostring(vip))end
 			local economyLabel=label(reward,table.concat(economy,"  /  "),UDim2.fromOffset(14,84),UDim2.new(1,-28,0,32),7);economyLabel.TextColor3=Theme.Colors.Muted;economyLabel.TextXAlignment=Enum.TextXAlignment.Center;economyLabel.TextWrapped=true
+			local management=type(rewardData.ClubManagement)=="table"and rewardData.ClubManagement or{}
+			local playerUpdates=type(management.PlayerUpdates)=="table"and management.PlayerUpdates or{}
+			local updateParts={}
+			for index=1,math.min(3,#playerUpdates)do local update=playerUpdates[index];table.insert(updateParts,string.upper(tostring(update.Name or"PLAYER")).."  FIT "..tostring(update.FitnessBefore or"-")..">"..tostring(update.FitnessAfter or"-").."  CONTRACT "..tostring(update.ContractAfter or"-"))end
+			local updateText=#updateParts>0 and table.concat(updateParts,"   /   ")or"SQUAD CONDITION UPDATED FOR THE NEXT MATCHWEEK"
+			local updateLabel=label(reward,updateText,UDim2.fromOffset(14,120),UDim2.new(1,-28,0,38),7);updateLabel.TextColor3=Theme.Colors.Electric;updateLabel.TextXAlignment=Enum.TextXAlignment.Center;updateLabel.TextWrapped=true
 			local footer="+"..tostring(rewardData.Coins or 0).." COINS  /  +"..tostring(rewardData.XP or 0).." XP"
 			if (tonumber(rewardData.ProjectXP)or 0)>0 then footer..="  /  PROJECT +"..tostring(rewardData.ProjectXP).." XP"end
 			if rewardData.ProjectMilestone then footer..="  /  PROJECT NODE "..tostring(rewardData.ProjectMilestone)end
 			local starMilestones=type(rewardData.StarMilestones)=="table"and rewardData.StarMilestones or{};if #starMilestones>0 then footer..="  /  STAR REWARD "..tostring(starMilestones[#starMilestones].Stars)end
 			footer..="  /  "..string.upper(tostring(rewardData.NextCTA or"RETURN TO CLUB"))
-			local footerLabel=label(reward,footer,UDim2.fromOffset(14,122),UDim2.new(1,-28,0,38),8);footerLabel.TextColor3=Theme.Colors.Silver;footerLabel.TextXAlignment=Enum.TextXAlignment.Center;footerLabel.TextWrapped=true
+			local footerLabel=label(reward,footer,UDim2.fromOffset(14,170),UDim2.new(1,-28,0,38),8);footerLabel.TextColor3=Theme.Colors.Silver;footerLabel.TextXAlignment=Enum.TextXAlignment.Center;footerLabel.TextWrapped=true
 			if not reducedMotion then TweenService:Create(rewardScale,TweenInfo.new(.32,Enum.EasingStyle.Back,Enum.EasingDirection.Out),{Scale=1}):Play()end
 		else
 			local reward=panel(overlay,UDim2.new(.5,-150,.775,0),UDim2.fromOffset(300,44));reward.ZIndex=70

@@ -3,7 +3,7 @@
 local Config = {}
 
 Config.DataVersion = 1
-Config.ProfileVersion = 18
+Config.ProfileVersion = 19
 Config.RouteAliases = table.freeze({
 	Home = "Play",
 	Campaign = "Club",

@@ -1,0 +1,71 @@
+--!strict
+
+local StarterPlayer=game:GetService("StarterPlayer")
+local CoreGui=game:GetService("CoreGui")
+local Tests={}
+
+local function expect(condition:any,message:string)if not condition then error(message,2)end end
+
+local function fakeState():any
+	local cells={}
+	for day=1,30 do table.insert(cells,{Day=day,Date=day,Weekday=(day-1)%7,Current=day==1,TransferWindow=true,Events=day==1 and{{Kind="Management",Title="Board welcome"}}or{}})end
+	local stories={}
+	for index=1,10 do table.insert(stories,{StableId="ui-news:"..index,Category=index==1 and"MAIN HEADLINE"or"SHORT REPORT",Reporter="REPORTER "..index,Headline="MEANINGFUL WORLD STORY "..index,Summary="World football summary for responsive layout verification.",Timestamp=os.time(),Kind="ShortReport"})end
+	local players={}
+	local appearance={skinTone="Brown",faceShape="Oval",eyeType="Focused",eyebrowType="Straight",noseType="Straight",mouthType="Neutral",hairStyle="BuzzCut",hairColor="Black",facialHair="None",facialHairColor="None",bodyBuild="Balanced",heightClass="Average",portraitExpression="Focused",specialPortrait=false,accessoryType="None",accessoryColor="Black",avatarVersion="R6",cardPose="Standard",celebrationStyle="Calm",walkStyle="Balanced"}
+	for index=1,22 do table.insert(players,{CardInstanceId="ui-player:"..index,Name="PLAYER "..index,PortraitSeed=index,Appearance=appearance,Position=index<=2 and"GK"or index<=9 and"CB"or index<=16 and"CM"or"ST",Overall=65+index,Rarity="Gold",Mood={Score=(index%5-2)*20},Contract={MatchesRemaining=20,WeeklyWage=1200},Promise={Role=index==1 and"Club Star"or"Role Player",ExpectedStartRate=.38},Agent={Archetype="Career Planner",Difficulty=2},Fitness=70+index%25,Sharpness=72,Form="Good",BoosterState={Active={}},Relationship={ManagerTrust=55,ManagerSessionsThisWeek=0}})end
+	local leagues={{Id="england",Country="ENGLAND",Name="VOLTRA ENGLAND PREMIER",FixtureCount=18,Difficulty="High",AverageOverall=82,ContinentalPlaces=4,DomesticCups=2,TransferWindows="Days 1-28",RegistrationRules="Official 22"}}
+	return{
+		Placement={Completed=true},ActiveSeason=nil,CurrentFixture=nil,History={},
+		Management={
+			CalendarMonth={CurrentDay=1,CurrentTimestamp=os.time(),Year=2026,Month=8,Cells=cells,SelectedDay=1,SelectedEvents={{Title="Board welcome",Kind="Management",IsTask=true,TaskId="board_welcome",Completed=false,CanAcknowledge=true,Navigate="HQ",Anchor="SeasonPreparationStrip"},{Title="Choose league",Kind="Management",IsTask=true,TaskId="choose_league",Completed=true,Navigate="CLUB",Anchor="LeagueSelectionSection"}},TransferWindowOpen=true,CanAdvance=false,RequiredTaskCount=4,CompletedTaskCount=1},
+			WorldNews=stories,OfficialSquad={Players=players,Count=22,Required=22,RegistrationComplete=true,RegistrationWindowOpen=true},
+			ScoutingNetwork={Assignments={},Reports={},Scouts={{ScoutId="test",Name="TEST SCOUT",Region="Europe",Quality=3}}},
+			Preseason={State={Selected=false},Options={regional={TournamentId="regional",Name="REGIONAL INVITATIONAL",Difficulty="Easy",TrainingCredits=18,Coins=900},continental={TournamentId="continental",Name="CONTINENTAL SERIES",Difficulty="Medium",TrainingCredits=24,Coins=1400},elite={TournamentId="elite",Name="ELITE CHAMPIONS TOUR",Difficulty="Hard",TrainingCredits=30,Coins=2000}}},
+			League=leagues[1],Leagues=leagues,LeagueSelection={LeagueId=""},Coaching={TrainingCredits=120,Staff={},Shortlist={}},
+			Academy={LatestReport={Month=1,Pages={{Name="YOUTH PLAYER",Age=16,Position="CM",Overall=58,MonthlyOverallChange=1,StyleComparisonDisclaimer="STYLE COMPARISON — NOT CURRENT ABILITY",StyleComparison="ELITE CREATOR ARCHETYPE",PotentialEstimate="78-88",PromotionRecommendation="Continue development"}}}},
+			ClubAlumni={},RecruitmentArchive={},TrophyHistory={},
+		},
+	}
+end
+
+function Tests.Run():any
+	local results={Passed=0,Failed=0,Failures={},Names={}}
+	local function test(name:string,callback:()->())local ok,message=pcall(callback);table.insert(results.Names,name);if ok then results.Passed+=1 else results.Failed+=1;table.insert(results.Failures,name..": "..tostring(message))end end
+	local sizes={{1366,768},{1920,1080},{2560,1080},{3440,1440},{390,844},{844,390},{1024,1366},{1280,720}}
+	for _,size in sizes do
+		test("responsive club shell "..size[1].."x"..size[2],function()
+			local screen=Instance.new("ScreenGui");screen.Name="ClubModeUITest";screen.IgnoreGuiInset=true;screen.Parent=CoreGui
+			local fake:any={}
+			function fake:GetState():any return{Success=true,Message="Loaded",Data=fakeState()}end
+			local page=require(StarterPlayer.StarterPlayerScripts.VTRClient.Pages.CampaignPage).new({CampaignService=fake,ViewportWidth=size[1],Toast=function()end,Navigate=function()end})
+			page.Size=UDim2.fromOffset(size[1],size[2]);page.Visible=true;page.Parent=screen;task.wait()
+			expect(page:FindFirstChild("ClubModeComposition",true)~=nil,"Composition shell is missing")
+			local selectedDateEvents=page:FindFirstChild("SelectedDateEvents",true)
+			expect(selectedDateEvents~=nil,"Selected-date event panel is missing")
+			local taskButton=page:FindFirstChild("ClubCalendarTaskButton",true)
+			expect(taskButton~=nil and taskButton:IsA("TextButton") and taskButton:GetAttribute("VTRTaskId")~="","Calendar checklist task button is missing")
+			local advanceButton=page:FindFirstChild("AdvanceDayButton",true)
+			expect(advanceButton~=nil and advanceButton:GetAttribute("VTRDisabled")==true,"Advance Day is not visibly locked by pending tasks")
+			local lastCalendarBottom=0
+			for _,item in page:GetDescendants()do if item.Name=="CalendarCell"then lastCalendarBottom=math.max(lastCalendarBottom,item.AbsolutePosition.Y+item.AbsoluteSize.Y)end end
+			expect(selectedDateEvents.AbsolutePosition.Y>lastCalendarBottom,"Selected-date panel overlaps the calendar grid")
+			local tabButton
+			for _,item in page:GetDescendants()do if item:IsA("TextButton")and item.Text=="SQUAD"then tabButton=item;break end end
+			expect(tabButton~=nil,"Squad tab is unreachable")
+			local host=Instance.new("Frame");host.Name="OfficialSquadTestHost";host.BackgroundTransparency=1;host.Size=UDim2.new(1,0,1,0);host.Parent=page
+			require(StarterPlayer.StarterPlayerScripts.VTRClient.Components.OfficialSquadWorkspace).new(host,{Squad=fakeState().Management.OfficialSquad,OnAutoRegister=function()end,OnPlayer=function()end});task.wait()
+			local rows=0
+			for _,item in page:GetDescendants()do if item.Name=="OfficialSquadPlayerCard"then rows+=1 end;if item:IsA("TextLabel")or item:IsA("TextButton")then expect(not string.find(item.Text,"PLAY PLACEMENT",1,true),"Placement CTA remains");expect(not string.find(item.Text,"CLUB PROJECT",1,true),"Club Project UI remains")end end
+			expect(rows==22,"All 22 official players are not reachable")
+			expect(page:FindFirstChild("InteractiveFormationPitch",true)==nil,"Starting XI pitch is still the default squad workspace")
+		local firstRow=page:FindFirstChild("OfficialSquadPlayerCard",true)
+		expect(firstRow~=nil and firstRow:FindFirstChildWhichIsA("ViewportFrame",true)~=nil,"Official player has no face portrait")
+		expect(firstRow:FindFirstChild("MoodIndicator",true)~=nil,"Official player has no mood indicator")
+			screen:Destroy()
+		end)
+	end
+	return results
+end
+
+return Tests

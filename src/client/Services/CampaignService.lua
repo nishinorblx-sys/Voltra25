@@ -15,6 +15,7 @@ local readActions = {
 	GetCampaignEligibleProjects = true,
 	GetCampaignHistory = true,
 	GetCampaignMastery = true,
+	GetClubPlayerWorkspace = true,
 }
 
 local loadingActions = {
@@ -68,7 +69,7 @@ function Service:SkipProject(): any return request("SkipCampaignProject") end
 function Service:RetireProject(): any return request("RetireCampaignProject") end
 function Service:StartFixture(mode: string): any
 	if mode == "QuickSim" then return request("StartCampaignFixture", { Mode = mode }) end
-	return launch(mode == "Manage" and "Manage Club League Match" or mode == "KeyMoments" and "Club League Key Moments" or "Club League Match", "StartCampaignFixture", { Mode = mode })
+	return launch(mode == "Manage" and "Manage Club League Match" or mode == "Spectate" and "Spectate Club League Match" or mode == "KeyMoments" and "Club League Key Moments" or "Club League Match", "StartCampaignFixture", { Mode = mode })
 end
 function Service:ResumeMatch(): any return launch("Resume Club League Match", "ResumeCampaignMatch", {}) end
 function Service:ChooseProjectUpgrade(optionId: string): any return request("ChooseCampaignProjectUpgrade", { OptionId = optionId }) end
@@ -81,6 +82,23 @@ function Service:AcknowledgePresentation(presentationId: string): any return req
 function Service:GetHistory(): any return request("GetCampaignHistory") end
 function Service:GetMastery(): any return request("GetCampaignMastery") end
 function Service:StartMastery(contractId: string): any return request("StartCampaignMastery", { ContractId = contractId }) end
+function Service:SelectWorldLeague(leagueId: string): any return request("SelectClubWorldLeague", { LeagueId = leagueId }) end
+function Service:SetSquadRole(cardInstanceId: string, role: string): any return request("SetClubSquadRole", { CardInstanceId = cardInstanceId, Role = role }) end
+function Service:GetPlayerWorkspace(cardInstanceId: string): any return request("GetClubPlayerWorkspace", { CardInstanceId = cardInstanceId }) end
+function Service:AutoRegisterOfficialSquad(): any return request("AutoRegisterOfficialSquad") end
+function Service:StartConversation(cardInstanceId: string, topicId: string, initiatedByPlayer: boolean?): any return request("StartPlayerConversation", { CardInstanceId = cardInstanceId, TopicId = topicId, InitiatedByPlayer = initiatedByPlayer == true }) end
+function Service:StartContractNegotiation(cardInstanceId: string): any return request("StartContractNegotiation", { CardInstanceId = cardInstanceId, RequestId = HttpService:GenerateGUID(false) }) end
+function Service:ContinueContractConversation(cardInstanceId: string, response: string): any return request("ContinueContractConversation", { CardInstanceId = cardInstanceId, Response = response }) end
+function Service:SubmitContractOffer(cardInstanceId: string, offer: any): any return request("SubmitContractOffer", { CardInstanceId = cardInstanceId, Offer = offer }) end
+function Service:SignContract(cardInstanceId: string): any return request("SignClubContract", { CardInstanceId = cardInstanceId, RequestId = HttpService:GenerateGUID(false) }) end
+function Service:HireCoach(coachId: string): any return request("HireClubCoach", { CoachId = coachId, RequestId = HttpService:GenerateGUID(false) }) end
+function Service:ScheduleTraining(coachId: string, focus: string, intensity: string, playerIds: any): any return request("ScheduleClubTraining", { CoachId = coachId, Focus = focus, Intensity = intensity, PlayerIds = playerIds }) end
+function Service:AssignScout(payload: any): any payload = table.clone(payload) return request("AssignClubScout", payload) end
+function Service:SelectPreseason(tournamentId: string): any return request("SelectPreseasonTournament", { TournamentId = tournamentId }) end
+function Service:ApplyIndividualBooster(cardInstanceId: string, boosterId: string): any return request("ApplyIndividualBooster", { CardInstanceId = cardInstanceId, BoosterId = boosterId, RequestId = HttpService:GenerateGUID(false) }) end
+function Service:AdvanceDay(): any return request("AdvanceClubDay", { RequestId = HttpService:GenerateGUID(false) }) end
+function Service:SelectCalendarDay(day: number): any return request("SelectClubCalendarDay", { Day = day }) end
+function Service:AcknowledgeCalendarTask(taskId: string): any return request("AcknowledgeClubCalendarTask", { TaskId = taskId }) end
 function Service:StartMasteryFixture(mode: string): any return launch("Club League Mastery", "StartCampaignMasteryFixture", { Mode = mode }) end
 
 return Service

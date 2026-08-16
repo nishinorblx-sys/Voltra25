@@ -535,6 +535,7 @@ end
 function Service:SetReferee(referee:any)self.Referee=referee end
 function Service:SetOffsideService(service:any)self.Offside=service end
 function Service:SetFoulPolicy(policy:any)self.FoulPolicy=policy end
+function Service:SetPassCompletedCallback(callback:any)self.PassCompletedCallback=callback end
 
 function Service:_applyTackledStun(victim: Model?, tackler: Model?, now: number?)
 	if not victim or not victim.Parent then return end
@@ -2095,8 +2096,13 @@ function Service:_finalizePickup(nearest: Model, forcedReceiverPickup: boolean):
 	end
 	if self.LastPassTeam then
 		if self.LastPassTeam==team and self.LastPasser then
-			self.Stats:RecordPassCompleted(self.LastPasser,nearest,self.LastPassOrigin,self.Ball.Position)
-			if AIPassingDecisionService.RecordPassOutcome then AIPassingDecisionService.RecordPassOutcome(self.LastPasser,nearest,true,self.Models) end
+			local completedPasser=self.LastPasser
+			self.Stats:RecordPassCompleted(completedPasser,nearest,self.LastPassOrigin,self.Ball.Position)
+			if self.PassCompletedCallback then
+				local ok,message=pcall(self.PassCompletedCallback,completedPasser,nearest,self.LastPassOrigin,self.Ball.Position)
+				if not ok then warn("[VTR PASS] completion callback failed",message)end
+			end
+			if AIPassingDecisionService.RecordPassOutcome then AIPassingDecisionService.RecordPassOutcome(completedPasser,nearest,true,self.Models) end
 		elseif self.LastPasser then
 			self.Stats:RecordPassFailed(self.LastPasser,nearest)
 			if AIPassingDecisionService.RecordPassOutcome then AIPassingDecisionService.RecordPassOutcome(self.LastPasser,nearest,false,self.Models) end

@@ -16,6 +16,7 @@ local PackInstanceFactory=require(script.Parent.Parent.Data.PackInstanceFactory)
 local DefaultProfile=require(script.Parent.Parent.Data.DefaultProfile)
 local CampaignMigration=require(script.Parent.CampaignMigration)
 local ClubDynastyMigration=require(script.Parent.ClubDynastyMigration)
+local ClubModeMigration=require(script.Parent.ClubModeMigration)
 local ProfileService={};ProfileService.__index=ProfileService
 
 local function copy(value:any):any if type(value)~="table" then return value end;local result={};for key,child in value do result[key]=copy(child) end;return result end
@@ -180,6 +181,10 @@ local migrations={
 	[17]=function(p:any)
 		ClubDynastyMigration.Normalize(p)
 		p.Version=18;p.SchemaVersion=18;return 18
+	end,
+	[18]=function(p:any)
+		ClubModeMigration.Normalize(p)
+		p.Version=19;p.SchemaVersion=19;return 19
 	end,
 }
 
@@ -355,8 +360,9 @@ function ProfileService:_migrate(profile:any):any
 	if profile.Settings.TutorialDevice ~= nil then profile.UIState.Settings.TutorialDevice = tostring(profile.Settings.TutorialDevice or ""):sub(1, 32) end
 	local _,campaignChanged=CampaignMigration.Normalize(profile)
 	local _,dynastyChanged=ClubDynastyMigration.Normalize(profile)
+	local _,clubModeChanged=ClubModeMigration.Normalize(profile)
 	if DeveloperConfig.InfiniteCoinsEveryone then profile.Currency.Coins=EconomyConfig.MaximumCoins end
-	return profile,campaignChanged or dynastyChanged
+	return profile,campaignChanged or dynastyChanged or clubModeChanged
 end
 function ProfileService:Start()
 	local function load(player:Player)

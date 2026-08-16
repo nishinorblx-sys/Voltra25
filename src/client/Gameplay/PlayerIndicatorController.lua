@@ -201,7 +201,7 @@ end
 
 function Controller:SetPassTarget(model: Model?, fallback: boolean?)
 	self.PassTarget = model
-	self:_setMarker("PassTarget", nil)
+	self:_setMarker("PassTarget", model)
 	local color = fallback and Color3.fromHex("FFB020") or COLORS.PassTarget
 	self.TargetRing.Color = color
 	local arrow = self.Markers.PassTarget:FindFirstChild("Arrow") :: TextLabel?
@@ -341,6 +341,7 @@ function Controller:Update(dt: number)
 	end
 	self.Ring.Transparency = 1
 	local receptionRoot = rootOf(self.ReceptionTarget)
+	local previewRoot = not receptionRoot and rootOf(self.PassTarget) or nil
 	if receptionRoot and (tonumber(self.ReceptionExpiresAt) or 0) > os.clock() then
 		self.TargetRing.CFrame = CFrame.new(receptionRoot.Position - Vector3.new(0, 2.85, 0)) * CFrame.Angles(0, 0, math.pi / 2)
 		local pulse = self.ReceptionReducedMotion and 0 or (math.sin(self.Pulse * 9) + 1) * 0.5
@@ -348,8 +349,13 @@ function Controller:Update(dt: number)
 		self:_setMarker("PassTarget", self.ReceptionTarget)
 	elseif self.ReceptionTarget then
 		self:ClearReceptionTarget(self.ReceptionTarget)
+	elseif previewRoot then
+		self.TargetRing.CFrame = CFrame.new(previewRoot.Position - Vector3.new(0, 2.85, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+		self.TargetRing.Transparency = 0.2
+		self:_setMarker("PassTarget", self.PassTarget)
 	else
 		self.TargetRing.Transparency = 1
+		self:_setMarker("PassTarget", nil)
 	end
 	self.Clock += dt
 	if self.Clock < 0.16 then
@@ -359,7 +365,6 @@ function Controller:Update(dt: number)
 	self:_refreshYellowCards()
 	self:SetNextSwitch(nil)
 	self:SetOpponentTarget(nil)
-	if not self.ReceptionTarget then self:SetPassTarget(nil) end
 end
 
 function Controller:Destroy()

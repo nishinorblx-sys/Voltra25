@@ -2,7 +2,7 @@
 
 local Config = {}
 
-Config.DataVersion = 2
+Config.DataVersion = 3
 Config.ProfileMigrationVersion = 2
 Config.LeagueFixtureCount = 7
 Config.PromotionThreshold = 12
@@ -311,6 +311,14 @@ function Config.CreateProgress(): any
 		ResultLedger = {},
 		PendingMatch = nil,
 		PendingPresentation = {},
+		Management = {
+			Version = 1, LeagueId = "england", Matchweek = 1, TrainingActions = 2, MaximumTrainingActions = 2,
+			TacticalFamiliarity = 72, ChemistryBoostFixtures = 0,
+			Utilities = { contract_card = 2, fitness_recovery = 2, morale_boost = 1, training_point = 1, tactical_token = 1, chemistry_link = 1 },
+			Boosters = { finisher = 1, engine = 1, playmaker = 1, anchor = 1, pace = 1 },
+			Finance = { MatchIncome = 0, PrizeMoney = 0, ContractSpend = 0, TrainingSpend = 0, TransferProfit = 0, FacilityExpenses = 0 },
+			News = {}, Events = {}, ResultLedger = {}, PostMatch = nil, SelectedTraining = "Tactical",
+		},
 		LegacyHistoryGranted = false,
 		AscensionChampion = false,
 	}

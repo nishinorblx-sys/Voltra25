@@ -39,7 +39,7 @@ function Controller.new(teams: any, ball: BasePart)
 	local marker = Instance.new("Part")
 	marker.Name = "VTROpenSpaceAim"
 	marker.Shape = Enum.PartType.Cylinder
-	marker.Size = Vector3.new(0.045, 0.82, 0.82)
+	marker.Size = Vector3.new(0.055, 1.15, 1.15)
 	marker.Anchored = true
 	marker.CanCollide = false
 	marker.CanTouch = false
@@ -111,9 +111,12 @@ function Controller:_nearestTeammate(point: Vector3, charge: number): Model?
 		if teammate ~= self.Active then
 			local teammateRoot = teammate:FindFirstChild("HumanoidRootPart") :: BasePart?
 			if teammateRoot then
-				local passDistance = (teammateRoot.Position - activeRoot.Position).Magnitude
-				local aimGap = (teammateRoot.Position - point).Magnitude
-				if passDistance > 0.5 then
+				local passOffset=teammateRoot.Position-activeRoot.Position
+				local passDistance = Vector3.new(passOffset.X,0,passOffset.Z).Magnitude
+				local aimOffset=teammateRoot.Position-point
+				local aimGap = Vector3.new(aimOffset.X,0,aimOffset.Z).Magnitude
+				local humanoid=teammate:FindFirstChildOfClass("Humanoid")
+				if passDistance > 0.5 and teammate:GetAttribute("VTRSentOff")~=true and(not humanoid or humanoid.Health>0)then
 					table.insert(candidates, {Model = teammate, MouseDistance = aimGap, PassDistance = passDistance})
 				end
 			end
@@ -168,8 +171,8 @@ function Controller:Update(dt: number, aimPosition: Vector3, hasBall: boolean, c
 	end
 	self.Beam.Transparency = NumberSequence.new(math.clamp(idleTransparency + distance / 450, 0.18, 0.76))
 	self.Beam.Enabled = true
-	self.Marker.Transparency = (aimingAtGoal or isShotLine) and 1 or 0.3
-	self.Marker.CFrame = CFrame.new(target) * CFrame.Angles(0, 0, math.pi / 2)
+	self.Marker.Transparency = (aimingAtGoal or isShotLine) and 1 or .18
+	self.Marker.CFrame = CFrame.new(target+Vector3.new(0,.14,0)) * CFrame.Angles(0, 0, math.pi / 2)
 	local setPieceReady = tostring(self.Ball:GetAttribute("VTRSetPieceReady") or "")
 	local isDirectShotPreview = setPieceMode == "DirectShotFreeKick" or (setPieceReady == "FreeKick" and chargeKind == "Shot")
 	self:_updateFreeKickTrajectory(self.Ball.Position, target, charge, isDirectShotPreview, freeKickCurve, freeKickLift)

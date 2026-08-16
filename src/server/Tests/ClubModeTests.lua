@@ -1,0 +1,207 @@
+--!strict
+
+local Migration = require(script.Parent.Parent.Services.ClubModeMigration)
+local OfficialSquad = require(script.Parent.Parent.Services.OfficialSquadService)
+local Relationships = require(script.Parent.Parent.Services.PlayerRelationshipService)
+local Contracts = require(script.Parent.Parent.Services.ContractNegotiationService)
+local Coaches = require(script.Parent.Parent.Services.CoachingStaffService)
+local Boosters = require(script.Parent.Parent.Services.IndividualBoosterService)
+local Scouts = require(script.Parent.Parent.Services.ScoutAssignmentService)
+local Academy = require(script.Parent.Parent.Services.AcademyService)
+local News = require(script.Parent.Parent.Services.WorldNewsService)
+local Calendar = require(script.Parent.Parent.Services.ClubCalendarService)
+local Preseason = require(script.Parent.Parent.Services.PreseasonService)
+local Resolver = require(game:GetService("ReplicatedStorage").VTR.Shared.CardProgressionResolver)
+local Tests = {}
+
+local function expect(condition: any, message: string)
+	if not condition then error(message, 2) end
+end
+
+local function profile(): any
+	local value = { Version = 18, SchemaVersion = 18, Currency = { Coins = 100000 }, PlayerCardInventory = {}, PlayerCardMeta = {}, CampaignProgress = { Placement = { Completed = false }, HighestUnlockedDivision = 3, ActiveProject = nil, ProjectHistory = {} }, Squad = {} }
+	local slots = { "GK", "LB", "LCB", "RCB", "RB", "LCM", "CM", "RCM", "LW", "ST", "RW" }
+	for index = 1, 24 do
+		local id = "official:" .. tostring(index)
+		local position = index <= 2 and "GK" or index <= 10 and "CB" or index <= 17 and "CM" or "ST"
+		table.insert(value.PlayerCardInventory, { Id = id, cardInstanceId = id, Name = "PLAYER " .. tostring(index), Position = position, bestPosition = position, Rating = 60 + index, overall = 60 + index, Rarity = "Gold", mainStats = { PAC = 70, SHO = 70, PAS = 70, DRI = 70, DEF = 70, PHY = 70 }, detailedStats = {} })
+		if index <= 11 then value.Squad[slots[index]] = id end
+	end
+	Migration.Normalize(value, 1780000000)
+	return value
+end
+
+function Tests.Run(): any
+	local results = { Passed = 0, Failed = 0, Failures = {}, Names = {} }
+	local function test(name: string, callback: () -> ())
+		local ok, message = pcall(callback)
+		table.insert(results.Names, name)
+		if ok then results.Passed += 1 else results.Failed += 1 table.insert(results.Failures, name .. ": " .. tostring(message)) end
+	end
+
+	test("migration is idempotent and preserves cards currency and project value", function()
+		local value = profile()
+		value.CampaignProgress.ActiveProject = { CardInstanceId = "official:1", XP = 425, UnspentNodes = 2 }
+		value.ClubMode.Migration.ProjectConverted = false
+		value.ClubMode.Migration.Version = 0
+		local cards, coins = #value.PlayerCardInventory, value.Currency.Coins
+		Migration.Normalize(value, 1780000000)
+		local xp = value.PlayerCardMeta["official:1"].IndividualDevelopment.XP
+		local inventory = value.ClubMode.IndividualBoosters.Inventory.confidence
+		Migration.Normalize(value, 1780000000)
+		expect(#value.PlayerCardInventory == cards, "Migration lost a card")
+		expect(value.Currency.Coins == coins, "Migration changed currency")
+		expect(value.PlayerCardMeta["official:1"].IndividualDevelopment.XP == xp and value.ClubMode.IndividualBoosters.Inventory.confidence == inventory, "Migration duplicated converted rewards")
+		expect(value.CampaignProgress.Placement.Completed == true, "Placement was not retired")
+	end)
+
+	test("official squad requires exactly 22 owned unique players", function()
+		local value = profile()
+		local ok = OfficialSquad.AutoRegister(value)
+		expect(ok and #value.ClubMode.OfficialSquad.Registered == 22, "Auto registration did not produce 22")
+		local bad = OfficialSquad.Register(value, { "official:1" })
+		expect(not bad, "Invalid registration was accepted")
+	end)
+
+	test("role caps and measurable promises are enforced", function()
+		local value = profile()
+		OfficialSquad.AutoRegister(value)
+		for _, promise in value.ClubMode.RolePromises do promise.Role = "Backup" end
+		local firstId = value.ClubMode.OfficialSquad.Registered[1]
+		local secondId = value.ClubMode.OfficialSquad.Registered[2]
+		local first = OfficialSquad.SetRole(value, firstId, "Club Star")
+		local second = OfficialSquad.SetRole(value, secondId, "Club Star")
+		expect(first and not second, "Club Star cap was not enforced")
+		expect(value.ClubMode.RolePromises[firstId].ExpectedStartRate == OfficialSquad.RoleRates["Club Star"], "Role promise has no measurable start rate")
+	end)
+
+	test("manager has two weekly conversations while urgent player messages remain answerable", function()
+		local value = profile()
+		expect(Relationships.Converse(value, "official:1", "encourage", false), "First conversation failed")
+		expect(Relationships.Converse(value, "official:1", "praise_form", false), "Second conversation failed")
+		expect(not Relationships.Converse(value, "official:1", "challenge", false), "Third manager conversation was allowed")
+		value.ClubMode.PlayerRelationships["official:1"].UrgentPending = true
+		expect(Relationships.Converse(value, "official:1", "transfer_request_response", true), "Urgent player conversation consumed the manager limit")
+	end)
+
+	test("mood changes map to frozen match modifiers without permanent stat mutation", function()
+		local value = profile()
+		Relationships.ChangeMood(value, "official:1", 80, "Visible test event")
+		local mood = Relationships.Mood(value.ClubMode.PlayerMood["official:1"].Score)
+		expect(mood.Modifier == 2, "Inspired mood modifier is incorrect")
+		local meta = value.PlayerCardMeta["official:1"]
+		meta.ClubMatchSnapshot = { MoodModifier = mood.Modifier, MoodState = mood.State, MoodEmoji = mood.Emoji }
+		local before = value.PlayerCardInventory[1].mainStats.PAC
+		local resolved = Resolver.Resolve(value.PlayerCardInventory[1], meta)
+		expect(resolved.mainStats.PAC == before + 2 and value.PlayerCardInventory[1].mainStats.PAC == before, "Mood changed permanent stats or failed to affect snapshot stats")
+	end)
+
+	test("contract rounds agent priorities and idempotent signature are enforced", function()
+		local value = profile()
+		OfficialSquad.AutoRegister(value)
+		local cardId = value.ClubMode.OfficialSquad.Registered[1]
+		expect(Contracts.Start(value, cardId, "open:1"), "Negotiation did not start")
+		expect(Contracts.PlayerConversation(value, cardId, "CommitRole"), "Player stage did not complete")
+		local negotiation = value.ClubMode.ContractNegotiations[cardId]
+		expect(Contracts.Offer(value, cardId, negotiation.Desired), "Agent rejected matching terms")
+		local coins = value.Currency.Coins
+		expect(Contracts.Sign(value, cardId, "sign:1"), "Contract did not sign")
+		local after = value.Currency.Coins
+		expect(Contracts.Sign(value, cardId, "sign:1"), "Repeated signing was not recoverable")
+		expect(value.Currency.Coins == after and after < coins, "Repeated signature duplicated deductions")
+		expect(negotiation.Round <= Contracts.MaximumRounds, "Round limit was exceeded")
+	end)
+
+	test("coach hiring deducts Training Credits once and training processes once", function()
+		local value = profile()
+		local before = value.ClubMode.TrainingCredits
+		expect(Coaches.Hire(value, "finishing_varga", "coach:1"), "Coach hiring failed")
+		local after = value.ClubMode.TrainingCredits
+		expect(Coaches.Hire(value, "finishing_varga", "coach:1") and value.ClubMode.TrainingCredits == after and after < before, "Coach transaction duplicated")
+		expect(Coaches.Schedule(value, { CoachId = "finishing_varga", Intensity = "Normal", PlayerIds = { "official:1" } }), "Training scheduling failed")
+		local day = value.ClubMode.ClubCalendar.CurrentDay + 1
+		Coaches.ProcessDay(value, day)
+		Coaches.ProcessDay(value, day)
+		expect(value.ClubMode.TrainingProcessingLedger[tostring(day)] == true, "Training did not record its processing ledger")
+	end)
+
+	test("individual booster capacity and idempotency are enforced", function()
+		local value = profile()
+		expect(Boosters.Apply(value, "official:1", "pace", "boost:1"), "Booster application failed")
+		local quantity = value.ClubMode.IndividualBoosters.Inventory.pace
+		expect(Boosters.Apply(value, "official:1", "pace", "boost:1") and value.ClubMode.IndividualBoosters.Inventory.pace == quantity, "Booster application duplicated")
+	end)
+
+	test("scout timers joining likelihood academy ranges and monthly reports are valid", function()
+		local value = profile()
+		local ok, _, assignment = Scouts.Assign(value, { ScoutId = "amara_diallo", Region = "Africa", Position = "ST", Duration = 3 })
+		expect(ok and assignment.ReturnDay == value.ClubMode.ClubCalendar.CurrentDay + 3, "Scout timer is incorrect")
+		Scouts.ProcessDay(value, assignment.ReturnDay)
+		local candidate = value.ClubMode.ScoutingReports[1].Candidates[1]
+		expect(candidate.JoiningLikelihood >= 5 and candidate.JoiningLikelihood <= 95, "Joining likelihood is outside limits")
+		Academy.Ensure(value)
+		local youth = value.ClubMode.AcademyRoster[1]
+		expect(youth.Age >= 15 and youth.Age <= 18 and youth.Overall < 75, "Academy age or OVR range is invalid")
+		expect(#value.ClubMode.AcademyMonthlyReports >= 1, "Monthly Academy Report was not generated")
+	end)
+
+	test("world news has ten unique meaningful stories", function()
+		local value = profile()
+		local stories = News.Public(value)
+		local ids = {}
+		for _, story in stories do expect(not ids[story.StableId], "World News duplicated a stable event") ids[story.StableId] = true expect(story.Headline ~= "" and story.Summary ~= "", "World News story is empty") end
+		expect(#stories >= 10, "World News contains fewer than ten stories")
+	end)
+
+	test("calendar uses real dates transfer shading advance idempotency and fixture blocking", function()
+		local value = profile()
+		local month = Calendar.Month(value)
+		expect(#month.Cells >= 28 and month.Cells[1].Date >= 1, "Calendar month did not generate real dates")
+		expect(month.TransferWindowOpen == true, "Opening registration window is not highlighted")
+		expect(month.CanAdvance == false and #month.PendingTasks == 4, "Day one did not expose its required checklist")
+		expect(not Calendar.Advance(value, "blocked:tasks"), "Calendar advanced before required tasks were complete")
+		local function acknowledge(taskId: string) expect(Calendar.AcknowledgeTask(value, taskId), "Could not acknowledge " .. taskId) end
+		local function completeCurrentDay()
+			local day = value.ClubMode.ClubCalendar.CurrentDay
+			if day == 1 then
+				acknowledge("board_welcome") acknowledge("review_expectations") acknowledge("review_budget") value.ClubMode.LeagueSelection.LeagueId = "england"
+			elseif day == 2 then
+				acknowledge("coach_shortlist") acknowledge("training_identity") expect(Coaches.Hire(value, "finishing_varga", "calendar:coach"), "Calendar coach task failed")
+			elseif day == 3 then
+				expect(OfficialSquad.AutoRegister(value), "Calendar registration task failed") acknowledge("assign_roles") acknowledge("choose_captain") acknowledge("review_contracts")
+			elseif day == 4 then
+				expect(Scouts.Assign(value, { ScoutId = "amara_diallo", Region = "Africa", Position = "ST", Duration = 3 }), "Calendar scout task failed") acknowledge("create_watchlist") acknowledge("review_transfer_needs")
+			elseif day == 5 then
+				expect(Coaches.Schedule(value, { CoachId = "finishing_varga", Intensity = "Normal", PlayerIds = { "official:1" } }), "Calendar training task failed") expect(Relationships.Converse(value, "official:1", "encourage", false), "Calendar conversation task failed") acknowledge("review_academy")
+			elseif day == 6 then
+				expect(Preseason.Select(value, "elite"), "Calendar preseason task failed") acknowledge("analyse_opponent") acknowledge("team_meeting")
+			end
+			local ready = Calendar.Month(value)
+			expect(ready.CanAdvance == true and #ready.PendingTasks == 0, "Completed checklist did not unlock Advance Day " .. tostring(day))
+			for _, task in ready.CurrentTasks do expect(task.Completed == true, "Checklist task was not ticked: " .. task.Title) end
+		end
+		completeCurrentDay()
+		local ok = Calendar.Advance(value, "advance:1")
+		expect(ok, "Advance Day failed")
+		local day = value.ClubMode.ClubCalendar.CurrentDay
+		expect(Calendar.Advance(value, "advance:1") and value.ClubMode.ClubCalendar.CurrentDay == day, "Advance Day repeated")
+		while value.ClubMode.ClubCalendar.CurrentDay < 7 do completeCurrentDay() expect(Calendar.Advance(value, "advance:" .. tostring(value.ClubMode.ClubCalendar.CurrentDay)), "Completed preparation day did not advance") end
+		expect(not Calendar.Advance(value, "blocked:fixture"), "Calendar advanced beyond an unplayed fixture")
+	end)
+
+	test("preseason has exactly three matches and capped modest rewards", function()
+		local value = profile()
+		expect(Preseason.Select(value, "elite"), "Preseason selection failed")
+		expect(#value.ClubMode.Preseason.Fixtures == 3 and value.ClubMode.Preseason.Fixtures[1].Day >= 7, "Preseason fixture structure is invalid")
+		for _, fixture in value.ClubMode.Preseason.Fixtures do fixture.Played = true end
+		local ok, _, reward = Preseason.Claim(value, "preseason:reward")
+		expect(ok and reward.Coins <= 2000 and reward.TrainingCredits <= 30, "Preseason reward exceeded caps")
+		local coins = value.Currency.Coins
+		Preseason.Claim(value, "preseason:reward")
+		expect(value.Currency.Coins == coins, "Preseason reward duplicated")
+	end)
+
+	return results
+end
+
+return Tests

@@ -14,6 +14,7 @@ local Project = require(script.Parent.Parent.Services.CampaignProjectService)
 local Facility = require(script.Parent.Parent.Services.CampaignFacilityService)
 local Reward = require(script.Parent.Parent.Services.CampaignRewardService)
 local Ascension = require(script.Parent.Parent.Services.CampaignAscensionService)
+local ClubManagement = require(script.Parent.Parent.Services.ClubManagementService)
 local PlayerDatabase = require(script.Parent.Parent.Data.PlayerDatabase)
 local TeamDatabase = require(script.Parent.Parent.Data.TeamDatabase)
 local LegacyConfig = require(ReplicatedStorage.VTR.Shared.VTRLiteConfig)
@@ -197,6 +198,32 @@ function Tests.Run(): any
 		table.insert(results.Names, name)
 		if ok then results.Passed += 1 else results.Failed += 1 table.insert(results.Failures, name .. ": " .. tostring(message)) end
 	end
+
+	test("club management defaults and matchweek consequences are safe", function()
+		local profile = newProfile()
+		profile.Currency.Coins = 50000
+		local slots = { "GK", "LB", "LCB", "RCB", "RB", "LCM", "CM", "RCM", "LW", "ST", "RW" }
+		for index, slot in slots do
+			local id = "club_player_" .. tostring(index)
+			local position = (slot == "LCB" or slot == "RCB") and "CB" or (slot == "LCM" or slot == "RCM") and "CM" or slot
+			local card = { Id = id, cardInstanceId = id, Name = "PLAYER " .. tostring(index), Rating = 76 + index % 5, overall = 76 + index % 5, Position = position, bestPosition = position, Rarity = "Gold", detailedStats = {} }
+			table.insert(profile.PlayerCardInventory, card)
+			profile.Squad[slot] = id
+		end
+		local management = ClubManagement.Normalize(profile)
+		expectEqual(management.Matchweek, 1, "New club management did not use a safe matchweek")
+		local state = ClubManagement.Public(profile, nil, 25, nil)
+		expect(state.Readiness.Ready == true and state.Readiness.StartingXI == 11, "Valid Starting XI was not match-ready")
+		local trained, _ = ClubManagement.RunTraining(profile, "Recovery", "club_player_10")
+		expect(trained and management.TrainingActions == 1, "Training did not consume one server-side action")
+		local beforeContract = profile.PlayerCardMeta.club_player_10.ClubManagement.ContractMatches
+		local first = ClubManagement.ApplyPostMatch(profile, "Win", { OpponentTeamName = "TEST RIVALS" }, { Coins = 1200 }, "club-result-1")
+		expectEqual(profile.PlayerCardMeta.club_player_10.ClubManagement.ContractMatches, beforeContract - 1, "Played fixture did not consume a contract match")
+		expectEqual(management.Matchweek, 2, "Played fixture did not advance the matchweek")
+		local second = ClubManagement.ApplyPostMatch(profile, "Win", { OpponentTeamName = "TEST RIVALS" }, { Coins = 1200 }, "club-result-1")
+		expect(equal(first, second), "Duplicate result callback did not return its original club update")
+		expectEqual(profile.PlayerCardMeta.club_player_10.ClubManagement.ContractMatches, beforeContract - 1, "Duplicate result consumed the contract twice")
+	end)
 
 	test("client campaign service loads", function()
 		local vtr = ReplicatedStorage:FindFirstChild("VTR")
@@ -721,28 +748,16 @@ function Tests.Run(): any
 		expect(passivePayload and passivePayload.RewardBreakdown.ManagerModifier == Config.Manager.PassiveModifier, "Passive Mastery manager received full rewards")
 	end)
 
-	test("ui state construction and narrow layout", function()
+	test("club mode shell replaces placement and project UI", function()
 		local pageModule = StarterPlayer.StarterPlayerScripts.VTRClient.Pages.CampaignPage
 		local Page = require(pageModule)
-		local cases = {
-			{ "PLAY PLACEMENT", nil, "Placement", true }, { "START FIRST SEASON", nil, "NoSeason", false },
-			{ "CHOOSE SCOUTING FOCUS", "Preseason", "Focus", false }, { "SELECT CLUB PROJECT", "Preseason", "ProjectDecision", false },
-			{ "CHOOSE MATCH MODE", "Active", nil, false }, { "PLAY SURVIVAL PLAYOFF", "Recovery", "Recovery", false },
-			{ "PLAY PROMOTION PLAYOFF", "PromotionFinal", "Final", false }, { "CHOOSE PROJECT UPGRADE", "Active", "Project", false },
-			{ "CHOOSE YOUR SIGNING", "Active", "Signing", false }, { "START NEXT DIVISION", "Promoted", nil, false },
-			{ "START NEW SEASON", "Failed", nil, false }, { "RESUME MATCH", "Active", "Pending", false },
-		}
-		for _, entry in cases do
-			local state = entry[4] and publicState("Active", nil) or entry[3] == "NoSeason" and publicState("Active", nil) or publicState(entry[2], entry[3])
-			if entry[4] then state.Placement.Completed = false state.ActiveSeason = nil state.CurrentFixture = nil end
-			if entry[3] == "NoSeason" then state.ActiveSeason = nil state.CurrentFixture = nil end
+		for _, width in { 390, 1366, 1920, 2560 } do
 			local fakeService: any = {}
-			function fakeService:GetState(): any return { Success = true, Message = "Loaded", Data = state } end
-			local root = Page.new({ CampaignService = fakeService, ViewportWidth = entry[1] == "PLAY SURVIVAL PLAYOFF" and 390 or 1280, Toast = function() end, Navigate = function() end })
+			function fakeService:GetState(): any return { Success = false, Message = "Offline test" } end
+			local root = Page.new({ CampaignService = fakeService, ViewportWidth = width, Toast = function() end, Navigate = function() end })
 			task.wait()
-			local found = false
-			for _, descendant in root:GetDescendants() do if descendant:IsA("TextButton") and descendant.Text == entry[1] then found = true break end end
-			expect(found, "UI state missing CTA " .. entry[1])
+			expect(root:FindFirstChild("ClubModeComposition", true) ~= nil, "Club Mode composition shell did not render")
+			for _, descendant in root:GetDescendants() do if descendant:IsA("TextLabel") or descendant:IsA("TextButton") then expect(not string.find(descendant.Text, "PLAY PLACEMENT", 1, true), "Placement CTA remains in Club Mode") expect(not string.find(descendant.Text, "CLUB PROJECT", 1, true), "Club Project UI remains in Club Mode") end end
 			root:Destroy()
 		end
 	end)

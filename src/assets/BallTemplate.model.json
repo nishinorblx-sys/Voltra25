@@ -3,8 +3,8 @@
   "Properties": {
     "Name": "BallTemplate",
     "Shape": "Ball",
-    "Size": [2.35, 2.35, 2.35],
-    "Color": [245, 247, 242],
+    "Size": [1.7, 1.7,1.7],
+    "Color": [1,1,1],
     "Material": "SmoothPlastic",
     "Anchored": true,
     "CanCollide": false,

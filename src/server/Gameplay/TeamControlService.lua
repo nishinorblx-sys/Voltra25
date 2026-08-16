@@ -63,6 +63,17 @@ function Service:SetTelemetry(callback: any)
 	if self.Reception then self.Reception:SetTelemetry(callback) end
 end
 
+function Service:SetTutorialPassCallback(callback:any)
+	self.TutorialPassCallback=callback
+end
+
+function Service:_tutorialPassLaunched(player:Player,passer:Model,receiver:Model?,receivePoint:Vector3?)
+	if not receiver or not receiver.Parent then return end
+	if self.Reception and self.Reception.ManualSwitchToReceiver then self.Reception:ManualSwitchToReceiver(player,receiver)end
+	if self.Active[player]~=receiver then self:_set(player,receiver,"TutorialPassReceiver")end
+	if self.TutorialPassCallback then self.TutorialPassCallback(player,passer,receiver,receivePoint)end
+end
+
 function Service:_emitTelemetry(player: Player, eventName: string, properties: any?)
 	if self.Telemetry then self.Telemetry(player, eventName, properties or {}) end
 end
@@ -581,12 +592,13 @@ function Service:Handle(player: Player, payload: any)
 					local eta = offset.Magnitude / (internalPass == "Lofted" and 58 or 72)
 					self.BallService:_primePassReceiver(active, receiver, aimPoint, eta, eta + 2, internalPass)
 				end
-				if self.Reception then self.Reception:ConfigureNextPass(active,{Player=player,AssistanceMode="Manual",AutoSwitchMode=payload.AutoSwitch,ManualPass=true})end
+				if self.Reception then self.Reception:ConfigureNextPass(active,{Player=player,AssistanceMode=payload.TutorialReceiverAssist==true and"Standard"or"Manual",AutoSwitchMode=payload.AutoSwitch,ManualPass=true,ForceReceiverAssist=payload.TutorialReceiverAssist==true})end
 				local kicked = self.BallService:Kick(active,"Pass",offset,evaluatedCharge,receiver,internalPass,offset.Magnitude,aimPoint)
 				if not kicked and self.Reception then self.Reception:ClearNextPass(active) end
 				if kicked then
 					self:_emitTelemetry(player,"playability_pass_selection",{passFamily=requestedPass,targetChanged=false})
 					self:_queueDefensiveSwitch(tostring(active:GetAttribute("VTRTeam") or self.PlayerSides[player] or "Home"), aimPoint)
+					if payload.TutorialReceiverAssist==true then self:_tutorialPassLaunched(player,active,receiver,aimPoint)end
 				end
 			end
 			return
@@ -594,12 +606,14 @@ function Service:Handle(player: Player, payload: any)
 		local lockedReceiver = typeof(payload.TargetModel) == "Instance" and payload.TargetModel:IsA("Model") and payload.TargetModel or nil
 		local mode = ReceiverAssistConfig.Normalize(payload.AutoSwitch or payload.ReceiverAssistMode)
 		local assistMode = ReceiverAssistConfig.Normalize(payload.ReceiverAssistMode or payload.ReceiverAssist)
-		if self.Reception then self.Reception:ConfigureNextPass(active,{Player=player,AssistanceMode=assistMode,AutoSwitchMode=mode,ManualPass=false})end
+		local tutorialAssist=payload.TutorialReceiverAssist==true
+		if self.Reception then self.Reception:ConfigureNextPass(active,{Player=player,AssistanceMode=tutorialAssist and"Standard"or assistMode,AutoSwitchMode=tutorialAssist and"Standard"or mode,ManualPass=false,ForceReceiverAssist=tutorialAssist})end
 		local receiver, receivePoint = self.Passing:Pass(active, payload.Direction, evaluatedCharge, internalPass, aimPoint, lockedReceiver)
 		if not receiver and self.Reception then self.Reception:ClearNextPass(active) end
 		self:_emitTelemetry(player,"playability_pass_selection",{passFamily=requestedPass,targetChanged=lockedReceiver~=nil and receiver~=lockedReceiver})
 		if receiver and receivePoint then
 			self:_queueDefensiveSwitch(tostring(active:GetAttribute("VTRTeam") or self.PlayerSides[player] or "Home"), receivePoint)
+			if tutorialAssist then self:_tutorialPassLaunched(player,active,receiver,receivePoint)end
 		end
 	elseif kind == "Shot" and validDirection(payload.Direction) then
 		local shotCharge=ActionTuning.EvaluateNormalized("Shot",payload.Charge)

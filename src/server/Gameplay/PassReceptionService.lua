@@ -274,6 +274,7 @@ function Service:ConfigureNextPass(passer: Model, context: any)
 		AssistanceMode = ReceiverAssistConfig.Normalize(context.AssistanceMode),
 		AutoSwitchMode = ReceiverAssistConfig.Normalize(context.AutoSwitchMode),
 		ManualPass = context.ManualPass == true,
+		ForceReceiverAssist = context.ForceReceiverAssist == true,
 		ExpiresAt = os.clock() + 1,
 	}
 end
@@ -312,7 +313,8 @@ function Service:OnPassLaunched(launch: any): any?
 	local manual = family == "Manual" or nextContext and nextContext.ManualPass == true
 	if manual then family = "Manual" end
 	local aiReceiver = receiver:GetAttribute("aiControlled") == true and receiver:GetAttribute("controlledByUser") ~= true
-	local assistance = manual and "Manual" or aiReceiver and "Newcomer" or ReceiverAssistConfig.Normalize(nextContext and nextContext.AssistanceMode or receiver:GetAttribute("VTRReceiverAssistMode"), "Standard")
+	local forcedAssistance=nextContext and nextContext.ForceReceiverAssist==true
+	local assistance = forcedAssistance and ReceiverAssistConfig.Normalize(nextContext.AssistanceMode,"Standard")or manual and "Manual" or aiReceiver and "Newcomer" or ReceiverAssistConfig.Normalize(nextContext and nextContext.AssistanceMode or receiver:GetAttribute("VTRReceiverAssistMode"), "Standard")
 	local autoSwitch = ReceiverAssistConfig.Normalize(nextContext and nextContext.AutoSwitchMode or assistance, assistance)
 	local player = self:_playerForReceiver(receiver, side, nextContext and nextContext.Player or nil)
 	local alreadyControlled = player ~= nil and self.TeamControl ~= nil and self.TeamControl:GetActive(player) == receiver

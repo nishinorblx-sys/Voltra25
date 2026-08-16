@@ -22,8 +22,13 @@ function Service:GetOwner(): Model?
 	return self.Owner
 end
 
+function Service:SetOwnerChangedCallback(callback:any)
+	self.OwnerChangedCallback=callback
+end
+
 function Service:_setOwner(model: Model)
 	local now = os.clock()
+	local previousOwner=self.Owner
 	self.Owner = model
 	model:SetAttribute("VTRHasBall", true)
 	model:SetAttribute("VTRPossessionStartedAt", now)
@@ -36,6 +41,10 @@ function Service:_setOwner(model: Model)
 	self.Ball:SetAttribute("OwnerUserId", model:GetAttribute("VTRUserId") or 0)
 	self.Ball:SetAttribute("VTRPossessionTeam", team)
 	self.Remote:FireAllClients({Type = "Possession", Owner = displayName, OwnerUserId = model:GetAttribute("VTRUserId") or 0, Model = model, Team = team})
+	if self.OwnerChangedCallback and previousOwner~=model then
+		local ok,message=pcall(self.OwnerChangedCallback,model,previousOwner)
+		if not ok then warn("[VTR POSSESSION] owner callback failed",message)end
+	end
 end
 
 function Service:CanPickup(model: Model): boolean

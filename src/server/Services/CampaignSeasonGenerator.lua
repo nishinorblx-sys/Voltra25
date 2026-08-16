@@ -21,7 +21,9 @@ local function rosterValid(teamId: string): boolean
 	return roster ~= nil and type(roster.StartingXI) == "table" and #roster.StartingXI >= 11
 end
 
-local function candidatePool(division: any, ownTeamId: string?, strongest: boolean?, excluded: any?): { any }
+local WORLD_COUNTRIES={england="england",spain="spain",italy="italy",germany="germany",france="france",portugal="portugal",netherlands="netherlands"}
+
+local function candidatePool(division: any, ownTeamId: string?, strongest: boolean?, excluded: any?, worldLeagueId: string?): { any }
 	local result = {}
 	for widen = 0, 30, 3 do
 		table.clear(result)
@@ -34,6 +36,12 @@ local function candidatePool(division: any, ownTeamId: string?, strongest: boole
 			end
 		end
 		if #result >= (strongest and 3 or 10) then break end
+	end
+	local preferredCountry=WORLD_COUNTRIES[string.lower(tostring(worldLeagueId or""))]
+	if preferredCountry then
+		local preferred={}
+		for _,team in result do if string.find(string.lower(tostring(team.country or"")),preferredCountry,1,true)then table.insert(preferred,team)end end
+		if #preferred>=Config.LeagueFixtureCount then result=preferred end
 	end
 	table.sort(result, function(a, b)
 		if a.overall ~= b.overall then return a.overall < b.overall end
@@ -152,13 +160,13 @@ function Generator.Seed(userId: number, seasonId: string, divisionId: string): n
 	return hash(tostring(userId) .. ":" .. seasonId .. ":" .. divisionId)
 end
 
-function Generator.CreateSeason(userId: number, divisionIndex: number, seasonNumber: number, ownTeamId: string?, ownOverall: number?, ownClubName: string?): any?
+function Generator.CreateSeason(userId: number, divisionIndex: number, seasonNumber: number, ownTeamId: string?, ownOverall: number?, ownClubName: string?, worldLeagueId: string?): any?
 	local division = Config.GetDivision(divisionIndex)
 	if not division then return nil end
 	local seasonId = string.format("asc_%d_%s_%d", userId, division.Id, seasonNumber)
 	local seed = Generator.Seed(userId, seasonId, division.Id)
 	local random = Random.new(seed)
-	local pool = candidatePool(division, ownTeamId, false)
+	local pool = candidatePool(division, ownTeamId, false, nil, worldLeagueId)
 	local chosen = chooseTeams(random, pool, Config.LeagueFixtureCount)
 	if #chosen ~= Config.LeagueFixtureCount then return nil end
 	local userClubId = "user_club:" .. tostring(userId)
@@ -195,7 +203,7 @@ function Generator.CreateSeason(userId: number, divisionIndex: number, seasonNum
 	local finalObjective = objectiveFor(random, finalIdentity, nil)
 	local final = fixtureFrom(finalTeam, finalIdentity, finalObjective, seasonId, division, 8, "final")
 	return {
-		SeasonId = seasonId, Seed = seed, DivisionId = division.Id, DivisionIndex = division.Index, SeasonNumber = seasonNumber,
+		SeasonId = seasonId, Seed = seed, DivisionId = division.Id, DivisionIndex = division.Index, SeasonNumber = seasonNumber, WorldLeagueId = worldLeagueId or "england",
 		Status = "Preseason", StartedAt = os.time(), UpdatedAt = os.time(), ScoutingFocus = nil, ScoutingLocked = false,
 		ScoutingQualityBonus = 0, ScoutingRerollsUsed = 0, Points = 0, Wins = 0, Draws = 0, Losses = 0,
 		GoalsFor = 0, GoalsAgainst = 0, LeagueFixtures = fixtures, RecoveryFixtures = {}, PromotionFinal = final,

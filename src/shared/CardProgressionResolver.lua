@@ -92,6 +92,52 @@ function Resolver.Resolve(card: any, meta: any?): any
 	resolved.Meta.CampaignVisualTier = resolved.CampaignVisualTier
 	resolved.QuickSellValue = QuickSellValueConfig.Value(resolved, resolved.Meta)
 	resolved.Meta.QuickSellValue = resolved.QuickSellValue
+
+	-- Club-management condition and boosters affect match performance only. They
+	-- are applied after valuation so temporary state can never inflate a sale.
+	local club = type(meta.ClubManagement) == "table" and meta.ClubManagement or nil
+	if club then
+		local fitness = math.clamp(number(club.Fitness, 100), 0, 100)
+		local sharpness = math.clamp(number(club.Sharpness, 72), 0, 100)
+		local conditionPenalty = fitness < 70 and math.ceil((70 - fitness) / 12) or 0
+		local sharpnessBonus = sharpness >= 90 and 1 or sharpness < 45 and -1 or 0
+		local booster = type(club.Booster) == "table" and club.Booster or nil
+		if booster and type(booster.Stats) == "table" then
+			addClamped(detailed, booster.Stats)
+			resolved.detailedStats = detailed
+			resolved.DetailedStats = copy(detailed)
+		end
+		resolved.MatchOverall = math.clamp(effective - conditionPenalty + sharpnessBonus, 1, 99)
+		resolved.overall = resolved.MatchOverall
+		resolved.Rating = resolved.MatchOverall
+		resolved.ClubFitness = fitness
+		resolved.ClubSharpness = sharpness
+		resolved.ClubMorale = math.clamp(number(club.Morale, 78), 0, 100)
+		resolved.ClubForm = club.Form
+		resolved.ActiveBooster = copy(booster)
+		resolved.TemporaryBoost = booster ~= nil
+	end
+	local activeBoosters = meta.IndividualBoosters and meta.IndividualBoosters.Active
+	if type(activeBoosters) == "table" then
+		for _, booster in activeBoosters do if type(booster.Stats) == "table" then addClamped(detailed, booster.Stats) end end
+		resolved.detailedStats = detailed
+		resolved.DetailedStats = copy(detailed)
+		resolved.ActiveIndividualBoosters = copy(activeBoosters)
+	end
+	local matchSnapshot = type(meta.ClubMatchSnapshot) == "table" and meta.ClubMatchSnapshot or nil
+	if matchSnapshot then
+		local modifier = math.clamp(math.floor(number(matchSnapshot.MoodModifier, 0)), -2, 2)
+		for _, key in { "PAC", "SHO", "PAS", "DRI", "DEF", "PHY" } do if main[key] ~= nil then main[key] = math.clamp(number(main[key], 1) + modifier, 1, 99) end end
+		resolved.mainStats = main
+		resolved.MainStats = copy(main)
+		for key, value in main do resolved[key] = value end
+		resolved.MatchOverall = math.clamp(number(resolved.MatchOverall, effective) + modifier, 1, 99)
+		resolved.overall = resolved.MatchOverall
+		resolved.Rating = resolved.MatchOverall
+		resolved.MoodState = matchSnapshot.MoodState
+		resolved.MoodEmoji = matchSnapshot.MoodEmoji
+		resolved.MoodModifier = modifier
+	end
 	return resolved
 end
 

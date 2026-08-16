@@ -789,7 +789,7 @@ end
 function Controller:_reticleSwitchTarget(point:Vector3?):Model?
 	if not point or not self.ActiveModel or not self.TeamModels then return nil end
 	local side=tostring(self.ActiveModel:GetAttribute("VTRTeam")or"Home");local best:Model?=nil;local bestDistance=math.huge
-	for _,teammate in self.TeamModels[side]or{}do if teammate~=self.ActiveModel then local teammateRoot=teammate:FindFirstChild("HumanoidRootPart")::BasePart?;if teammateRoot then local distance=Vector3.new(teammateRoot.Position.X-point.X,0,teammateRoot.Position.Z-point.Z).Magnitude;if distance<bestDistance then best=teammate;bestDistance=distance end end end end
+	for _,teammate in self.TeamModels[side]or{}do if teammate~=self.ActiveModel and teammate:GetAttribute("VTRSentOff")~=true then local teammateRoot=teammate:FindFirstChild("HumanoidRootPart")::BasePart?;local humanoid=teammate:FindFirstChildOfClass("Humanoid");if teammateRoot and(not humanoid or humanoid.Health>0)then local distance=Vector3.new(teammateRoot.Position.X-point.X,0,teammateRoot.Position.Z-point.Z).Magnitude;if distance<bestDistance then best=teammate;bestDistance=distance end end end end
 	return best
 end
 
@@ -998,7 +998,7 @@ function Controller:_aimPayload(kind:string?,shotCharge:number?):any
 			return self:_directionalStickShotPayload(root,kind,shotCharge)
 		end
 	end
-	local position=self.MouseAim:GetAimWorldPosition();local switchTarget=kind=="Switch"and self:_reticleSwitchTarget(position)or nil
+	local position=self.MouseAim:GetAimWorldPosition();local switchTarget=(kind=="Switch"or kind=="Pass")and self:_reticleSwitchTarget(position)or nil
 	if not root then return{Direction=self.Camera:Aim(kind),Position=position,GoalTarget=false,TargetModel=switchTarget or(kind=="Pass"and self.LockedPassTarget or nil)}end
 	local wallTarget=(kind=="Shot"or kind=="Pass")and self.MouseAim.IsAimingAtWall and self.MouseAim:IsAimingAtWall()
 	local goalTarget=kind=="Shot"and self.MouseAim:IsAimingAtGoal()
@@ -1436,6 +1436,7 @@ function Controller:_hideTutorialOverlay()
 	self:_hideTutorialPassPointer()
 	self:_hideTutorialMovementLane()
 	self.TutorialAcknowledged=nil
+	self.TutorialCurrentAction=nil
 	self:_setTutorialInputBlocked(false)
 	self:_setTutorialHudOnly(false)
 end
@@ -2284,14 +2285,15 @@ function Controller:_update(dt:number)
 		self.CornerCamera:Update(dt)
 		return
 	end
+	local replicatedTutorialStage=tonumber(self.Ball:GetAttribute("VTRTutorialStage"))
 	if self.MouseAim.SetForcedGoalSign then
 		local forcedGoalSign=nil
 		if self.SetPieceMode=="Penalty"or self.SetPieceMode=="PenaltyDefense"then
 			forcedGoalSign=tonumber(self.Ball:GetAttribute("VTRPenaltyGoalSign"))or self.SetPieceGoalSign
 		elseif self.SetPieceMode=="DirectShotFreeKick"then
 			forcedGoalSign=self.SetPieceGoalSign
-		elseif self.TutorialShootingMode==true then
-			forcedGoalSign=tonumber(self.TutorialGoalSign)
+		elseif self.TutorialShootingMode==true or replicatedTutorialStage==3 then
+			forcedGoalSign=tonumber(self.TutorialGoalSign)or self:_practiceGoalSign()
 		end
 		self.MouseAim:SetForcedGoalSign(forcedGoalSign)
 		if self.Camera and self.Camera.SetForcedShootingGoalSign then
@@ -2402,16 +2404,31 @@ function Controller:_update(dt:number)
 	local shotLineContext=self.PracticeMode or chargeKind=="Shot"or self.SetPieceMode=="Penalty"or self.SetPieceMode=="PenaltyDefense"or self.SetPieceMode=="DirectShotFreeKick"
 	local lineShotOnTarget:boolean?=nil
 	if shotLineContext then lineShotOnTarget=shotOnTarget==true end
-	local preview=self.AimLine:Update(dt,aimPosition,hasBall or receivingPass,chargeKind,charge,aimingAtGoal,freeKickCurve,freeKickLift,self.SetPieceMode,lineShotOnTarget)
+	local tutorialPassAim=replicatedTutorialStage==2 or self.WorldCupOnboardingTrainer==true and self.TutorialCurrentAction=="Pass"
+	if tutorialPassAim and self.AimLine.MatchActive~=true then self.AimLine:SetMatchActive(self.WatchMode~=true)end
+	if tutorialPassAim and aimPosition and self.GoalTarget then
+		self.GoalTarget:SetMode("Shot")
+		self.GoalTarget:SetDefenseSource(nil)
+		self.GoalTarget:SetMatchActive(self.WatchMode~=true)
+		self.GoalTarget:Lock(aimPosition)
+	end
+	local preview=self.AimLine:Update(dt,aimPosition,hasBall or receivingPass or tutorialPassAim,chargeKind,charge,aimingAtGoal,freeKickCurve,freeKickLift,self.SetPieceMode,lineShotOnTarget)
 	self.LockedPassTarget=preview
 	if not self.ReceptionState then self.Indicators:SetPassTarget(preview,self.AimLine:IsTargetFallback())end
-	local tutorialShooting=self.TutorialShootingMode==true
+	local tutorialShooting=self.TutorialShootingMode==true or replicatedTutorialStage==3
+	if tutorialShooting and self.GoalTarget then
+		self.GoalTarget:SetMode("Shot")
+		self.GoalTarget:SetDefenseSource(nil)
+		self.GoalTarget:SetMatchActive(self.WatchMode~=true)
+		local shootingTarget=aimingAtGoal and aimPosition or self:_practiceGoalPoint(chargeKind=="Shot"and charge or 0)
+		if shootingTarget then self.GoalTarget:Lock(shootingTarget)end
+	end
 	local wallReticleContext=aimingAtWall and(chargeKind=="Shot"or chargeKind=="Pass")
-	local shotReticleContext=self.PracticeMode or tutorialShooting or aimingAtGoal or wallReticleContext or self.SetPieceMode=="Penalty"or self.SetPieceMode=="PenaltyDefense"or self.SetPieceMode=="DirectShotFreeKick"
+	local shotReticleContext=self.PracticeMode or tutorialShooting or tutorialPassAim or aimingAtGoal or wallReticleContext or self.SetPieceMode=="Penalty"or self.SetPieceMode=="PenaltyDefense"or self.SetPieceMode=="DirectShotFreeKick"
 	if (self.PracticeMode or tutorialShooting) and hasBall and aimPosition and self.GoalTarget then
 		self.GoalTarget:Lock(aimPosition)
 	end
-	self.GoalTarget:Update(hasBall,shotReticleContext,aimingAtGoal or wallReticleContext or self.PracticeMode or tutorialShooting,aimPosition)
+	self.GoalTarget:Update(hasBall or tutorialPassAim or tutorialShooting,shotReticleContext,tutorialPassAim or tutorialShooting or aimingAtGoal or wallReticleContext or self.PracticeMode,aimPosition)
 	if self.Trainer and(self.WorldCupOnboardingTrainer or not UserInputService.TouchEnabled)then
 		self.Trainer:SetBusy(chargeKind~=""or self.ActiveModel:GetAttribute("VTRSprinting")==true)
 		self.Trainer:Update()
@@ -2842,7 +2859,17 @@ function Controller:_state(payload:any)
 	elseif payload.Type=="ReceptionUpdated"then self:_setReceptionState(payload)
 	elseif payload.Type=="ReceptionRetargeted"then self:_setReceptionState(payload,true)
 	elseif payload.Type=="ReceptionCameraPrepare"then self:_prepareReception(payload)
-	elseif payload.Type=="ReceptionControlTransfer"then self:_setReceptionState(payload);if self.Camera and self.Camera.CancelReceptionPreparation then self.Camera:CancelReceptionPreparation(payload.Model)end;if self.Indicators and self.Indicators.SetReceptionTarget then self.Indicators:SetReceptionTarget(payload.Model,true,self.ReceptionState and self.ReceptionState.Contested,self.PlayabilitySettings and self.PlayabilitySettings.ReducedMotion==true)end
+	elseif payload.Type=="ReceptionControlTransfer"then
+		self:_setReceptionState(payload)
+		if self.WorldCupOnboardingTrainer and payload.Model and payload.Model:IsA("Model")and payload.Model.Parent then
+			self:_bindFootballer(payload.Model,payload.Model:GetAttribute("DisplayName"),payload.Model:GetAttribute("position"))
+			self:_setTutorialInputBlocked(false)
+			if self.AimLine then
+				self.AimLine:SetMatchActive(self.WatchMode~=true)
+			end
+		end
+		if self.Camera and self.Camera.CancelReceptionPreparation then self.Camera:CancelReceptionPreparation(payload.Model)end
+		if self.Indicators and self.Indicators.SetReceptionTarget then self.Indicators:SetReceptionTarget(payload.Model,true,self.ReceptionState and self.ReceptionState.Contested,self.PlayabilitySettings and self.PlayabilitySettings.ReducedMotion==true)end
 	elseif payload.Type=="ReceptionQueuedAction"then if payload.Action==nil and self.Input and self.Input.ClearReceptionQueuedAction then self.Input:ClearReceptionQueuedAction(payload.ContractId,payload.Revision)end;if self.HUD and self.HUD.SetActionQueued then self.HUD:SetActionQueued(payload.Action~=nil)end
 	elseif payload.Type=="ReceptionContact"then self:_setReceptionState(payload);local receiveController=self.AnimationCache and self.AnimationCache[payload.Model];if receiveController then receiveController:Play(payload.ContactKind=="Header"and"Header"or"Receive")end
 	elseif payload.Type=="ReceptionCompleted"then self:_finishReception(payload,false)
@@ -2862,7 +2889,9 @@ function Controller:_state(payload:any)
 		if self.WorldCupOnboardingTrainer and (not self.ActiveModel or not self.ActiveModel.Parent)then self.PendingTutorialStage=payload;return end
 		local message=tostring(payload.Message or"")
 		local action=tostring(payload.Action or"")
+		self.TutorialCurrentAction=action
 		if self.Camera and self.Camera.SetTutorialActors then self.Camera:SetTutorialActors(payload.StageModels)end
+		if self.AimLine and action=="Pass"then self.AimLine:SetMatchActive(self.WatchMode~=true)end
 		if self.Input and self.Input.SetShootingOnly then self.Input:SetShootingOnly(action=="Shoot")end
 		if self.Input then self.Input:SetSuppressed(self.WatchMode==true);self.Input:SetSprintAllowed(self.WatchMode~=true and(action=="Sprint"or action=="Move"or tonumber(payload.Stage)==4))end
 		if self.Trainer and self.Trainer.SetTutorialPrompt then self.Trainer:SetTutorialPrompt(payload.Message,payload.Action,payload.Count,payload.Target)end

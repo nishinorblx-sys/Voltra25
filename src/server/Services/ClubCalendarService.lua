@@ -1,0 +1,188 @@
+--!strict
+
+local Relationship = require(script.Parent.PlayerRelationshipService)
+local Coaching = require(script.Parent.CoachingStaffService)
+local Scouting = require(script.Parent.ScoutAssignmentService)
+local Academy = require(script.Parent.AcademyService)
+local WorldNews = require(script.Parent.WorldNewsService)
+local Service = {}
+
+local SETUP_TASKS = {
+	[1] = {
+		{ Id = "board_welcome", Title = "Board welcome", Kind = "Acknowledge", Navigate = "HQ", Anchor = "SeasonPreparationStrip" },
+		{ Id = "choose_league", Title = "Choose league", Kind = "League", Navigate = "CLUB", Anchor = "LeagueSelectionSection" },
+		{ Id = "review_expectations", Title = "Review expectations", Kind = "Acknowledge", Navigate = "CLUB", Anchor = "BoardBriefingSection" },
+		{ Id = "review_budget", Title = "Review budget", Kind = "Acknowledge", Navigate = "CLUB", Anchor = "BoardBriefingSection" },
+	},
+	[2] = {
+		{ Id = "coach_shortlist", Title = "Coach shortlist", Kind = "Acknowledge", Navigate = "CLUB", Anchor = "CoachingStaffSection" },
+		{ Id = "hire_coach", Title = "Hire a coach", Kind = "Coach", Navigate = "CLUB", Anchor = "CoachingStaffSection" },
+		{ Id = "training_identity", Title = "Set training identity", Kind = "Acknowledge", Navigate = "CLUB", Anchor = "TrainingGroundWorkspace" },
+	},
+	[3] = {
+		{ Id = "register_official_squad", Title = "Register official 22", Kind = "OfficialSquad", Navigate = "SQUAD", Anchor = "OfficialSquadWorkspace" },
+		{ Id = "assign_roles", Title = "Assign roles", Kind = "Acknowledge", Navigate = "SQUAD", Anchor = "OfficialSquadWorkspace" },
+		{ Id = "choose_captain", Title = "Choose captain", Kind = "Acknowledge", Navigate = "SQUAD", Anchor = "OfficialSquadWorkspace" },
+		{ Id = "review_contracts", Title = "Review contracts", Kind = "Acknowledge", Navigate = "SQUAD", Anchor = "OfficialSquadWorkspace" },
+	},
+	[4] = {
+		{ Id = "assign_scout", Title = "Assign scouts", Kind = "Scout", Navigate = "MARKET", Anchor = "ScoutingNetworkSection" },
+		{ Id = "create_watchlist", Title = "Create watchlist", Kind = "Acknowledge", Navigate = "MARKET", Anchor = "ScoutingNetworkSection" },
+		{ Id = "review_transfer_needs", Title = "Review transfer needs", Kind = "Acknowledge", Navigate = "MARKET", Anchor = "ScoutingNetworkSection" },
+	},
+	[5] = {
+		{ Id = "set_training", Title = "Set training", Kind = "Training", Navigate = "CLUB", Anchor = "TrainingGroundWorkspace" },
+		{ Id = "message_players", Title = "Message players", Kind = "Conversation", Navigate = "SQUAD", Anchor = "OfficialSquadWorkspace" },
+		{ Id = "review_academy", Title = "Review academy", Kind = "Acknowledge", Navigate = "CLUB", Anchor = "AcademyReportSection" },
+	},
+	[6] = {
+		{ Id = "choose_preseason", Title = "Choose preseason tournament", Kind = "Preseason", Navigate = "COMPETITIONS", Anchor = "PreseasonTournamentSection" },
+		{ Id = "confirm_matchday_squad", Title = "Confirm matchday squad", Kind = "MatchdaySquad", Navigate = "SQUAD", Anchor = "OfficialSquadWorkspace" },
+		{ Id = "analyse_opponent", Title = "Analyse opponent", Kind = "Acknowledge", Navigate = "COMPETITIONS", Anchor = "RivalRevealSection" },
+		{ Id = "team_meeting", Title = "Team meeting", Kind = "Acknowledge", Navigate = "SQUAD", Anchor = "OfficialSquadWorkspace" },
+	},
+}
+
+local LEGACY_SETUP_FLAGS = {
+	board_welcome = "BoardWelcomeSeen", review_expectations = "ExpectationsReviewed", review_budget = "BudgetReviewed",
+	coach_shortlist = "CoachesReviewed", training_identity = "TrainingReviewed", assign_roles = "RolesReviewed",
+	create_watchlist = "ScoutsReviewed", review_academy = "AcademyReviewed",
+}
+
+local function dateAt(calendar: any, day: number): any
+	local timestamp = calendar.StartTimestamp + (day - 1) * 86400
+	return { Day = day, Timestamp = timestamp, Date = tonumber(os.date("!%d", timestamp)), Month = tonumber(os.date("!%m", timestamp)), Year = tonumber(os.date("!%Y", timestamp)), Weekday = tonumber(os.date("!%w", timestamp)) }
+end
+
+local function transferWindow(day: number): boolean
+	return day <= 28 or (day >= 150 and day <= 178)
+end
+
+local function squadCount(profile: any): number
+	local count = 0
+	for _, cardId in profile.Squad or {} do if tostring(cardId or "") ~= "" then count += 1 end end
+	return count
+end
+
+local function taskComplete(profile: any, definition: any, day: number): boolean
+	local clubMode = profile.ClubMode
+	if definition.Kind == "Acknowledge" then
+		local setup = clubMode.ManagerSetup or {}
+		local completed = setup.CompletedTasks or {}
+		local legacyFlag = LEGACY_SETUP_FLAGS[definition.Id]
+		return completed[definition.Id] == true or legacyFlag ~= nil and setup[legacyFlag] == true
+	elseif definition.Kind == "League" then return tostring(clubMode.LeagueSelection.LeagueId or "") ~= ""
+	elseif definition.Kind == "Coach" then return #(clubMode.CoachingStaff or {}) > 0
+	elseif definition.Kind == "OfficialSquad" then return clubMode.OfficialSquad.RegistrationComplete == true and #(clubMode.OfficialSquad.Registered or {}) == 22
+	elseif definition.Kind == "Scout" then return #(clubMode.ScoutAssignments or {}) > 0
+	elseif definition.Kind == "Training" then return type(clubMode.TrainingSchedule[tostring(day + 1)]) == "table"
+	elseif definition.Kind == "Conversation" then
+		for _, history in clubMode.ConversationHistory or {} do for _, entry in history do if tonumber(entry.Day) == day then return true end end end
+		return false
+	elseif definition.Kind == "Preseason" then return clubMode.Preseason.Selected == true
+	elseif definition.Kind == "MatchdaySquad" then return squadCount(profile) >= 11 and clubMode.OfficialSquad.RegistrationComplete == true end
+	return false
+end
+
+local function tasks(profile: any, day: number): any
+	local result = {}
+	for _, definition in SETUP_TASKS[day] or {} do
+		table.insert(result, {
+			EventId = "setup:" .. definition.Id, TaskId = definition.Id, Kind = "Management", Title = definition.Title,
+			Meaningful = true, IsTask = true, Required = true, Completed = taskComplete(profile, definition, day),
+			CanAcknowledge = definition.Kind == "Acknowledge", Navigate = definition.Navigate, Anchor = definition.Anchor,
+		})
+	end
+	return result
+end
+
+local function events(profile: any, day: number): any
+	local result = {}
+	for _, task in tasks(profile, day) do table.insert(result, task) end
+	local preseason = profile.ClubMode.Preseason
+	for _, fixture in preseason.Fixtures or {} do if fixture.Day == day then table.insert(result, { EventId = fixture.FixtureId, Kind = "Fixture", Title = preseason.TournamentId ~= "" and "PRESEASON MATCH" or "PRESEASON FIXTURE", Opponent = fixture.Opponent, Meaningful = true, Played = fixture.Played }) end end
+	if day == 7 and #preseason.Fixtures == 0 then table.insert(result, { EventId = "preseason:pending:1", Kind = "Fixture", Title = "FIRST PRESEASON MATCH", Opponent = "RIVAL REVEAL PENDING", Meaningful = true, Played = false }) end
+	for _, assignment in profile.ClubMode.ScoutAssignments do if assignment.ReturnDay == day then table.insert(result, { EventId = assignment.AssignmentId, Kind = "ScoutReturn", Title = assignment.ScoutName .. " report returns", Meaningful = true }) end end
+	if day == 1 or (day - 1) % 30 == 0 then table.insert(result, { EventId = "academy:" .. tostring(day), Kind = "AcademyReport", Title = "Monthly Academy Report", Meaningful = true }) end
+	if day % 7 == 2 then table.insert(result, { EventId = "training:" .. tostring(day), Kind = "Training", Title = "First-team training", Meaningful = false }) end
+	if day % 28 == 0 then table.insert(result, { EventId = "board:" .. tostring(day), Kind = "BoardMeeting", Title = "Board performance review", Meaningful = true }) end
+	return result
+end
+
+function Service.Tasks(profile: any, day: number): any return tasks(profile, math.floor(tonumber(day) or 0)) end
+
+function Service.PendingTasks(profile: any, day: number): any
+	local pending = {}
+	for _, task in tasks(profile, math.floor(tonumber(day) or 0)) do if task.Required and not task.Completed then table.insert(pending, task) end end
+	return pending
+end
+
+function Service.AcknowledgeTask(profile: any, taskId: string): (boolean, string)
+	local calendar = profile.ClubMode.ClubCalendar
+	local definition
+	for _, candidate in SETUP_TASKS[calendar.CurrentDay] or {} do if candidate.Id == taskId then definition = candidate break end end
+	if not definition then return false, "That task is not part of today's checklist." end
+	if definition.Kind ~= "Acknowledge" then return false, "Complete this task in its Club Mode workspace." end
+	profile.ClubMode.ManagerSetup = type(profile.ClubMode.ManagerSetup) == "table" and profile.ClubMode.ManagerSetup or {}
+	local setup = profile.ClubMode.ManagerSetup
+	setup.CompletedTasks = type(setup.CompletedTasks) == "table" and setup.CompletedTasks or {}
+	setup.CompletedTasks[taskId] = true
+	local legacyFlag = LEGACY_SETUP_FLAGS[taskId]
+	if legacyFlag then setup[legacyFlag] = true end
+	return true, definition.Title .. " reviewed."
+end
+
+function Service.Month(profile: any): any
+	local calendar = profile.ClubMode.ClubCalendar
+	local current = dateAt(calendar, calendar.CurrentDay)
+	local firstTimestamp = os.time({ year = current.Year, month = current.Month, day = 1, hour = 12 })
+	local nextMonth = current.Month == 12 and os.time({ year = current.Year + 1, month = 1, day = 1, hour = 12 }) or os.time({ year = current.Year, month = current.Month + 1, day = 1, hour = 12 })
+	local days = math.floor((nextMonth - firstTimestamp) / 86400)
+	local cells = {}
+	for date = 1, days do
+		local timestamp = os.time({ year = current.Year, month = current.Month, day = date, hour = 12 })
+		local day = math.floor((timestamp - calendar.StartTimestamp) / 86400) + 1
+		table.insert(cells, { Day = day, Date = date, Weekday = tonumber(os.date("!%w", timestamp)), Timestamp = timestamp, Current = day == calendar.CurrentDay, TransferWindow = transferWindow(day), Events = day >= 1 and events(profile, day) or {} })
+	end
+	local currentTasks = tasks(profile, calendar.CurrentDay)
+	local pendingTasks = Service.PendingTasks(profile, calendar.CurrentDay)
+	local fixturePending = false
+	for _, event in events(profile, calendar.CurrentDay) do if event.Kind == "Fixture" and event.Played ~= true then fixturePending = true break end end
+	return { Month = current.Month, Year = current.Year, CurrentDay = calendar.CurrentDay, CurrentTimestamp = calendar.CurrentTimestamp, Cells = cells, SelectedDay = calendar.SelectedDay, SelectedEvents = events(profile, calendar.SelectedDay), TransferWindowOpen = transferWindow(calendar.CurrentDay), CurrentTasks = currentTasks, PendingTasks = pendingTasks, RequiredTaskCount = #currentTasks, CompletedTaskCount = #currentTasks - #pendingTasks, CanAdvance = #pendingTasks == 0 and not fixturePending, AdvanceBlockReason = fixturePending and "COMPLETE TODAY'S FIXTURE" or nil }
+end
+
+function Service.Advance(profile: any, requestId: string): (boolean, string, any?)
+	local calendar = profile.ClubMode.ClubCalendar
+	if calendar.ProcessedDays[requestId] then return true, "Advance Day already processed.", calendar.ProcessedDays[requestId] end
+	local todayTasks = tasks(profile, calendar.CurrentDay)
+	local pendingTasks = Service.PendingTasks(profile, calendar.CurrentDay)
+	if #pendingTasks > 0 then return false, "Complete today's tasks first (" .. tostring(#todayTasks - #pendingTasks) .. "/" .. tostring(#todayTasks) .. "): " .. pendingTasks[1].Title .. ".", { PendingTasks = pendingTasks } end
+	for _, event in events(profile, calendar.CurrentDay) do if event.Kind == "Fixture" and event.Played ~= true then return false, "Complete the fixture before advancing the calendar.", Service.Month(profile) end end
+	local nextDay = calendar.CurrentDay + 1
+	Coaching.ProcessDay(profile, nextDay)
+	Relationship.DailyDrift(profile)
+	Scouting.ProcessDay(profile, nextDay)
+	Academy.ProcessDay(profile, nextDay)
+	WorldNews.Generate(profile, nextDay)
+	calendar.CurrentDay = nextDay
+	calendar.CurrentTimestamp = calendar.StartTimestamp + (nextDay - 1) * 86400
+	calendar.SelectedDay = nextDay
+	profile.ClubMode.WorldSimulation.Day = nextDay
+	profile.ClubMode.OfficialSquad.RegistrationWindowOpen = transferWindow(nextDay)
+	if transferWindow(nextDay) and #profile.ClubMode.IncomingTransfers > 0 then
+		for _, incoming in profile.ClubMode.IncomingTransfers do for _, card in profile.PlayerCardInventory or {} do if tostring(card.cardInstanceId or card.Id) == incoming.CardInstanceId then card.location = "club" card.Location = "club" break end end end
+		profile.ClubMode.IncomingTransfers = {}
+	end
+	local receipt = { RequestId = requestId, Day = nextDay, Timestamp = calendar.CurrentTimestamp }
+	calendar.ProcessedDays[requestId] = receipt
+	return true, "Advanced to " .. os.date("!%A %d %B", calendar.CurrentTimestamp) .. ".", receipt
+end
+
+function Service.SelectDay(profile: any, day: number): (boolean, string)
+	day = math.floor(tonumber(day) or 0)
+	if day < 1 or day > profile.ClubMode.ClubCalendar.CurrentDay + 60 then return false, "That date is outside the visible calendar." end
+	profile.ClubMode.ClubCalendar.SelectedDay = day
+	return true, "Calendar date selected."
+end
+
+return Service
