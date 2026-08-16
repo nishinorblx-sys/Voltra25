@@ -65,6 +65,7 @@ local ReplayRestartGate=require(script.Parent.ReplayRestartGate)
 local StoppageSubstitutionService=require(script.Parent.StoppageSubstitutionService)
 local Service={};Service.__index=Service
 local POST_MATCH_WORLD_CLEANUP_DELAY=8.0
+local TUTORIAL_DEFENSE_POSSESSION_HOLD_SECONDS=2
 local SHOOTING_PRACTICE_KEEPER_BASELINE={Reaction=1.75,DiveSpeed=1.15,Reach=1.65,Handling=1.65,SaveBias=1}
 local function packRarity(definition:any):string
 	local odds=definition and definition.Odds or{}
@@ -1306,7 +1307,7 @@ function Service:StartMatch(player:Player,setup:any,opponent:Player?,opponentSet
 	local homeTactics=sanitizeRuntimeTactics(finalSetup.HomeTactics or finalSetup.TeamTactics)
 	local awayTactics=sanitizeRuntimeTactics(finalSetup.AwayTactics or finalSetup.OpponentTactics)
 	finalSetup.HomeTactics=homeTactics;finalSetup.AwayTactics=awayTactics;finalSetup.HomeTacticPresetId=homeTactics.PresetId;finalSetup.AwayTacticPresetId=awayTactics.PresetId
-	session.Goals=GoalService.new(world.Ball,world.PitchCFrame,world.Width,world.Length,function(team)self:_goal(session,team)end);session.AI=AIService.new(teams,formation,world.PitchCFrame,world.Width,world.Length,finalSetup.Difficulty,world.Ball,possession,ballService,{HomeTactics=homeTactics,AwayTactics=awayTactics});if finalSetup.FirstPlayableMatch==true or finalSetup.WorldCupOnboarding==true or finalSetup.WorldCupTutorial==true then session.AI:SetFirstMatchAssistance(true)end;session.Goalkeepers=GoalkeeperService.new(world.Ball,teams,world.PitchCFrame,world.Width,world.Length,ballService,animations,self.State,session.AI);if finalSetup.FiveVFive==true and session.Goalkeepers.SetPlayMode then session.Goalkeepers:SetPlayMode(true)end;session.SetPieces=SetPieceService.new(self.State,world,teams,formation,possession,teamControl,ballService,function()return session.Paused==true end);session.OutOfBounds=OutOfBoundsService.new(world.Ball,world.PitchCFrame,world.Width,world.Length,ballService,function(kind,restartTeam,location)self:_startSetPiece(session,kind,restartTeam,location)end)
+	session.Goals=GoalService.new(world.Ball,world.PitchCFrame,world.Width,world.Length,function(team)self:_goal(session,team)end);session.AI=AIService.new(teams,formation,world.PitchCFrame,world.Width,world.Length,finalSetup.Difficulty,world.Ball,possession,ballService,{HomeTactics=homeTactics,AwayTactics=awayTactics});if finalSetup.FirstPlayableMatch==true or finalSetup.WorldCupOnboarding==true or finalSetup.WorldCupTutorial==true then session.AI:SetFirstMatchAssistance(true)end;session.Goalkeepers=GoalkeeperService.new(world.Ball,teams,world.PitchCFrame,world.Width,world.Length,ballService,animations,self.State,session.AI,world.Folder);if finalSetup.FiveVFive==true and session.Goalkeepers.SetPlayMode then session.Goalkeepers:SetPlayMode(true)end;session.SetPieces=SetPieceService.new(self.State,world,teams,formation,possession,teamControl,ballService,function()return session.Paused==true end);session.OutOfBounds=OutOfBoundsService.new(world.Ball,world.PitchCFrame,world.Width,world.Length,ballService,function(kind,restartTeam,location)self:_startSetPiece(session,kind,restartTeam,location)end)
 	if finalSetup.FiveVFive==true and world.PlayLobbyLayout and session.OutOfBounds then
 		session.OutOfBounds.WallBoundaryMargin=math.clamp(math.min(world.Width,world.Length)*.14,10,18)
 	end
@@ -3577,7 +3578,7 @@ function Service:_goal(session:any,team:string)
 			self:_tutorialPrompt(session,"SHOOTING COMPLETE","",3,3)
 			self:_scheduleTutorialAdvance(session,3,4,1.6)
 		else
-			self:_tutorialPrompt(session,"GOAL - "..tostring(session.TutorialShootingGoals).." / 3","Shoot",session.TutorialShootingGoals,3,false,nil,nil,session.TutorialShootingGoalSign or 1)
+			self:_tutorialPrompt(session,"GOAL - "..tostring(session.TutorialShootingGoals).." / 3","Shoot",session.TutorialShootingGoals,3,false,nil,nil,session.TutorialShootingGoalSign or attackSignForSide(session,"Home"))
 			self:_scheduleTutorialRestart(session,3,1.35)
 		end
 		return
@@ -4127,7 +4128,7 @@ end
 
 local function createTutorialGoalkeeper(parent:Instance,teamSide:string?):Model
 	local model=Instance.new("Model")
-	model.Name="TutorialGoalkeeper"
+	model.Name="TutorialShootingGoalkeeper"
 	model:SetAttribute("DisplayName","Goalkeeper")
 	model:SetAttribute("position","GK")
 	model:SetAttribute("IsGoalkeeper",true)
@@ -4182,7 +4183,7 @@ local function cloneTutorialGoalkeeper(source:Model?,parent:Instance,teamSide:st
 	clone:SetAttribute("VTRTeam",teamSide=="Home"and"Home"or"Away")
 	clone:SetAttribute("VTRParked",nil)
 	clone:SetAttribute("VTRCinematicParked",nil)
-	clone:SetAttribute("aiControlled",true)
+	clone:SetAttribute("aiControlled",false)
 	clone:SetAttribute("controlledByUser",false)
 	clone:SetAttribute("AIAssignment","GoalkeeperPosition")
 	clone:SetAttribute("VTRGoalkeeperState","Ready")
@@ -4190,9 +4191,115 @@ local function cloneTutorialGoalkeeper(source:Model?,parent:Instance,teamSide:st
 	return clone
 end
 
+local function tutorialKeeperDiagnosticsEnabled():boolean
+	return RunService:IsStudio()or Workspace:GetAttribute("VTRGoalkeeperDebug")==true
+end
+
+local function setTutorialModelVisible(model:Model,visible:boolean)
+	if visible then model:SetAttribute("VTRTutorialInactive",nil)else model:SetAttribute("VTRTutorialInactive",true)end
+	for _,descendant in model:GetDescendants()do
+		if descendant:IsA("BasePart")then
+			if visible then
+				local transparency=descendant:GetAttribute("VTRTutorialSavedTransparency")
+				local canCollide=descendant:GetAttribute("VTRTutorialSavedCanCollide")
+				local canTouch=descendant:GetAttribute("VTRTutorialSavedCanTouch")
+				local canQuery=descendant:GetAttribute("VTRTutorialSavedCanQuery")
+				if typeof(transparency)=="number"then descendant.Transparency=transparency end
+				if typeof(canCollide)=="boolean"then descendant.CanCollide=canCollide end
+				if typeof(canTouch)=="boolean"then descendant.CanTouch=canTouch end
+				if typeof(canQuery)=="boolean"then descendant.CanQuery=canQuery end
+				descendant:SetAttribute("VTRTutorialSavedTransparency",nil)
+				descendant:SetAttribute("VTRTutorialSavedCanCollide",nil)
+				descendant:SetAttribute("VTRTutorialSavedCanTouch",nil)
+				descendant:SetAttribute("VTRTutorialSavedCanQuery",nil)
+			else
+				if descendant:GetAttribute("VTRTutorialSavedTransparency")==nil then descendant:SetAttribute("VTRTutorialSavedTransparency",descendant.Transparency)end
+				if descendant:GetAttribute("VTRTutorialSavedCanCollide")==nil then descendant:SetAttribute("VTRTutorialSavedCanCollide",descendant.CanCollide)end
+				if descendant:GetAttribute("VTRTutorialSavedCanTouch")==nil then descendant:SetAttribute("VTRTutorialSavedCanTouch",descendant.CanTouch)end
+				if descendant:GetAttribute("VTRTutorialSavedCanQuery")==nil then descendant:SetAttribute("VTRTutorialSavedCanQuery",descendant.CanQuery)end
+				descendant.Transparency=1
+				descendant.CanCollide=false
+				descendant.CanTouch=false
+				descendant.CanQuery=false
+			end
+		end
+	end
+end
+
+local function clearTutorialKeeperAttributes(keeper:Model)
+	for _,name in{"VTRTutorialKeeper","VTRTutorialKeeperHomePosition","VTRTutorialKeeperGoalPath","VTRTutorialInactive","VTRTutorialFrozen","VTRTutorialPressing","VTRTutorialShot","VTRKeeperReturningToBox","VTRGoalkeeperSaving","VTRGoalkeeperHolding","VTRKeeperDiveAnimationLocked","VTRKeeperGroundRecoveryLogged","VTRParked","VTRCinematicParked"}do keeper:SetAttribute(name,nil)end
+end
+
+local function tutorialGoalLayout(session:any,goalSign:number):(any,Vector3,Vector3)
+	local world=session.World
+	local rectangle=GoalModelResolver.ResolveByAttackSign(goalSign,world.PitchCFrame,world.Width,world.Length,world.Folder)
+	local base=GoalModelResolver.Point(rectangle,(rectangle.Left+rectangle.RightBound)*.5,0)
+	local inward=flatUnit(world.PitchCFrame.Position-base,-world.PitchCFrame.LookVector*goalSign)
+	return rectangle,base,inward
+end
+
+local function tutorialPitchHeight(world:any,position:Vector3,height:number):Vector3
+	local localPosition=world.PitchCFrame:PointToObjectSpace(position)
+	return world.PitchCFrame:PointToWorldSpace(Vector3.new(localPosition.X,height,localPosition.Z))
+end
+
+local function placeTutorialActorWorld(session:any,model:Model?,position:Vector3,lookTarget:Vector3)
+	local actorRoot=tutorialRoot(model)
+	if not model or not actorRoot then return end
+	setTutorialModelVisible(model,true)
+	actorRoot.Anchored=false
+	model:PivotTo(CFrame.lookAt(position,Vector3.new(lookTarget.X,position.Y,lookTarget.Z),session.World.PitchCFrame.UpVector))
+	actorRoot.AssemblyLinearVelocity=Vector3.zero
+	actorRoot.AssemblyAngularVelocity=Vector3.zero
+	if session.LastPositions then session.LastPositions[model]=actorRoot.Position end
+end
+
+local function placeTutorialGoalkeeper(session:any,keeper:Model?,goalSign:number,source:string):boolean
+	local world=session and session.World
+	local keeperRoot=tutorialRoot(keeper)
+	if not world or not keeper or not keeperRoot then return false end
+	local previousLocal=world.PitchCFrame:PointToObjectSpace(keeperRoot.Position)
+	local groundingCorrection=previousLocal.Y<0 or previousLocal.Y>18
+	local rectangle,center,inward=tutorialGoalLayout(session,goalSign)
+	local raw=center+inward*7
+	local localTarget=world.PitchCFrame:PointToObjectSpace(raw)
+	local target=world.PitchCFrame:PointToWorldSpace(Vector3.new(localTarget.X,3.05,localTarget.Z))
+	local params=RaycastParams.new()
+	params.FilterType=Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances={keeper,world.Ball}
+	params.IgnoreWater=true
+	local hit=Workspace:Raycast(target+world.PitchCFrame.UpVector*30,-world.PitchCFrame.UpVector*70,params)
+	local grounded=false
+	if hit and hit.Instance:IsDescendantOf(world.Folder)and hit.Normal:Dot(world.PitchCFrame.UpVector)>.45 then
+		target=hit.Position+world.PitchCFrame.UpVector*3.05
+		grounded=true
+	end
+	local lookTarget=target+inward*40
+	local humanoid=keeper:FindFirstChildOfClass("Humanoid")
+	keeperRoot.Anchored=true
+	keeper:PivotTo(CFrame.lookAt(target,Vector3.new(lookTarget.X,target.Y,lookTarget.Z),world.PitchCFrame.UpVector))
+	keeperRoot=tutorialRoot(keeper)or keeperRoot
+	keeperRoot.AssemblyLinearVelocity=Vector3.zero
+	keeperRoot.AssemblyAngularVelocity=Vector3.zero
+	if humanoid then humanoid.PlatformStand=false;humanoid.Sit=false;humanoid.AutoRotate=true;humanoid:Move(Vector3.zero,false)end
+	keeperRoot.Anchored=false
+	setServerNetworkOwner(keeperRoot)
+	keeper:SetAttribute("VTRTutorialKeeperHomePosition",target)
+	keeper:SetAttribute("VTRTutorialKeeperGoalPath",rectangle.Hitbox and rectangle.Hitbox:GetFullName()or"SessionGeometry")
+	keeper:SetAttribute("VTRKeeperReturningToBox",nil)
+	session.TutorialShootingKeeperHome=target
+	session.TutorialKeeperGroundCorrectionApplied=groundingCorrection or grounded
+	if session.LastPositions then session.LastPositions[keeper]=keeperRoot.Position end
+	if tutorialKeeperDiagnosticsEnabled()then
+		print("[VTR GOALKEEPER][MatchRuntime]","stage",session.TutorialStage,"keeper",keeper:GetFullName(),"world",keeperRoot.Position,"local",world.PitchCFrame:PointToObjectSpace(keeperRoot.Position),"goal",keeper:GetAttribute("VTRTutorialKeeperGoalPath"),"groundingCorrection",groundingCorrection or grounded,"source",source)
+	end
+	return true
+end
+
 function Service:_tutorialPivot(session:any,model:Model?,localPos:Vector3,lookSign:number?)
 	local root=tutorialRoot(model)
-	if not root then return end
+	if not model or not root then return end
+	setTutorialModelVisible(model,true)
 	local pitch=session.World and session.World.PitchCFrame or CFrame.new()
 	local world=tutorialWorldPoint(session,localPos)
 	local look=flatUnit(pitch.LookVector,Vector3.zAxis)*(lookSign or 1)
@@ -4223,7 +4330,7 @@ function Service:_tutorialSetActive(session:any,model:Model?,reason:string)
 end
 
 function Service:_tutorialPrompt(session:any,message:string,action:string?,count:number?,target:number?,requiresOk:boolean?,targetModel:Model?,targetModels:any?,goalSign:number?,laneTarget:Vector3?,helpLevel:number?,routePoints:any?,currentPoint:number?)
-	self.State:FireClient(session.Player,{Type="TutorialStage",Message=message,Action=action,Count=count,Target=target,RequiresOk=requiresOk==true,TargetModel=targetModel,TargetModels=targetModels,GoalSign=goalSign,LaneTarget=laneTarget,HelpLevel=helpLevel,RoutePoints=routePoints,CurrentPoint=currentPoint})
+	self.State:FireClient(session.Player,{Type="TutorialStage",Stage=session.TutorialStage,StageModels=session.TutorialStageModels,Message=message,Action=action,Count=count,Target=target,RequiresOk=requiresOk==true,TargetModel=targetModel,TargetModels=targetModels,GoalSign=goalSign,LaneTarget=laneTarget,HelpLevel=helpLevel,RoutePoints=routePoints,CurrentPoint=currentPoint})
 end
 
 function Service:_playTutorialRestartTransition(session:any)
@@ -4367,7 +4474,7 @@ function Service:_guidedTutorialStage(session:any,stage:number)
 	session.TutorialPassAttempted=false
 	session.TutorialPasser=nil
 	session.TutorialShotTaken=false
-	session.TutorialSwitched=false
+	session.TutorialSwitched=stage==4 and defenseStops>0
 	session.TutorialTackleAttempts=0
 	session.TutorialSoftRetryAt=nil
 	session.TutorialAdvanceAt=nil
@@ -4460,7 +4567,7 @@ function Service:_guidedTutorialStage(session:any,stage:number)
 	end
 end
 
-function Service:_startGuidedWorldCupMatch(session:any)
+function Service:_retiredGuidedWorldCupMatch(session:any)
 	if not session or session.Ended or session.GuidedTutorialFlow==true then return end
 	session.GuidedTutorialFlow=true
 	session.WorldCupTutorial=true
@@ -4541,8 +4648,15 @@ function Service:_handleGuidedWorldCupAction(session:any,player:Player,payload:a
 		session.TutorialPassAttempted=true
 		session.TutorialPassAttemptedAt=os.clock()
 		session.TutorialPasser=session.TeamControl and session.TeamControl:GetActive(player)or session.TutorialPasser
-	elseif stage==3 and payload.Type=="Shot"then
-		session.TutorialShotTaken=true
+		elseif stage==3 and payload.Type=="Shot"then
+			local keeper=session.TutorialShootingKeeper
+			local keeperRoot=tutorialRoot(keeper)
+			local keeperBusy=keeper and(keeper:GetAttribute("VTRGoalkeeperSaving")==true or keeper:GetAttribute("VTRGoalkeeperHolding")==true or keeper:GetAttribute("VTRKeeperDiveAnimationLocked")==true)
+			if keeperRoot and session.World and not keeperBusy then
+				local localKeeper=session.World.PitchCFrame:PointToObjectSpace(keeperRoot.Position)
+				if localKeeper.Y<0 or localKeeper.Y>18 then placeTutorialGoalkeeper(session,keeper,tonumber(session.TutorialShootingGoalSign)or attackSignForSide(session,"Home"),"PreShotRecovery")end
+			end
+			session.TutorialShotTaken=true
 		session.TutorialAdvanceAt=os.clock()+1.1
 	elseif stage==4 and payload.Type=="Switch"then
 		session.TutorialSwitched=true
@@ -4607,24 +4721,27 @@ function Service:_stepGuidedWorldCupMatch(session:any,dt:number)
 end
 
 function Service:_startWorldCupTutorial(session:any)
-	if session.Setup and session.Setup.ClubFoundationTutorial==true then
-		self:StartTutorialPhase(session,tostring(session.Setup.TutorialResumePhase or"Movement"))
-	else
-		self:_startGuidedWorldCupMatch(session)
+	session.GuidedTutorialFlow=false
+	local phase=tostring(session.Setup and session.Setup.TutorialResumePhase or"Movement")
+	if not self:StartTutorialPhase(session,phase)then
+		session.TutorialPhase="Movement"
+		self:_restartWorldCupTutorialStage(session,1)
 	end
 end
 
 function Service:_restartWorldCupTutorialStage(session:any,stage:number)
 	if not session or session.Ended then return end
+	if session.Goalkeepers and session.Goalkeepers.Reset then session.Goalkeepers:Reset()end
 	local shootingGoals=stage==3 and math.clamp(math.floor(tonumber(session.TutorialShootingGoals)or 0),0,3)or 0
 	local defenseStops=stage==4 and math.clamp(math.floor(tonumber(session.TutorialStops)or 0),0,2)or 0
+	local defenseStep=stage==4 and math.clamp(math.floor(tonumber(session.TutorialDefenseStep)or 1),1,3)or 1
 	session.TutorialStage=stage
 	session.TutorialPasses=0
 	session.TutorialStops=defenseStops
 	session.TutorialShootingGoals=shootingGoals
 	session.TutorialShotTaken=false
 	session.TutorialFocusAsked=false
-	session.TutorialSwitched=false
+	session.TutorialSwitched=stage==4 and defenseStep>=2
 	session.TutorialTackled=false
 	session.TutorialAllowAI=false
 	session.TutorialRestarting=false
@@ -4654,39 +4771,47 @@ function Service:_restartWorldCupTutorialStage(session:any,stage:number)
 	session.TutorialDefenseStopCooldownUntil=nil
 	session.TutorialDefenseTackleAttemptAt=nil
 	session.TutorialDefenseLastAwayOwner=nil
+	session.TutorialDefensePossessionWonAt=nil
+	session.TutorialDefensePossessionOwner=nil
+	session.TutorialDefensePendingSuccessfulTackle=nil
 	session.TutorialDefensePassTarget=nil
 	session.TutorialDefensePassStartedAt=nil
 	session.TutorialDefensePassesThisAttack=0
 	session.TutorialDefenseNextPassAt=nil
 	session.TutorialDefenseAttackStartedAt=nil
+	if stage==4 then session.TutorialDefenseStep=defenseStep else session.TutorialDefenseStep=nil end
 	session.TutorialAdvancing=nil
 	session.TutorialIntendedReceiver=nil
 	session.TutorialPassPromptOwner=nil
 	session.TutorialPassPromptTarget=nil
 	session.TutorialPassPromptCount=nil
 	session.TutorialPassStations=nil
-	if session.TutorialShootingClone and session.TutorialShootingClone.Parent then
-		session.TutorialShootingClone:Destroy()
-	end
-	if session.TutorialShootingClone and type(session.Models)=="table"then
-		for index=#session.Models,1,-1 do
-			if session.Models[index]==session.TutorialShootingClone then
-				table.remove(session.Models,index)
-			end
+	local tutorialKeepers={}
+	if session.TutorialShootingClone then table.insert(tutorialKeepers,session.TutorialShootingClone)end
+	if session.World and session.World.Folder then
+		for _,candidate in session.World.Folder:GetDescendants()do
+			if candidate:IsA("Model")and(candidate:GetAttribute("VTRTutorialKeeper")==true or candidate.Name=="TutorialShootingGoalkeeper")and not table.find(tutorialKeepers,candidate)then table.insert(tutorialKeepers,candidate)end
 		end
 	end
-	if session.TutorialShootingClone and session.Teams then
-		for _,side in{"Home","Away"}do
-			local team=session.Teams[side]
-			if type(team)=="table"then
-				for index=#team,1,-1 do
-					if team[index]==session.TutorialShootingClone then table.remove(team,index)end
+	for _,tutorialKeeper in tutorialKeepers do
+		if type(session.Models)=="table"then
+			for index=#session.Models,1,-1 do if session.Models[index]==tutorialKeeper then table.remove(session.Models,index)end end
+		end
+		if session.Teams then
+			for _,side in{"Home","Away"}do
+				local team=session.Teams[side]
+				if type(team)=="table"then
+					for index=#team,1,-1 do if team[index]==tutorialKeeper then table.remove(team,index)end end
 				end
 			end
 		end
+		if session.Animations and session.Animations.Unregister then session.Animations:Unregister(tutorialKeeper)end
+		clearTutorialKeeperAttributes(tutorialKeeper)
+		if tutorialKeeper.Parent then tutorialKeeper:Destroy()end
 	end
 	session.TutorialShootingClone=nil
 	session.TutorialShootingKeeper=nil
+	session.TutorialShootingKeeperHome=nil
 	session.TutorialDefenseKeeper=nil
 	session.WorldCupFirstPassPending=false
 	session.WorldCupFirstPassPasser=nil
@@ -4694,6 +4819,7 @@ function Service:_restartWorldCupTutorialStage(session:any,stage:number)
 	local home=session.Teams and session.Teams.Home or{}
 	local away=session.Teams and session.Teams.Away or{}
 	for _,model in session.Models or{}do
+		setTutorialModelVisible(model,false)
 		model:SetAttribute("VTRNoAutoPassUntil",os.clock()+999)
 		model:SetAttribute("VTRTutorialFrozen",nil)
 		model:SetAttribute("VTRTutorialPressing",nil)
@@ -4770,23 +4896,15 @@ function Service:_restartWorldCupTutorialStage(session:any,stage:number)
 		self:_tutorialPrompt(session,"PASS TO THE HIGHLIGHTED PLAYER","Pass",0,3,true,b,{b,c})
 	elseif stage==3 then
 		local attacker=home[9]or home[10]or home[1]
-		local goalSign=1
+		local goalSign=attackSignForSide(session,"Home")
 		local sourceKeeper=getGoalkeeper(away)or away[1]
 		local keeper=cloneTutorialGoalkeeper(sourceKeeper,session.World and session.World.Folder or workspace,"Away")or createTutorialGoalkeeper(session.World and session.World.Folder or workspace,"Away")
+		placeTutorialGoalkeeper(session,keeper,goalSign,"Stage3Clone")
 		if attacker and session.World then
-			local goalCenter=tutorialPitchGoalPoint(session,goalSign,0,3.2,0)
-			local shotStart=tutorialPitchGoalPoint(session,goalSign,0,3.2,150)
-			local look=goalCenter-shotStart
-			local root=tutorialRoot(attacker)
-			if root then
-				root.Anchored=false
-				attacker:PivotTo(CFrame.lookAt(shotStart,shotStart+Vector3.new(look.X,0,look.Z)))
-				root.AssemblyLinearVelocity=Vector3.zero
-				root.AssemblyAngularVelocity=Vector3.zero
-				if session.LastPositions then session.LastPositions[attacker]=root.Position end
-			end
-		else
-			self:_tutorialPivot(session,attacker,Vector3.new(0,3,goalSign*session.World.Length*.5-goalSign*150),goalSign)
+			local rectangle,goalBase,inward=tutorialGoalLayout(session,goalSign)
+			local goalCenter=GoalModelResolver.Point(rectangle,(rectangle.Left+rectangle.RightBound)*.5,3.2)
+			local shotStart=tutorialPitchHeight(session.World,goalBase+inward*150,3.2)
+			placeTutorialActorWorld(session,attacker,shotStart,goalCenter)
 		end
 		if attacker then
 			attacker:SetAttribute("VTRTutorialShot",nil)
@@ -4794,13 +4912,10 @@ function Service:_restartWorldCupTutorialStage(session:any,stage:number)
 			attacker:SetAttribute("VTRPracticeShotLift",nil)
 		end
 		if keeper and session.World then
+			setTutorialModelVisible(keeper,true)
 			session.TutorialShootingClone=keeper
 			session.TutorialShootingKeeper=keeper
-			if session.Teams and type(session.Teams.Away)=="table"then table.insert(session.Teams.Away,1,keeper)end
-			local lineCenter=tutorialPitchGoalPoint(session,goalSign,0,3.2,0)
-			local keeperPosition=tutorialPitchGoalPoint(session,goalSign,0,3.2,7)
-			local look=lineCenter-keeperPosition
-			keeper:PivotTo(CFrame.lookAt(keeperPosition,keeperPosition+Vector3.new(look.X,0,look.Z)))
+			if session.Teams and type(session.Teams.Away)=="table"and not table.find(session.Teams.Away,keeper)then table.insert(session.Teams.Away,1,keeper)end
 			keeper:SetAttribute("position","GK")
 			keeper:SetAttribute("IsGoalkeeper",true)
 			keeper:SetAttribute("Goalkeeper",true)
@@ -4808,7 +4923,7 @@ function Service:_restartWorldCupTutorialStage(session:any,stage:number)
 			keeper:SetAttribute("VTRTutorialKeeper",true)
 			keeper:SetAttribute("VTRParked",nil)
 			keeper:SetAttribute("VTRCinematicParked",nil)
-			keeper:SetAttribute("aiControlled",true)
+			keeper:SetAttribute("aiControlled",false)
 			keeper:SetAttribute("controlledByUser",false)
 			keeper:SetAttribute("VTRTutorialFrozen",nil)
 			keeper:SetAttribute("AIAssignment","GoalkeeperPosition")
@@ -4821,15 +4936,11 @@ function Service:_restartWorldCupTutorialStage(session:any,stage:number)
 					descendant.CanTouch=true
 				end
 			end
-			local keeperRoot=tutorialRoot(keeper)
-			if keeperRoot then
-				keeperRoot.Anchored=false
-				keeperRoot.AssemblyLinearVelocity=Vector3.zero
-				keeperRoot.AssemblyAngularVelocity=Vector3.zero
-				if session.LastPositions then session.LastPositions[keeper]=keeperRoot.Position end
-			end
 			if type(session.Models)=="table"and not table.find(session.Models,keeper)then table.insert(session.Models,keeper)end
+			if session.Animations and session.Animations.Register then session.Animations:Register(keeper)end
 			BallCollisionService.ApplyPlayers({keeper})
+			placeTutorialGoalkeeper(session,keeper,goalSign,"Stage3Ready")
+			keeper:SetAttribute("aiControlled",true)
 		end
 		session.TutorialShootingGoalSign=goalSign
 		if session.World and session.World.Ball then session.World.Ball:SetAttribute("VTRTutorialPhysics",nil)end
@@ -4838,27 +4949,37 @@ function Service:_restartWorldCupTutorialStage(session:any,stage:number)
 		self:_tutorialBallTo(session,attacker)
 		self:_tutorialPrompt(session,"SCORE 3 GOALS","Shoot",shootingGoals,3,false,nil,nil,goalSign)
 	elseif stage==4 then
+		if session.BallService and session.BallService.SetFoulPolicy then
+			if session.TutorialFoulPolicySaved~=true then
+				session.TutorialPreviousFoulPolicy=session.BallService.FoulPolicy
+				session.TutorialFoulPolicySaved=true
+			end
+			session.BallService:SetFoulPolicy({Disabled=true})
+		end
+		local goalSign=attackSignForSide(session,"Away")
+		local rectangle,goalBase,inward=tutorialGoalLayout(session,goalSign)
+		local lateral=flatUnit(rectangle.Right,session.World.PitchCFrame.RightVector)
+		local function position(x:number,distance:number):Vector3 return tutorialPitchHeight(session.World,goalBase+inward*distance+lateral*x,3)end
 		local d1,d2=home[4]or home[1],home[5]or home[2]
 		local a1,a2,a3=away[9]or away[1],away[10]or away[2],away[11]or away[3]
 		local sourceKeeper=getGoalkeeper(home)or home[1]
 		local keeper=cloneTutorialGoalkeeper(sourceKeeper,session.World and session.World.Folder or workspace,"Home")or createTutorialGoalkeeper(session.World and session.World.Folder or workspace,"Home")
-		self:_tutorialPivot(session,d1,Vector3.new(-8,3,-session.World.Length*.5+150),-1)
-		self:_tutorialPivot(session,d2,Vector3.new(10,3,-session.World.Length*.5+142),-1)
-		self:_tutorialPivot(session,a1,Vector3.new(-14,3,-session.World.Length*.5+205),-1)
-		self:_tutorialPivot(session,a2,Vector3.new(10,3,-session.World.Length*.5+212),-1)
-		self:_tutorialPivot(session,a3,Vector3.new(0,3,-session.World.Length*.5+230),-1)
+		placeTutorialGoalkeeper(session,keeper,goalSign,"Stage4Clone")
+		placeTutorialActorWorld(session,d1,position(-8,150),goalBase)
+		placeTutorialActorWorld(session,d2,position(10,142),goalBase)
+		placeTutorialActorWorld(session,a1,position(-14,205),goalBase)
+		placeTutorialActorWorld(session,a2,position(10,212),goalBase)
+		placeTutorialActorWorld(session,a3,position(0,230),goalBase)
 		session.TutorialDefenseAttackers={a1,a2,a3}
 		session.TutorialDefenseDefenders={d1,d2}
-		session.TutorialDefenseGoalSign=-1
+		session.TutorialDefenseGoalSign=goalSign
 		session.TutorialDefenseKeeper=keeper
 		session.TutorialShootingClone=keeper
 		if keeper then
-			if session.Teams and type(session.Teams.Home)=="table"then table.insert(session.Teams.Home,1,keeper)end
-			local keeperPosition=tutorialPitchGoalPoint(session,-1,0,3.2,7)
-			local goalCenter=tutorialPitchGoalPoint(session,-1,0,3.2,0)
-			keeper:PivotTo(CFrame.lookAt(keeperPosition,keeperPosition+flatUnit(goalCenter-keeperPosition,session.World.PitchCFrame.LookVector)))
+			setTutorialModelVisible(keeper,true)
+			if session.Teams and type(session.Teams.Home)=="table"and not table.find(session.Teams.Home,keeper)then table.insert(session.Teams.Home,1,keeper)end
 			keeper:SetAttribute("VTRTutorialFrozen",nil)
-			keeper:SetAttribute("aiControlled",true)
+			keeper:SetAttribute("aiControlled",false)
 			keeper:SetAttribute("controlledByUser",false)
 			keeper:SetAttribute("AIAssignment","GoalkeeperPosition")
 			for _,descendant in keeper:GetDescendants()do
@@ -4868,17 +4989,18 @@ function Service:_restartWorldCupTutorialStage(session:any,stage:number)
 					descendant.CanTouch=true
 				end
 			end
-			local keeperRoot=tutorialRoot(keeper)
-			if keeperRoot then keeperRoot.Anchored=false;keeperRoot.AssemblyLinearVelocity=Vector3.zero;keeperRoot.AssemblyAngularVelocity=Vector3.zero end
 			if type(session.Models)=="table"and not table.find(session.Models,keeper)then table.insert(session.Models,keeper)end
+			if session.Animations and session.Animations.Register then session.Animations:Register(keeper)end
 			BallCollisionService.ApplyPlayers({keeper})
+			placeTutorialGoalkeeper(session,keeper,goalSign,"Stage4Ready")
+			keeper:SetAttribute("aiControlled",true)
 		end
 		for _,attacker in{a1,a2,a3}do
 			if attacker then
 				attacker:SetAttribute("aiControlled",true)
 				attacker:SetAttribute("controlledByUser",false)
 				attacker:SetAttribute("VTRNoAutoPassUntil",nil)
-				attacker:SetAttribute("VTRSprinting",true)
+				attacker:SetAttribute("VTRSprinting",false)
 			end
 		end
 		if d2 then
@@ -4887,13 +5009,25 @@ function Service:_restartWorldCupTutorialStage(session:any,stage:number)
 		end
 		self:_tutorialSetActive(session,d1,"TutorialDefending")
 		self:_tutorialBallTo(session,a1)
-		session.TutorialAllowAI=false
 		session.TutorialDefenseLastAwayOwner=a1
-		self:_tutorialPrompt(session,"SWITCH PLAYER","Switch",defenseStops,2)
+		if defenseStep>=2 then
+			session.TutorialAllowAI=true
+			session.TutorialDefenseAttackStartedAt=os.clock()
+			if defenseStep>=3 or defenseStops>0 then
+				session.TutorialDefenseNextPassAt=os.clock()+.8
+				self:_tutorialPrompt(session,"DEFEND THE PASSING ATTACK","Tackle",defenseStops,2)
+			else
+				self:_tutorialPrompt(session,"DEFEND THE 1 V 1","Tackle",0,2)
+			end
+		else
+			session.TutorialAllowAI=false
+			self:_tutorialPrompt(session,"SWITCH PLAYER","Switch",0,2)
+		end
 	elseif stage==5 then
 		self:_setTutorialDrillMode(session,false)
 		self:_completeWorldCupTutorial(session)
 	end
+	if stage<5 and session.Goals and session.Goals.Unlock then session.Goals:Unlock()end
 end
 
 function Service:_restoreTutorialFullMatchFormation(session:any,restartTeam:string?)
@@ -4903,6 +5037,7 @@ function Service:_restoreTutorialFullMatchFormation(session:any,restartTeam:stri
 	KickoffPositionService.Position(session.Teams,session.Formation,session.World.PitchCFrame,restart,half)
 	for _,side in{"Home","Away"}do
 		for _,model in session.Teams[side]or{}do
+			setTutorialModelVisible(model,true)
 			model:SetAttribute("VTRParked",nil)
 			model:SetAttribute("VTRCinematicParked",nil)
 			model:SetAttribute("VTRTutorialFrozen",nil)
@@ -4928,6 +5063,11 @@ end
 
 function Service:_completeWorldCupTutorial(session:any)
 	if not session or session.Ended then return end
+	if session.TutorialFoulPolicySaved==true and session.BallService and session.BallService.SetFoulPolicy then
+		session.BallService:SetFoulPolicy(session.TutorialPreviousFoulPolicy)
+	end
+	session.TutorialPreviousFoulPolicy=nil
+	session.TutorialFoulPolicySaved=nil
 	for _,participant in session.Players do self:_track(session,participant,"playability_tutorial_complete",{})end
 	if session.AI then
 		if session.AI.SetFirstMatchAssistance then session.AI:SetFirstMatchAssistance(false)end
@@ -5059,19 +5199,20 @@ function Service:_handleWorldCupTutorialAction(session:any,player:Player,payload
 	elseif stage==3 and payload.Type=="Shot"then
 		session.TutorialShotTaken=true
 		session.TutorialShotStartedAt=os.clock()
-		self:_tutorialPrompt(session,"SCORE PAST THE GOALKEEPER","Shoot",tonumber(session.TutorialShootingGoals)or 0,3,false,nil,nil,session.TutorialShootingGoalSign or 1)
+		self:_tutorialPrompt(session,"SCORE PAST THE GOALKEEPER","Shoot",tonumber(session.TutorialShootingGoals)or 0,3,false,nil,nil,session.TutorialShootingGoalSign or attackSignForSide(session,"Home"))
 		return false
 	elseif stage==3 and payload.Type=="ShootingFocus"then
 		session.TutorialFocusAsked=true
-		self:_tutorialPrompt(session,"SCORE PAST THE GOALKEEPER","Shoot",tonumber(session.TutorialShootingGoals)or 0,3,false,nil,nil,session.TutorialShootingGoalSign or 1)
+		self:_tutorialPrompt(session,"SCORE PAST THE GOALKEEPER","Shoot",tonumber(session.TutorialShootingGoals)or 0,3,false,nil,nil,session.TutorialShootingGoalSign or attackSignForSide(session,"Home"))
 		return true
 	elseif stage==4 then
 		if payload.Type=="Switch"and not session.TutorialSwitched then
 			session.TutorialSwitched=true
+			session.TutorialDefenseStep=2
 			session.TutorialAllowAI=true
 			session.TutorialDefenseAttackStartedAt=os.clock()
 			session.TutorialDefenseNextPassAt=os.clock()+.8
-			self:_tutorialPrompt(session,"WIN THE BALL","Tackle",tonumber(session.TutorialStops)or 0,2)
+			self:_tutorialPrompt(session,"DEFEND THE 1 V 1","Tackle",0,2)
 		elseif payload.Type=="Tackle"and session.TutorialAllowAI==true then
 			session.TutorialTackled=true
 			session.TutorialDefenseTackleAttemptAt=os.clock()
@@ -5138,19 +5279,16 @@ function Service:_stepWorldCupTutorial(session:any,dt:number)
 	end
 	if session.TutorialStage==3 then
 		local keeper=session.TutorialShootingKeeper or(session.TutorialStageModels and session.TutorialStageModels[2])or getGoalkeeper(session.Teams and session.Teams.Away)
-		local goalSign=tonumber(session.TutorialShootingGoalSign)or -1
+		local goalSign=tonumber(session.TutorialShootingGoalSign)or attackSignForSide(session,"Home")
 		if keeper and keeper.Parent and session.World then
 			local keeperRoot=tutorialRoot(keeper)
-			local rectangle=GoalModelResolver.ResolveByAttackSign(goalSign,session.World.PitchCFrame,session.World.Width,session.World.Length)
-			local goalCenter=tutorialPitchGoalPoint(session,goalSign,0,3.2,0)
-			local world=tutorialPitchGoalPoint(session,goalSign,0,3.2,7)
-			local look=goalCenter-world
 			local keeperBusy=keeper:GetAttribute("VTRGoalkeeperSaving")==true or keeper:GetAttribute("VTRGoalkeeperHolding")==true or keeper:GetAttribute("VTRKeeperDiveAnimationLocked")==true
 			if keeperRoot and session.TutorialShotTaken~=true and not keeperBusy then
-				keeper:PivotTo(CFrame.lookAt(world,world+Vector3.new(look.X,0,look.Z)))
-				keeperRoot.AssemblyLinearVelocity=Vector3.zero
-				keeperRoot.AssemblyAngularVelocity=Vector3.zero
-				if session.LastPositions then session.LastPositions[keeper]=keeperRoot.Position end
+				local localKeeper=session.World.PitchCFrame:PointToObjectSpace(keeperRoot.Position)
+				if localKeeper.Y<0 or localKeeper.Y>18 then
+					session.TutorialKeeperGroundCorrectionApplied=true
+					placeTutorialGoalkeeper(session,keeper,goalSign,"Stage3IdleRecovery")
+				end
 			end
 			if keeperRoot then keeperRoot.Anchored=false end
 			keeper:SetAttribute("position","GK")
@@ -5169,24 +5307,24 @@ function Service:_stepWorldCupTutorial(session:any,dt:number)
 				end
 			end
 		end
-			local owner=session.Possession and session.Possession:GetOwner()or nil
-			local saved=(session.World and session.World.Ball and session.World.Ball:GetAttribute("VTRGoalkeeperHeld")==true)or(owner~=nil and owner==keeper)or(session.BallService and session.BallService.MotionKind=="Save")
-			local now=os.clock()
-			local shotStartedAt=tonumber(session.TutorialShotStartedAt)
-			if shotStartedAt and session.TutorialShotResolvedAt==nil then
-				local elapsed=now-shotStartedAt
-				local ball=session.World and session.World.Ball
-				local stopped=ball and ball.AssemblyLinearVelocity.Magnitude<=4
-				if saved or(elapsed>=.8 and stopped)or elapsed>=2.75 then session.TutorialShotResolvedAt=now end
-			end
-			local resolvedAt=tonumber(session.TutorialShotResolvedAt)
-			if resolvedAt and now-resolvedAt>=(saved and 1.05 or 1.25)and session.TutorialShootingRestarting~=true then
-				session.TutorialShootingRestarting=true
-				self:_playTutorialRestartTransition(session)
-				self:_scheduleTutorialRestart(session,3,.35)
-			end
-			return
+		local owner=session.Possession and session.Possession:GetOwner()or nil
+		local saved=(session.World and session.World.Ball and session.World.Ball:GetAttribute("VTRGoalkeeperHeld")==true)or(owner~=nil and owner==keeper)or(session.BallService and session.BallService.MotionKind=="Save")
+		local now=os.clock()
+		local shotStartedAt=tonumber(session.TutorialShotStartedAt)
+		if shotStartedAt and session.TutorialShotResolvedAt==nil then
+			local elapsed=now-shotStartedAt
+			local ball=session.World and session.World.Ball
+			local stopped=ball and ball.AssemblyLinearVelocity.Magnitude<=4
+			if saved or(elapsed>=.8 and stopped)or elapsed>=2.75 then session.TutorialShotResolvedAt=now end
 		end
+		local resolvedAt=tonumber(session.TutorialShotResolvedAt)
+		if resolvedAt and now-resolvedAt>=(saved and 1.05 or 1.25)and session.TutorialShootingRestarting~=true then
+			session.TutorialShootingRestarting=true
+			self:_playTutorialRestartTransition(session)
+			self:_scheduleTutorialRestart(session,3,.35)
+		end
+		return
+	end
 		if session.TutorialStage==4 then
 			if session.TutorialAllowAI~=true then return end
 			local attackers=session.TutorialDefenseAttackers
@@ -5195,6 +5333,48 @@ function Service:_stepWorldCupTutorial(session:any,dt:number)
 			local owner=session.Possession and session.Possession:GetOwner()or nil
 			local defenders=session.TutorialDefenseDefenders or{}
 			local keeper=session.TutorialDefenseKeeper
+			if owner and tostring(owner:GetAttribute("VTRTeam")or"")=="Away"then
+				session.TutorialDefenseLastAwayOwner=owner
+			end
+			local possessionWon=owner and table.find(defenders,owner)~=nil and session.TutorialDefenseLastAwayOwner~=nil
+			local possessionWonAt=tonumber(session.TutorialDefensePossessionWonAt)
+			if possessionWon and not possessionWonAt then
+				local tackleAt=tonumber(session.TutorialDefenseTackleAttemptAt)
+				session.TutorialDefensePossessionWonAt=now
+				session.TutorialDefensePossessionOwner=owner
+				session.TutorialDefensePendingSuccessfulTackle=(tackleAt~=nil and now-tackleAt<=2.25)or(session.BallService and session.BallService.MotionKind=="Tackle")
+				possessionWonAt=now
+				self:_tutorialPrompt(session,session.TutorialDefensePendingSuccessfulTackle and"SUCCESSFUL TACKLE"or"POSSESSION WON","",math.clamp((tonumber(session.TutorialStops)or 0)+1,0,2),2)
+			end
+			if possessionWonAt and session.TutorialRestarting~=true then
+				local possessionOwner=session.TutorialDefensePossessionOwner
+				if possessionOwner and possessionOwner.Parent and owner~=possessionOwner then
+					self:_tutorialBallTo(session,possessionOwner)
+					owner=possessionOwner
+				end
+				-- Let the user carry the ball after winning it. Keep the attackers from
+				-- immediately reclaiming it while the two-second possession lesson plays.
+				for _,attacker in attackers do
+					if attacker and attacker.Parent then
+						if session.Possession then session.Possession:Block(attacker,.25)end
+						attacker:SetAttribute("VTRSprinting",false)
+						local attackerHumanoid=attacker:FindFirstChildOfClass("Humanoid")
+						if attackerHumanoid then attackerHumanoid:Move(Vector3.zero,false)end
+						local attackerRoot=tutorialRoot(attacker)
+						if attackerRoot then attackerRoot.AssemblyLinearVelocity=Vector3.new(0,attackerRoot.AssemblyLinearVelocity.Y,0)end
+					end
+				end
+				if now-possessionWonAt<TUTORIAL_DEFENSE_POSSESSION_HOLD_SECONDS then return end
+				session.TutorialStops=math.clamp((tonumber(session.TutorialStops)or 0)+1,0,2)
+				if session.TutorialStops==1 then session.TutorialDefenseStep=3 end
+				session.TutorialRestarting=true
+				if session.TutorialStops>=2 then
+					self:_scheduleTutorialAdvance(session,4,5,.2)
+				else
+					self:_scheduleTutorialRestart(session,4,.2)
+				end
+				return
+			end
 			local saved=(session.World and session.World.Ball and session.World.Ball:GetAttribute("VTRGoalkeeperHeld")==true)or(owner~=nil and owner==keeper)or(session.BallService and session.BallService.MotionKind=="Save")
 			if saved and session.TutorialRestarting~=true then
 				session.TutorialRestarting=true
@@ -5208,24 +5388,7 @@ function Service:_stepWorldCupTutorial(session:any,dt:number)
 				self:_scheduleTutorialRestart(session,4,.55)
 				return
 			end
-			if owner and tostring(owner:GetAttribute("VTRTeam")or"")=="Away"then
-				session.TutorialDefenseLastAwayOwner=owner
-			end
-			local tackleAt=tonumber(session.TutorialDefenseTackleAttemptAt)
-			local wonByTackle=owner and table.find(defenders,owner)~=nil and session.TutorialDefenseLastAwayOwner~=nil and tackleAt~=nil and now-tackleAt<=2
-			if wonByTackle and session.TutorialRestarting~=true then
-				session.TutorialStops=math.clamp((tonumber(session.TutorialStops)or 0)+1,0,2)
-				session.TutorialRestarting=true
-				if session.TutorialStops>=2 then
-					self:_tutorialPrompt(session,"DEFENDING COMPLETE","",2,2)
-					self:_scheduleTutorialAdvance(session,4,5,1.6)
-				else
-					self:_tutorialPrompt(session,"TACKLE WON - NEXT ATTACK","Tackle",session.TutorialStops,2)
-					self:_playTutorialRestartTransition(session)
-					self:_scheduleTutorialRestart(session,4,1.0)
-				end
-				return
-			end
+			if session.TutorialDefenseShotStartedAt then return end
 			local passTarget=session.TutorialDefensePassTarget
 			if passTarget and owner==passTarget then
 				session.TutorialDefensePassTarget=nil
@@ -5250,9 +5413,11 @@ function Service:_stepWorldCupTutorial(session:any,dt:number)
 		if not owner or not owner.Parent or tostring(owner:GetAttribute("VTRTeam")or"")~="Away"then return end
 		local ownerRoot=tutorialRoot(owner)
 		local humanoid=owner:FindFirstChildOfClass("Humanoid")
-		local goalSign=tonumber(session.TutorialDefenseGoalSign)or 1
+		local goalSign=tonumber(session.TutorialDefenseGoalSign)or attackSignForSide(session,"Away")
 		if not ownerRoot or not humanoid or not session.World then return end
-			local goalTarget=tutorialPitchGoalPoint(session,goalSign,0,2.4,6)
+			local rectangle,goalBase,inward=tutorialGoalLayout(session,goalSign)
+			local lateral=flatUnit(rectangle.Right,session.World.PitchCFrame.RightVector)
+			local goalTarget=tutorialPitchHeight(session.World,goalBase+inward*6,2.4)
 			local offset=goalTarget-ownerRoot.Position
 			local flat=Vector3.new(offset.X,0,offset.Z)
 			if (tonumber(session.TutorialStops)or 0)>=1 and (tonumber(session.TutorialDefensePassesThisAttack)or 0)<2 and now>=(tonumber(session.TutorialDefenseNextPassAt)or math.huge)and session.TutorialDefenseShotStartedAt==nil then
@@ -5271,10 +5436,10 @@ function Service:_stepWorldCupTutorial(session:any,dt:number)
 					end
 				end
 			end
-		owner:SetAttribute("VTRSprinting",true)
+		owner:SetAttribute("VTRSprinting",false)
 		owner:SetAttribute("VTRTutorialPressing",true)
 		if flat.Magnitude>.25 then
-			local attackSpeed=math.max((Config.Movement and Config.Movement.SprintSpeed)or 24,26)
+			local attackSpeed=(Config.Movement and Config.Movement.WalkSpeed)or 16
 			humanoid.WalkSpeed=attackSpeed
 			humanoid:Move(flat.Unit,false)
 			ownerRoot.AssemblyLinearVelocity=Vector3.new(flat.Unit.X*attackSpeed,ownerRoot.AssemblyLinearVelocity.Y,flat.Unit.Z*attackSpeed)
@@ -5285,13 +5450,13 @@ function Service:_stepWorldCupTutorial(session:any,dt:number)
 				local supportHumanoid=attacker:FindFirstChildOfClass("Humanoid")
 				if root and supportHumanoid then
 					local laneX=(index-2)*32
-					local ownerLocal=session.World.PitchCFrame:PointToObjectSpace(ownerRoot.Position)
-					local supportLocal=Vector3.new(laneX,3,math.clamp(ownerLocal.Z+goalSign*22,-session.World.Length*.5+36,session.World.Length*.5-36))
-					local supportTarget=tutorialWorldPoint(session,supportLocal)
+					local ownerDepth=(ownerRoot.Position-goalBase):Dot(inward)
+					local supportDepth=math.clamp(ownerDepth-22,36,session.World.Length*.5-36)
+					local supportTarget=tutorialPitchHeight(session.World,goalBase+inward*supportDepth+lateral*laneX,3)
 					local supportOffset=supportTarget-root.Position
 					local supportFlat=Vector3.new(supportOffset.X,0,supportOffset.Z)
 					if supportFlat.Magnitude>4 then
-						local supportSpeed=math.max((Config.Movement and Config.Movement.RunSpeed)or 17,18)
+					local supportSpeed=(Config.Movement and Config.Movement.WalkSpeed)or 16
 						supportHumanoid.WalkSpeed=supportSpeed
 						supportHumanoid:Move(supportFlat.Unit,false)
 						root.AssemblyLinearVelocity=Vector3.new(supportFlat.Unit.X*supportSpeed,root.AssemblyLinearVelocity.Y,supportFlat.Unit.Z*supportSpeed)
@@ -5299,26 +5464,23 @@ function Service:_stepWorldCupTutorial(session:any,dt:number)
 						supportHumanoid:Move(Vector3.zero,false)
 						root.AssemblyLinearVelocity=Vector3.new(0,root.AssemblyLinearVelocity.Y,0)
 					end
-					attacker:SetAttribute("VTRSprinting",supportFlat.Magnitude>18)
+					attacker:SetAttribute("VTRSprinting",false)
 					if session.LastPositions then session.LastPositions[attacker]=root.Position end
 				end
 			end
 		end
-			local activeDefender=session.TeamControl and session.TeamControl:GetActive(session.Player)or defenders[1]
-			local defenderRoot=tutorialRoot(activeDefender)
-			local defenderDistance=defenderRoot and(ownerRoot.Position-defenderRoot.Position).Magnitude or math.huge
-			local shotReady=session.TutorialDefenseShotStartedAt==nil and(flat.Magnitude<=78 or defenderDistance<=22)and now>=(tonumber(session.TutorialDefenseShotAt)or 0)
+			local shotReady=session.TutorialDefenseShotStartedAt==nil and flat.Magnitude<=52 and now>=(tonumber(session.TutorialDefenseShotAt)or 0)
 			if shotReady and session.BallService then
 				session.TutorialDefenseShotAt=now+3
-				session.TutorialDefenseShotStartedAt=now
-				local lateral=(ownerRoot.Position-goalTarget):Dot(session.World.PitchCFrame.RightVector)
-				local shotTarget=goalTarget+session.World.PitchCFrame.RightVector*math.clamp(lateral,-10,10)
-				session.BallService:Kick(owner,"Shot",shotTarget-ownerRoot.Position,.72,nil,nil,nil,shotTarget)
+				local lateralOffset=(ownerRoot.Position-goalTarget):Dot(lateral)
+				local shotTarget=goalTarget+lateral*math.clamp(lateralOffset,-10,10)
+				local released=session.BallService:Kick(owner,"Shot",shotTarget-ownerRoot.Position,.72,nil,nil,nil,shotTarget)
+				if released then session.TutorialDefenseShotStartedAt=now end
 			end
 		if session.LastPositions then session.LastPositions[owner]=ownerRoot.Position end
 		return
 	end
-	if session.TutorialStage~=2 or session.TutorialAllowAI~=true then return end
+	if session.TutorialStage~=2 then return end
 	local defender=session.TutorialDefender
 	local owner=session.Possession and session.Possession:GetOwner()or nil
 	if not defender or not defender.Parent then return end
@@ -6493,6 +6655,8 @@ function Service:_action(player:Player,payload:any)
 	elseif session.WorldCupTutorial==true and session.TutorialStage==1 and payload.Type~="Move"and payload.Type~="Sprint"then
 		return
 	elseif session.WorldCupTutorial==true and session.TutorialStage==2 and payload.Type~="Pass"and payload.Type~="Move"then
+		return
+	elseif session.WorldCupTutorial==true and session.TutorialStage==3 and(payload.Type=="Pass"or payload.Type=="CallPass"or payload.Type=="Clearance")then
 		return
 	end
 	if session.ShootingPractice and payload.Type~="Shot"and payload.Type~="Move"and payload.Type~="Sprint"and payload.Type~="ReceiverAssistOverride"and payload.Type~="Pause"and payload.Type~="Forfeit"then

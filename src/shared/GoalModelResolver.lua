@@ -30,13 +30,14 @@ local function namedPart(instance: Instance, name: string): BasePart?
 	return found and found:IsA("BasePart") and found or nil
 end
 
-function Resolver.GetHitboxForSide(scoringSide:string):BasePart?
+function Resolver.GetHitboxForSide(scoringSide:string,searchRoot:Instance?):BasePart?
 	-- A goal named for the defending side awards the opposing/scoring side.
 	local detectorName=scoringSide=="Home"and"AwayDetection"or"HomeDetection"
-	local direct=workspace:FindFirstChild(detectorName,true)
+	local root=searchRoot or workspace
+	local direct=root:FindFirstChild(detectorName,true)
 	if direct and direct:IsA("BasePart")then return direct end
 	local name=scoringSide=="Home"and"AwayGoal"or"HomeGoal"
-	direct=workspace:FindFirstChild(name,true)
+	direct=root:FindFirstChild(name,true)
 	return direct and direct:IsA("BasePart")and direct or nil
 end
 
@@ -60,11 +61,11 @@ local function candidateScore(instance: Instance, pitchCFrame: CFrame, targetZ: 
 	return math.abs(localCenter.Z - targetZ) + math.abs(localCenter.X) * 0.1
 end
 
-local function resolveCandidate(side: string, pitchCFrame: CFrame, length: number): Instance?
+local function resolveCandidate(side: string, pitchCFrame: CFrame, length: number,searchRoot:Instance?): Instance?
 	local targetZ = side == "Home" and -length / 2 or length / 2
 	local best: Instance? = nil
 	local bestScore = math.huge
-	for _, instance in workspace:GetDescendants() do
+	for _, instance in(searchRoot or workspace):GetDescendants()do
 		if instance:IsA("Model") or instance:IsA("BasePart") then
 			local score = candidateScore(instance, pitchCFrame, targetZ)
 			if score and score < bestScore then best, bestScore = instance, score end
@@ -72,7 +73,7 @@ local function resolveCandidate(side: string, pitchCFrame: CFrame, length: numbe
 	end
 	return best
 end
-local function resolveNamedHitbox(side:string,pitchCFrame:CFrame,targetZ:number):BasePart?
+local function resolveNamedHitbox(side:string,pitchCFrame:CFrame,targetZ:number,searchRoot:Instance?):BasePart?
 	local detectorName=side=="Home"and"AwayDetection"or"HomeDetection"
 	local oppositeDetectorName=side=="Home"and"HomeDetection"or"AwayDetection"
 	local goalName=side=="Home"and"AwayGoal"or"HomeGoal"
@@ -80,7 +81,7 @@ local function resolveNamedHitbox(side:string,pitchCFrame:CFrame,targetZ:number)
 	local preferred={[detectorName]=0,[goalName]=20,[oppositeDetectorName]=35,[oppositeGoalName]=45}
 	local best:BasePart?=nil
 	local bestScore=math.huge
-	for _,instance in workspace:GetDescendants()do
+	for _,instance in(searchRoot or workspace):GetDescendants()do
 		if instance:IsA("BasePart")then
 			local base=preferred[instance.Name]
 			if base then
@@ -96,15 +97,15 @@ local function resolveNamedHitbox(side:string,pitchCFrame:CFrame,targetZ:number)
 	return best
 end
 
-function Resolver.ResolveSide(side: string, pitchCFrame: CFrame, width: number, length: number): GoalRectangle
+function Resolver.ResolveSide(side: string, pitchCFrame: CFrame, width: number, length: number,searchRoot:Instance?): GoalRectangle
 	local targetZ = side == "Home" and -length / 2 or length / 2
 	local up = pitchCFrame.UpVector
 	local right = pitchCFrame.RightVector
 	local expectedNormal = pitchCFrame.LookVector * (targetZ < 0 and -1 or 1)
 	local normal = expectedNormal
-	local authoritativeHitbox=resolveNamedHitbox(side,pitchCFrame,targetZ)or Resolver.GetHitboxForSide(side)
+	local authoritativeHitbox=resolveNamedHitbox(side,pitchCFrame,targetZ,searchRoot)or Resolver.GetHitboxForSide(side,searchRoot)
 	if authoritativeHitbox then return rectangleFromHitbox(authoritativeHitbox,expectedNormal)end
-	local candidate = resolveCandidate(side, pitchCFrame, length)
+	local candidate = resolveCandidate(side, pitchCFrame, length,searchRoot)
 	if candidate then
 		local leftPost = namedPart(candidate, "LeftPost")
 		local rightPost = namedPart(candidate, "RightPost")
@@ -145,8 +146,8 @@ function Resolver.ResolveSide(side: string, pitchCFrame: CFrame, width: number, 
 	local planePoint = pitchCFrame:PointToWorldSpace(Vector3.new(-goalWidth / 2, 0, targetZ))
 	return {PlanePoint = planePoint, Normal = normal.Unit, Right = right, Up = up, Left = 0.12, RightBound = goalWidth - 0.12, Bottom = 0.08, Top = Config.Pitch.GoalHeight - 0.12}
 end
-function Resolver.ResolveByAttackSign(attackSign: number, pitchCFrame: CFrame, width: number, length: number): GoalRectangle
-	return Resolver.ResolveSide(attackSign < 0 and "Home" or "Away", pitchCFrame, width, length)
+function Resolver.ResolveByAttackSign(attackSign: number, pitchCFrame: CFrame, width: number, length: number,searchRoot:Instance?): GoalRectangle
+	return Resolver.ResolveSide(attackSign < 0 and "Home" or "Away", pitchCFrame, width, length,searchRoot)
 end
 function Resolver.Resolve(active: Model?, pitchCFrame: CFrame, width: number, length: number): GoalRectangle
 	local side = active and tostring(active:GetAttribute("VTRTeam") or "Home") or "Home"

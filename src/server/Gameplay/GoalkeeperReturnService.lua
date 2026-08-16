@@ -56,22 +56,43 @@ local function isBall(inst)
 		or string.find(n, "matchball") ~= nil
 end
 
-local function getBall()
+local function matchFolder(model)
+	local current = model.Parent
+	while current and current ~= Workspace do
+		if string.sub(current.Name, 1, 9) == "VTRMatch_" then return current end
+		current = current.Parent
+	end
+	return nil
+end
+
+local function contextRoot(model)
+	if model.Parent == Workspace then return Workspace end
+	local current = model
+	while current.Parent and current.Parent ~= Workspace do current = current.Parent end
+	return current.Parent == Workspace and current or Workspace
+end
+
+local function excludedKeeper(model)
+	return model:GetAttribute("VTRTutorialKeeper") == true or matchFolder(model) ~= nil
+end
+
+local function getBall(root, reference)
 	ensureIndexed()
+	local best = nil
+	local bestDistance = math.huge
 	for inst in pairs(ballIndex) do
-		if inst.Parent and (inst:IsA("BasePart") or inst:IsA("Model")) and isBall(inst) then
+		if inst.Parent and inst:IsDescendantOf(root) and matchFolder(inst)==nil and (inst:IsA("BasePart") or inst:IsA("Model")) and isBall(inst) then
+			local part = inst
 			if inst:IsA("Model") then
-				local part = inst.PrimaryPart or inst:FindFirstChildWhichIsA("BasePart", true)
-				if part then
-					return part
-				end
-			else
-				return inst
+				part = inst.PrimaryPart or inst:FindFirstChildWhichIsA("BasePart", true)
+			end
+			if part and part:IsA("BasePart") then
+				local distance = reference and (part.Position - reference).Magnitude or 0
+				if distance < bestDistance then best, bestDistance = part, distance end
 			end
 		end
 	end
-
-	return nil
+	return best
 end
 
 local function isKeeper(model)
@@ -79,11 +100,11 @@ local function isKeeper(model)
 		return false
 	end
 
-	if model:GetAttribute("IsGoalkeeper") == true or model:GetAttribute("Goalkeeper") == true then
+	if model:GetAttribute("IsGoalkeeper") == true or model:GetAttribute("Goalkeeper") == true or model:GetAttribute("VTRGoalkeeper") == true then
 		return true
 	end
 
-	local role = lower(model:GetAttribute("Role") or model:GetAttribute("Position") or model:GetAttribute("PlayerPosition") or model:GetAttribute("VTRRole"))
+	local role = lower(model:GetAttribute("position") or model:GetAttribute("Role") or model:GetAttribute("Position") or model:GetAttribute("PlayerPosition") or model:GetAttribute("VTRRole"))
 	local name = lower(model.Name)
 
 	return role == "gk"
@@ -94,6 +115,14 @@ local function isKeeper(model)
 		or string.find(name, " gk") ~= nil
 end
 
+local function isActualGoal(inst)
+	if not inst or not (inst:IsA("BasePart") or inst:IsA("Model")) then return false end
+	if inst:IsA("Model") and isKeeper(inst) then return false end
+	local name = lower(inst.Name)
+	if string.find(name, "detection", 1, true) or string.find(name, "detector", 1, true) or string.find(name, "debug", 1, true) or string.find(name, "marker", 1, true) or string.find(name, "net", 1, true) or string.find(name, "keeper", 1, true) then return false end
+	return inst:GetAttribute("VTRGoalStructure") == true or name == "homegoal" or name == "awaygoal" or name == "goalhome" or name == "goalaway"
+end
+
 local function indexInstance(inst)
 	if (inst:IsA("BasePart") or inst:IsA("Model")) and isBall(inst) then
 		ballIndex[inst] = true
@@ -101,7 +130,7 @@ local function indexInstance(inst)
 	if inst:IsA("Model") and isKeeper(inst) then
 		keeperIndex[inst] = true
 	end
-	if string.find(lower(inst.Name), "goal") then
+	if isActualGoal(inst) then
 		goalIndex[inst] = true
 	end
 end
@@ -130,7 +159,7 @@ local function getKeepers()
 	local out = {}
 
 	for inst in pairs(keeperIndex) do
-		if inst.Parent and inst:IsA("Model") and isKeeper(inst) then
+		if inst.Parent and inst:IsA("Model") and isKeeper(inst) and not excludedKeeper(inst) then
 			local humanoid = inst:FindFirstChildOfClass("Humanoid")
 			local root = inst.PrimaryPart or inst:FindFirstChild("HumanoidRootPart") or inst:FindFirstChildWhichIsA("BasePart", true)
 			if humanoid and root then
@@ -140,32 +169,34 @@ local function getKeepers()
 					root = root,
 				})
 			end
+		elseif inst:IsA("Model") then
+			tracked[inst] = nil
+			inst:SetAttribute("VTRKeeperReturningToBox", nil)
 		end
 	end
 
 	return out
 end
 
-local function findGoal(side)
+local function findGoal(side, root, reference)
 	ensureIndexed()
 	side = lower(side)
-
+	local best = nil
+	local bestDistance = math.huge
 	for inst in pairs(goalIndex) do
 		local n = lower(inst.Name)
-		if inst.Parent and string.find(n, "goal") and string.find(n, side) then
+		if inst.Parent and inst:IsDescendantOf(root) and matchFolder(inst)==nil and isActualGoal(inst) and string.find(n, side, 1, true) then
 			local pos = pivotPosition(inst)
-			if pos then
-				return pos
-			end
+			local distance = pos and reference and (pos - reference).Magnitude or pos and 0 or math.huge
+			if distance < bestDistance then best, bestDistance = pos, distance end
 		end
 	end
-
-	return nil
+	return best
 end
 
-local function getGoals()
-	local home = findGoal("home")
-	local away = findGoal("away")
+local function getGoals(root, reference)
+	local home = findGoal("home", root, reference)
+	local away = findGoal("away", root, reference)
 
 	if home and away then
 		return home, away
@@ -173,7 +204,7 @@ local function getGoals()
 
 	local goals = {}
 	for inst in pairs(goalIndex) do
-		if inst.Parent and string.find(lower(inst.Name), "goal") then
+		if inst.Parent and inst:IsDescendantOf(root) and matchFolder(inst)==nil and isActualGoal(inst) then
 			local pos = pivotPosition(inst)
 			if pos then
 				table.insert(goals, pos)
@@ -188,7 +219,7 @@ local function getGoals()
 		return goals[1], goals[#goals]
 	end
 
-	return Vector3.new(0, 0, -180), Vector3.new(0, 0, 180)
+	return nil, nil
 end
 
 local function keeperSide(model, pos, homeGoal, awayGoal)
@@ -249,7 +280,7 @@ local function ownBoxInfo(side, ballPos, keeperPos, homeGoal, awayGoal)
 	local ballInBox = ballForward >= -4 and ballForward <= boxLength and math.abs(lateral) <= boxWidth
 	local returnMain = ownMain + direction * (boxLength - 8)
 	local returnLateral = component(ownGoal, lateralAxis) + clamp(lateral * 0.22, -20, 20)
-	local returnPos = withComponents(ownGoal, mainAxis, returnMain, lateralAxis, returnLateral)
+	local returnPos = withComponents(keeperPos, mainAxis, returnMain, lateralAxis, returnLateral)
 
 	return ballInBox, keeperForward, returnPos
 end
@@ -271,6 +302,7 @@ local function updateKeeper(entry, ball, homeGoal, awayGoal)
 
 	if not model.Parent or not root.Parent or humanoid.Health <= 0 then
 		tracked[model] = nil
+		model:SetAttribute("VTRKeeperReturningToBox", nil)
 		return
 	end
 
@@ -309,6 +341,10 @@ local function updateKeeper(entry, ball, homeGoal, awayGoal)
 		state.lastMove = now
 		model:SetAttribute("VTRKeeperReturningToBox", true)
 		humanoid:MoveTo(returnPos)
+		if not state.logged and (RunService:IsStudio() or Workspace:GetAttribute("VTRGoalkeeperDebug") == true) then
+			state.logged = true
+			print("[VTR GOALKEEPER][GoalkeeperReturn]", "keeper", model:GetFullName(), "world", root.Position, "target", returnPos, "context", contextRoot(model):GetFullName())
+		end
 	end
 end
 
@@ -319,15 +355,11 @@ function GoalkeeperReturnService.Step(dt)
 	end
 	accumulator = 0
 
-	local ball = getBall()
-	if not ball then
-		return
-	end
-
-	local homeGoal, awayGoal = getGoals()
-
 	for _, entry in ipairs(getKeepers()) do
-		updateKeeper(entry, ball, homeGoal, awayGoal)
+		local root = contextRoot(entry.model)
+		local ball = getBall(root, entry.root.Position)
+		local homeGoal, awayGoal = getGoals(root, entry.root.Position)
+		if ball and homeGoal and awayGoal then updateKeeper(entry, ball, homeGoal, awayGoal) end
 	end
 end
 
@@ -338,6 +370,10 @@ function GoalkeeperReturnService.Start()
 
 	started = true
 	RunService.Heartbeat:Connect(GoalkeeperReturnService.Step)
+end
+
+function GoalkeeperReturnService.IsKeeperExcluded(model)
+	return model and model:IsA("Model") and excludedKeeper(model) or false
 end
 
 GoalkeeperReturnService.Start()

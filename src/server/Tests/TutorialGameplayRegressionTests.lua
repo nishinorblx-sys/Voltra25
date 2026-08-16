@@ -6,6 +6,8 @@ local KickoffPositionService = require(script.Parent.Parent.Gameplay.KickoffPosi
 local PitchConfig = require(script.Parent.Parent.Gameplay.PitchConfig)
 local PossessionService = require(script.Parent.Parent.Gameplay.PossessionService)
 local FormationConfig = require(ReplicatedStorage.VTR.Shared.FormationConfig)
+local GoalModelResolver = require(ReplicatedStorage.VTR.Shared.GoalModelResolver)
+local GoalkeeperReturnService = require(script.Parent.Parent.Gameplay.GoalkeeperReturnService)
 
 local Tests = {}
 
@@ -128,6 +130,43 @@ function Tests.Run(): any
 		defender:Destroy()
 		ball:Destroy()
 		remote:Destroy()
+	end)
+
+	test("legacy goalkeeper return excludes managed match and tutorial keepers", function()
+		local matchFolder = Instance.new("Folder")
+		matchFolder.Name = "VTRMatch_ReturnAuthorityTest"
+		matchFolder.Parent = workspace
+		local managed = model("ManagedKeeper", "Away", "GK", matchFolder)
+		local tutorial = model("TutorialShootingGoalkeeper", "Away", "GK", workspace)
+		tutorial:SetAttribute("VTRTutorialKeeper", true)
+		local standalone = model("StandaloneKeeper", "Away", "GK", workspace)
+		expect(GoalkeeperReturnService.IsKeeperExcluded(managed) == true, "Managed match goalkeeper was exposed to the legacy return service")
+		expect(GoalkeeperReturnService.IsKeeperExcluded(tutorial) == true, "Tutorial goalkeeper was exposed to the legacy return service")
+		expect(GoalkeeperReturnService.IsKeeperExcluded(standalone) == false, "Standalone legacy goalkeeper was incorrectly excluded")
+		matchFolder:Destroy()
+		tutorial:Destroy()
+		standalone:Destroy()
+	end)
+
+	test("goal resolution stays inside the current match folder", function()
+		local first = Instance.new("Folder")
+		first.Name = "VTRMatch_GoalScopeOne"
+		first.Parent = workspace
+		local second = Instance.new("Folder")
+		second.Name = "VTRMatch_GoalScopeTwo"
+		second.Parent = workspace
+		local firstGoal = Instance.new("Part")
+		firstGoal.Name = "AwayDetection"
+		firstGoal.Size = Vector3.new(24, 8, 1)
+		firstGoal.CFrame = CFrame.new(0, 4, 371)
+		firstGoal.Parent = first
+		local secondGoal = firstGoal:Clone()
+		secondGoal.CFrame = CFrame.new(1000, -50, 371)
+		secondGoal.Parent = second
+		local resolved = GoalModelResolver.ResolveByAttackSign(1, CFrame.new(), PitchConfig.PITCH_WIDTH, PitchConfig.PITCH_LENGTH, first)
+		expect(resolved.Hitbox == firstGoal, "Goal resolver selected another match folder's goal")
+		first:Destroy()
+		second:Destroy()
 	end)
 
 	return results

@@ -589,7 +589,14 @@ function UIController:Start()
 				Players.LocalPlayer:SetAttribute("VTRClubFoundationActive", nil)
 				Players.LocalPlayer:SetAttribute("VTRDailyLoginSuppressed", nil)
 				setOnboardingChromeVisible(true)
-				ensurePage("Club")
+				-- The Club page is created behind the onboarding overlay and therefore
+				-- still contains the empty, pre-foundation campaign snapshot. Rebuild it
+				-- after completion so its initial state request sees the saved club.
+				if navigation.Pages.Club then
+					self:_replacePage("Club")
+				else
+					ensurePage("Club")
+				end
 				navigation:Navigate("Club")
 				UIStateService:SetLastPage("Club")
 			end)

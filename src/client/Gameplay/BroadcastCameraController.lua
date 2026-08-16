@@ -236,15 +236,17 @@ local function attackingGoalSign(active: Model?, half: number): number
 end
 
 local function goalkeeperRootForSide(side: string, models: {Model}): BasePart?
+	local fallback: BasePart? = nil
 	for _, inst in models do
 		if inst.Parent and inst:GetAttribute("VTRTeam") == side and inst:GetAttribute("position") == "GK" then
 			local root = activeRoot(inst)
 			if root then
-				return root
+				if inst:GetAttribute("VTRTutorialKeeper") == true then return root end
+				fallback = fallback or root
 			end
 		end
 	end
-	return nil
+	return fallback
 end
 
 function Controller.new(pitchCFrame: CFrame, width: number, length: number, ball: BasePart, active: Model)
@@ -349,6 +351,25 @@ function Controller:SetBall(ball: BasePart)
 	self.ReferenceBallDistance = self.Camera and (self.Camera.CFrame.Position - ball.Position).Magnitude or self.ReferenceBallDistance
 	self.ModelCache, self.MatchModels = buildModelCache(matchWorldForBall(ball))
 	self:_refreshObstructionExclusions()
+end
+
+function Controller:SetTutorialActors(models: any)
+	if type(models) ~= "table" then
+		self.TutorialActors = nil
+		self.LastProThreatAt = -math.huge
+		return
+	end
+	local actors: {Model} = {}
+	for _, model in models do
+		if typeof(model) == "Instance" and model:IsA("Model") and model.Parent and activeRoot(model) then
+			table.insert(actors, model)
+			if self.ModelCache[model.Name] ~= model then self.ModelCache[model.Name] = model end
+		end
+	end
+	self.TutorialActors = #actors > 0 and actors or nil
+	self.LastProThreatAt = -math.huge
+	self.ProBehindPoint = nil
+	self.ProBehindScore = nil
 end
 
 function Controller:_refreshObstructionExclusions()
@@ -469,7 +490,7 @@ function Controller:_updateProThreat(root: BasePart, attackDirection: Vector3, r
 	self.LastProThreatRootPosition = root.Position
 	local behindPoint: Vector3? = nil
 	local behindScore = math.huge
-	for _, model in self.MatchModels do
+	for _, model in self.TutorialActors or self.MatchModels do
 		if model.Parent and model ~= self.Active then
 			local modelRoot = model:FindFirstChild("HumanoidRootPart")
 			local humanoid = model:FindFirstChildOfClass("Humanoid")
@@ -976,7 +997,7 @@ function Controller:_updateShootingFocus(dt: number, root: BasePart)
 
 	local side = tostring(self.Active and self.Active:GetAttribute("VTRTeam") or "Home")
 	local defendingSide = side == "Home" and "Away" or "Home"
-	local keeperRoot = goalkeeperRootForSide(defendingSide, self.MatchModels)
+	local keeperRoot = goalkeeperRootForSide(defendingSide, self.TutorialActors or self.MatchModels)
 	local rawBallPosition = self:_receptionFocus(cameraBallFocusPosition(self.Ball, self.Active, self.ModelCache))
 	local goalkeeperTransition = self.Ball:GetAttribute("VTRGoalkeeperHeld") == true
 	local ballPosition = self:_safeBallFocusPosition(rawBallPosition, dt, goalkeeperTransition)
@@ -1238,7 +1259,7 @@ end
 function Controller:_nearbyTacticalShapeLocal(ballLocal: Vector3, attackSign: number, team: string): Vector3?
 	local total = Vector3.zero
 	local weight = 0
-	for _, inst in self.MatchModels do
+	for _, inst in self.TutorialActors or self.MatchModels do
 		if not inst.Parent then continue end
 		local root = activeRoot(inst)
 		if not root then continue end

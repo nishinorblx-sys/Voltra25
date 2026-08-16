@@ -385,7 +385,11 @@ function LaunchService:Handle(player:Player,action:string,payload:any):(boolean,
 		o.SquadFilled=true
 	elseif action=="AcknowledgeDivisionIntroduction"then if o.StarterTransferCompleted~=true and o.StarterTransferSelected~=true then return false,"Choose your starter transfer first.",nil end;o.DivisionIntroduced=true;o.DivisionIntroductionAcknowledged=true;o.Step=14;responseMessage="Division 10 introduction acknowledged."
 	elseif action=="CompleteOnboarding" then
-		if not o.SquadFilled or not o.ObjectivesActivated or o.TacticalIdentityConfigured~=true or o.ClubFoundationMatchCompleted~=true or(o.StarterTransferCompleted~=true and o.StarterTransferSelected~=true)or(o.DivisionIntroduced~=true and o.DivisionIntroductionAcknowledged~=true)or o.ClubName=="" or o.Abbreviation=="" or o.PrimaryColor=="" or o.SecondaryColor==""or o.AccentColor==""or o.KitStyle=="" then return false,"Club foundation requirements are incomplete.",nil end
+		if o.StarterTransferCompleted~=true and o.StarterTransferSelected~=true then return false,"Choose your starter transfer first.",nil end
+		o.DivisionIntroduced=true
+		o.DivisionIntroductionAcknowledged=true
+		o.Step=math.max(tonumber(o.Step)or 1,14)
+		if not o.SquadFilled or not o.ObjectivesActivated or o.TacticalIdentityConfigured~=true or o.ClubFoundationMatchCompleted~=true or o.ClubName=="" or o.Abbreviation=="" or o.PrimaryColor=="" or o.SecondaryColor==""or o.AccentColor==""or o.KitStyle=="" then return false,"Club foundation requirements are incomplete.",nil end
 		local firstCompletion=o.Complete~=true
 		local membership={ClubId=p.ClubMembership.ClubId,Role=p.ClubMembership.Role,Members=p.ClubMembership.Members,Reputation=p.ClubMembership.Reputation}
 		o.StarterTransferCompleted=true

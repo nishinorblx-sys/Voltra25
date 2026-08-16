@@ -610,8 +610,9 @@ function Service:_isOffsideCandidate(model:Model):boolean
 end
 
 function Service:_canAutoFoul(offender:Model, victim:Model):boolean
-	if offender:GetAttribute("aiControlled")~=true then return true end
 	local policy=self.FoulPolicy
+	if type(policy)=="table"and policy.Disabled==true then return false end
+	if offender:GetAttribute("aiControlled")~=true then return true end
 	if type(policy)~="table"then return true end
 	local humanSides=policy.HumanSides or{}
 	local humanCount=0

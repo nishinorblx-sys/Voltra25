@@ -42,6 +42,23 @@ function Service.new(models:{Model})
 	return self
 end
 
+function Service:Register(model:Model)
+	if self.States[model]then return end
+	local state=loadModel(model)
+	if not state then return end
+	self.States[model]=state
+	self:_movement(model,model:GetAttribute("position")=="GK"and"GoalkeeperIdle"or"Idle",1)
+end
+
+function Service:Unregister(model:Model)
+	local state=self.States[model]
+	if not state then return end
+	if model.Parent then model:SetAttribute("VTRServerAnimations",nil)end
+	for _,track in state.Tracks do track:Stop(.08);track:Destroy()end
+	for _,animation in state.Animations do animation:Destroy()end
+	self.States[model]=nil
+end
+
 function Service:_movement(model:Model,name:string,speed:number?)
 	local state=self.States[model];if not state then return end
 	local track=state.Tracks[name];if not track then return end
@@ -152,12 +169,9 @@ function Service:Step(owner:Model?)
 end
 
 function Service:Destroy()
-	for model,state in self.States do
-		if model.Parent then model:SetAttribute("VTRServerAnimations",nil)end
-		for _,track in state.Tracks do track:Stop(.08);track:Destroy()end
-		for _,animation in state.Animations do animation:Destroy()end
-	end
-	table.clear(self.States)
+	local models:{Model}={}
+	for model in self.States do table.insert(models,model)end
+	for _,model in models do self:Unregister(model)end
 end
 
 return Service
