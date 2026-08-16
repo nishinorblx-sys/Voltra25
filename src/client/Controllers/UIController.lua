@@ -36,6 +36,8 @@ local FlowController = require(script.Parent.FlowController)
 local LoadingScreen = require(script.Parent.Parent.Components.LoadingScreen)
 local ErrorState = require(script.Parent.Parent.Components.ErrorState)
 local BackgroundEffects = require(script.Parent.Parent.Components.BackgroundEffects)
+local LiveTicker = require(script.Parent.Parent.Components.LiveTicker)
+local NexusSurface = require(script.Parent.Parent.Components.NexusSurface)
 local AnimatedNumber = require(script.Parent.Parent.Components.AnimatedNumber)
 local OnboardingController = require(script.Parent.OnboardingController)
 local NewcomerTutorialOverlay = require(script.Parent.Parent.Components.NewcomerTutorialOverlay)
@@ -159,6 +161,7 @@ function UIController:Start()
 	root.Size = UDim2.fromScale(1, 1)
 	root.Active = true
 	root.Selectable = false
+	root:SetAttribute("VTRDesignSystem", "VOLTRA NEXUS")
 	root.Parent = gui
 	UISoundService.Bind(root)
 	self.Root = root
@@ -233,17 +236,27 @@ function UIController:Start()
 
 	local sidebar = Instance.new("Frame")
 	sidebar.Name = "Sidebar"
-	sidebar.BackgroundColor3 = Theme.Colors.Graphite
+	sidebar.BackgroundColor3 = Theme.Colors.Carbon
 	sidebar.BorderSizePixel = 0
 	sidebar.Size = UDim2.new(0, Theme.Layout.SidebarWidth, 1, 0)
+	sidebar:SetAttribute("VTRCommandDock", true)
 	sidebar.Parent = root
+	local dockEdge = Instance.new("Frame")
+	dockEdge.Name = "DockEdge"
+	dockEdge.AnchorPoint = Vector2.new(1, 0)
+	dockEdge.BackgroundColor3 = Theme.Colors.Electric
+	dockEdge.BackgroundTransparency = .64
+	dockEdge.BorderSizePixel = 0
+	dockEdge.Position = UDim2.fromScale(1, 0)
+	dockEdge.Size = UDim2.new(0, 1, 1, 0)
+	dockEdge.Parent = sidebar
 	self.Sidebar = sidebar
 
 	local logo = Instance.new("Frame")
 	logo.Name = "Logo"
 	logo.BackgroundTransparency = 1
-	logo.Position = UDim2.fromOffset(24, 16)
-	logo.Size = UDim2.new(1, -48, 0, 60)
+	logo.Position = UDim2.fromOffset(15, 14)
+	logo.Size = UDim2.fromOffset(42, 48)
 	logo.Parent = sidebar
 	self.Logo = logo
 	local mark = label("V", 27, Theme.Colors.Black, Theme.Fonts.Display)
@@ -280,8 +293,8 @@ function UIController:Start()
 	navHolder.Name = "Navigation"
 	navHolder.BackgroundTransparency = 1
 	navHolder.BorderSizePixel = 0
-	navHolder.Position = UDim2.fromOffset(14, 84)
-	navHolder.Size = UDim2.new(1, -28, 1, -250)
+	navHolder.Position = UDim2.fromOffset(8, 78)
+	navHolder.Size = UDim2.new(1, -16, 1, -94)
 	navHolder.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	navHolder.CanvasSize = UDim2.new()
 	navHolder.CanvasPosition = Vector2.zero
@@ -304,18 +317,29 @@ function UIController:Start()
 
 	local topbar = Instance.new("Frame")
 	topbar.Name = "Topbar"
-	topbar.BackgroundColor3 = Theme.Colors.Black
-	topbar.BackgroundTransparency = 0.08
+	topbar.BackgroundColor3 = Theme.Colors.Carbon
+	topbar.BackgroundTransparency = 0.04
 	topbar.BorderSizePixel = 0
 	topbar.Position = UDim2.fromOffset(Theme.Layout.SidebarWidth, 0)
 	topbar.Size = UDim2.new(1, -Theme.Layout.SidebarWidth, 0, Theme.Layout.TopbarHeight)
 	topbar.Parent = root
 	self.Topbar = topbar
+	local topbarSurface = NexusSurface.GlassTelemetrySurface({Name = "TopbarTelemetry", Size = UDim2.fromScale(1, 1), Accent = Theme.Colors.DiagnosticCyan, Transparency = .82})
+	topbarSurface.Active = false
+	topbarSurface.ZIndex = 0
+	topbarSurface.Parent = topbar
 	local breadcrumb = label("VTR X  /  HOME", 10, Theme.Colors.Muted, Theme.Fonts.Strong)
 	breadcrumb.Position = UDim2.fromOffset(30, 0)
 	breadcrumb.Size = UDim2.new(0.5, 0, 1, 0)
 	breadcrumb.Parent = topbar
 	self.Breadcrumb = breadcrumb
+	local ticker = LiveTicker.new({"VOLTRA NEXUS ONLINE", "CLUB NETWORK SYNCHRONISED", "MATCH SYSTEM READY"})
+	ticker.Name = "CommandTicker"
+	ticker.AnchorPoint = Vector2.new(.5, .5)
+	ticker.Position = UDim2.fromScale(.52, .5)
+	ticker.Size = UDim2.new(.34, 0, 0, 28)
+	ticker.Parent = topbar
+	self.CommandTicker = ticker
 	local currency = CurrencyBar.new({
 		{ Icon = "C", IconImage = COINS_ICON, Value = data.Currency.Coins },
 		{ Icon = "VP", Value = data.Currency.VoltraPoints or 0 },
@@ -392,6 +416,7 @@ function UIController:Start()
 	content.Position = UDim2.fromOffset(Theme.Layout.SidebarWidth, Theme.Layout.TopbarHeight)
 	content.Size = UDim2.new(1, -Theme.Layout.SidebarWidth, 1, -Theme.Layout.TopbarHeight)
 	content.Parent = root
+	content:SetAttribute("VTRWorkspaceHost", true)
 	self.Content = content
 	local bottomNav = Instance.new("Frame")
 	bottomNav.Name = "BottomNavigation"

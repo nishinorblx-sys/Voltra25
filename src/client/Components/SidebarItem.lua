@@ -82,6 +82,39 @@ local function dockLabel(parent: TextButton): TextLabel
 	return label
 end
 
+local function commandFlyout(parent: TextButton): TextLabel
+	local existing = parent:FindFirstChild("CommandFlyout")
+	if existing and existing:IsA("TextLabel") then return existing end
+	local flyout = Instance.new("TextLabel")
+	flyout.Name = "CommandFlyout"
+	flyout.AnchorPoint = Vector2.new(0, .5)
+	flyout.BackgroundColor3 = Theme.Colors.RaisedEmerald
+	flyout.BackgroundTransparency = .04
+	flyout.BorderSizePixel = 0
+	flyout.Position = UDim2.new(1, 10, .5, 0)
+	flyout.Size = UDim2.fromOffset(142, 38)
+	flyout.TextColor3 = Theme.Colors.White
+	flyout.TextSize = Theme.Type.Caption
+	flyout.Font = Theme.Fonts.Strong
+	flyout.TextXAlignment = Enum.TextXAlignment.Left
+	flyout.TextTransparency = 1
+	flyout.Visible = false
+	flyout.ZIndex = 120
+	flyout.Parent = parent
+	local padding = Instance.new("UIPadding")
+	padding.PaddingLeft = UDim.new(0, 14)
+	padding.Parent = flyout
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, Theme.Radius.Medium)
+	corner.Parent = flyout
+	local edge = Instance.new("UIStroke")
+	edge.Color = Theme.Colors.Electric
+	edge.Transparency = .44
+	edge.Thickness = 1
+	edge.Parent = flyout
+	return flyout
+end
+
 local function styleDockPlate(button: TextButton, active: boolean, highlight: boolean, featured: boolean)
 	local plate = dockPlate(button)
 	plate.Visible = tostring(button:GetAttribute("VTRNavMode") or "Sidebar") == "Bottom"
@@ -165,6 +198,7 @@ function SidebarItem.new(item: any, onActivated: (string) -> ()): SidebarItem
 	railCorner.Parent = rail
 	dockPlate(button)
 	dockLabel(button)
+	commandFlyout(button)
 	local warning = Instance.new("TextLabel")
 	warning.Name = "IncompleteLineupWarning"
 	warning.AnchorPoint = Vector2.new(1, 0.5)
@@ -190,6 +224,7 @@ function SidebarItem.new(item: any, onActivated: (string) -> ()): SidebarItem
 		local active = self.Active
 		local background = active and (featured and WORLD_CUP_GOLD or Theme.Colors.Electric) or featured and WORLD_CUP_DEEP or Theme.Colors.Graphite
 		local dock = mode == "Bottom"
+		local command = mode == "Dock" or mode == "Rail"
 		local transparency = active and 0 or highlight and (featured and 0.28 or 0.3) or dock and .12 or featured and 0.72 or 1
 		local textColor = active and Theme.Colors.Black or highlight and Theme.Colors.White or featured and WORLD_CUP_GOLD or Theme.Colors.Muted
 		local left = mode == "Sidebar" and (active and 20 or highlight and 18 or 16) or dock and 14 or 0
@@ -207,6 +242,10 @@ function SidebarItem.new(item: any, onActivated: (string) -> ()): SidebarItem
 		UIMotionService.Tween(rail, "emphasis", {BackgroundTransparency = active and 0 or 1, Size = dock and UDim2.new(1, -28, 0, 3) or UDim2.fromOffset(3, active and 27 or 21)}, "Standard")
 		UIMotionService.Tween(stroke, "color", {Transparency = active and (dock and .08 or .52) or highlight and 0.42 or dock and .62 or featured and 0.68 or 1}, "Hover")
 		styleDockPlate(button, active, highlight, featured)
+		local flyout = commandFlyout(button)
+		flyout.Text = tostring(button:GetAttribute("VTRNavLabel") or "")
+		flyout.Visible = command and highlight
+		if flyout.Visible then UIMotionService.Tween(flyout, "flyout", {TextTransparency = 0, Position = UDim2.new(1, 8, .5, 0)}, "Hover") end
 	end
 	button.MouseEnter:Connect(function() hovered = true;render() end)
 	button.MouseLeave:Connect(function() hovered = false;pressed = false;render() end)
@@ -280,13 +319,14 @@ function SidebarItem:SetMode(mode: string)
 		styleDockPlate(button, self.Active, false, button.Name == "WorldCupNav")
 	else
 		button.ZIndex = 1
+		button.ClipsDescendants = false
 		dockPlate(button).Visible = false
 		dockLabel(button).Visible = false
 		button.Text = iconText
 		button.TextTransparency = 0
 		button.TextXAlignment = Enum.TextXAlignment.Center
-		button.TextSize = 12
-		button.Size = UDim2.new(1, 0, 0, 48)
+		button.TextSize = 14
+		button.Size = UDim2.new(1, 0, 0, Theme.Nexus.DockItemHeight)
 		if padding and padding:IsA("UIPadding") then padding.PaddingLeft = UDim.new(0, 0) end
 		local rail = button:FindFirstChild("ActiveRail")
 		if rail and rail:IsA("Frame") then
@@ -297,6 +337,7 @@ function SidebarItem:SetMode(mode: string)
 		end
 		styleDockPlate(button, false, false, button.Name == "WorldCupNav")
 	end
+	commandFlyout(button).Visible = false
 	button:SetAttribute("VTRFullText", iconText .. "    " .. labelText)
 	button:SetAttribute("VTRIconText", iconText)
 end
@@ -331,6 +372,7 @@ function SidebarItem:SetActive(active: boolean)
 		if padding and padding:IsA("UIPadding") then UIMotionService.Tween(padding, "position", {PaddingLeft = UDim.new(0, mode == "Sidebar" and (self.Active and 20 or 16) or mode == "Bottom" and 14 or 0)}, "Standard") end
 		if stroke and stroke:IsA("UIStroke") then UIMotionService.Tween(stroke, "color", {Transparency = self.Active and (mode == "Bottom" and .08 or .52) or mode == "Bottom" and .62 or featured and 0.68 or 1}, "Standard") end
 		styleDockPlate(button, self.Active, false, featured)
+		commandFlyout(button).Visible = false
 	end
 end
 
