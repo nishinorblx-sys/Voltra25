@@ -12,6 +12,12 @@ local cleanupConnections = setmetatable({}, {__mode = "k"})
 local ancestryConnections = setmetatable({}, {__mode = "k"})
 local tokens = setmetatable({}, {__mode = "k"})
 local ambientStops = setmetatable({}, {__mode = "k"})
+local activeTweens = setmetatable({}, {__mode = "k"})
+local activeTweenCount = 0
+
+local function publishActiveCount()
+	workspace:SetAttribute("VTRActiveUITweens", activeTweenCount)
+end
 
 local presets = {
 	Instant = {Duration = Theme.Animation.Instant, Style = Enum.EasingStyle.Linear, Direction = Enum.EasingDirection.Out},
@@ -47,6 +53,11 @@ local function cancelEntry(instance: Instance, channel: string)
 	local tween = channels and channels[channel]
 	if tween then
 		tween:Cancel()
+		if activeTweens[tween] then
+			activeTweens[tween] = nil
+			activeTweenCount = math.max(0, activeTweenCount - 1)
+			publishActiveCount()
+		end
 		channels[channel] = nil
 	end
 end
@@ -106,6 +117,23 @@ function Service.CancelAll(instance: Instance)
 	end
 end
 
+function Service.CancelTree(instance: Instance)
+	Service.CancelAll(instance)
+	local rootStops = ambientStops[instance]
+	if rootStops then
+		for _, stop in rootStops do stop() end
+		ambientStops[instance] = nil
+	end
+	for _, descendant in instance:GetDescendants() do
+		Service.CancelAll(descendant)
+		local stops = ambientStops[descendant]
+		if stops then
+			for _, stop in stops do stop() end
+			ambientStops[descendant] = nil
+		end
+	end
+end
+
 function Service.Tween(instance: Instance, channel: string, goals: {[string]: any}, preset: any?, callback: ((boolean) -> ())?, duration: number?): Tween?
 	if not instance.Parent then
 		if callback then callback(false) end
@@ -113,6 +141,11 @@ function Service.Tween(instance: Instance, channel: string, goals: {[string]: an
 	end
 	bindCleanup(instance)
 	cancelEntry(instance, channel)
+	if activeTweenCount >= Theme.Nexus.MaxConcurrentTweens then
+		for property, value in goals do pcall(function() (instance :: any)[property] = value end) end
+		if callback then task.defer(callback, true) end
+		return nil
+	end
 	local channels = registry[instance]
 	if not channels then
 		channels = {}
@@ -120,7 +153,15 @@ function Service.Tween(instance: Instance, channel: string, goals: {[string]: an
 	end
 	local tween = TweenService:Create(instance, tweenInfo(preset, duration), goals)
 	channels[channel] = tween
+	activeTweens[tween] = true
+	activeTweenCount += 1
+	publishActiveCount()
 	tween.Completed:Once(function(state)
+		if activeTweens[tween] then
+			activeTweens[tween] = nil
+			activeTweenCount = math.max(0, activeTweenCount - 1)
+			publishActiveCount()
+		end
 		local current = registry[instance]
 		if current and current[channel] == tween then current[channel] = nil end
 		if callback and instance.Parent then callback(state == Enum.PlaybackState.Completed) end

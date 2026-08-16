@@ -71,7 +71,7 @@ function Button.new(props: Props): TextButton
 	instance.BorderSizePixel = 0
 	instance.Size = props.Size or UDim2.fromOffset(props.Variant == "Primary" and 176 or 144, 46)
 	instance.Text = string.upper(props.Text)
-	instance.TextSize = 12
+	instance.TextSize = Theme.Type.Action
 	instance.Font = Theme.Fonts.Strong
 	instance.TextWrapped = true
 	instance.Selectable = true
@@ -93,15 +93,21 @@ function Button.new(props: Props): TextButton
 	stroke.Name = "ButtonStroke"
 	stroke.Thickness = 1
 	stroke.Parent = instance
+	local focusRing = Instance.new("UIStroke")
+	focusRing.Name = "FocusRing"
+	focusRing.Color = Theme.Colors.DiagnosticCyan
+	focusRing.Thickness = Theme.Nexus.FocusThickness
+	focusRing.Transparency = 1
+	focusRing.Parent = instance
 	local scale = Instance.new("UIScale")
 	scale.Name = "ButtonMotionScale"
 	scale.Parent = instance
 	local textConstraint = Instance.new("UITextSizeConstraint")
-	textConstraint.MinTextSize = 9
-	textConstraint.MaxTextSize = 13
+	textConstraint.MinTextSize = Theme.Type.Micro
+	textConstraint.MaxTextSize = Theme.Type.Action
 	textConstraint.Parent = instance
 	local sizeConstraint = Instance.new("UISizeConstraint")
-	sizeConstraint.MinSize = Vector2.new(props.Variant == "Compact" and 32 or 40, props.Variant == "Compact" and 28 or 36)
+	sizeConstraint.MinSize = Vector2.new(props.Variant == "Compact" and 32 or 44, props.Variant == "Compact" and 28 or 40)
 	sizeConstraint.Parent = instance
 
 	local hovered = false
@@ -121,6 +127,7 @@ function Button.new(props: Props): TextButton
 		UIMotionService.Tween(scale, "scale", {Scale = scaleValue}, state == "Pressed" and "Press" or "Hover")
 		UIMotionService.Tween(instance, "color", {BackgroundColor3 = background, TextColor3 = textColor}, "Hover")
 		UIMotionService.Tween(stroke, "color", {Color = strokeColor, Transparency = strokeTransparency}, "Hover")
+		UIMotionService.Tween(focusRing, "focus", {Transparency = focused and .04 or 1, Thickness = focused and Theme.Nexus.FocusThickness or 1}, "Hover")
 		instance.Text = loading and tostring(instance:GetAttribute("VTRLoadingText") or "WORKING") or tostring(instance:GetAttribute("VTRIdleText") or instance.Text)
 	end
 

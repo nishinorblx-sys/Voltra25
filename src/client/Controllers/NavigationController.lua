@@ -86,7 +86,7 @@ function NavigationController:HidePage(id: string)
 	if not page then return end
 	local scroll = scrollFor(page)
 	if scroll then self.ScrollPositions[id] = scroll.CanvasPosition end
-	UIMotionService.CancelAll(page)
+	UIMotionService.CancelTree(page)
 	local wasVisible = page.Visible
 	page.Visible = false
 	setInteractive(page, false)
@@ -110,6 +110,8 @@ function NavigationController:FinalizeSelectionOrder(order: {string})
 		if current and previous and following then
 			current.Instance.NextSelectionUp = previous.Instance
 			current.Instance.NextSelectionDown = following.Instance
+			current.Instance.NextSelectionLeft = previous.Instance
+			current.Instance.NextSelectionRight = following.Instance
 		end
 	end
 	GuiService.AutoSelectGuiEnabled = true

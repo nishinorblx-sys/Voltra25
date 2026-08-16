@@ -14,7 +14,7 @@ local function label(parent: Instance, value: string, position: UDim2, size: UDi
 	item.Size = size
 	item.Text = value
 	item.TextColor3 = color
-	item.TextSize = textSize
+	item.TextSize = math.max(Theme.Type.Micro, textSize)
 	item.Font = font
 	item.TextXAlignment = Enum.TextXAlignment.Left
 	item.ZIndex = (parent :: GuiObject).ZIndex + 5
