@@ -16,13 +16,28 @@ local CoachMarketWorkspace=require(script.Parent.Parent.Components.CoachMarketWo
 local ClubExpectationsWorkspace=require(script.Parent.Parent.Components.ClubExpectationsWorkspace)
 local ClubFinanceWorkspace=require(script.Parent.Parent.Components.ClubFinanceWorkspace)
 local NexusSurface=require(script.Parent.Parent.Components.NexusSurface)
-local ContextActionRail=require(script.Parent.Parent.Components.ContextActionRail)
 local LiveTicker=require(script.Parent.Parent.Components.LiveTicker)
 local ResponsiveLayoutService=require(script.Parent.Parent.Services.ResponsiveLayoutService)
 local WorkspaceLifecycle=require(script.Parent.Parent.Services.WorkspaceLifecycle)
 local DefaultService:any?=nil
 local Shell={}
 local TABS={"HOME","SQUAD","EXPECTATIONS","FINANCES","TRAINING","MARKET","COMPETITIONS","CLUB"}
+local NAVIGATION={
+	{Name="HOME",Items={{Key="DASHBOARD",Label="DASHBOARD",Route="HOME"},{Key="CALENDAR",Label="CALENDAR",Route="HOME",Anchor="ClubCalendarView"},{Key="NEWS",Label="NEWS DESK",Route="HOME",Anchor="WorldNewsWorkspace"}}},
+	{Name="TEAM",Items={{Key="SQUAD",Label="SQUAD",Route="SQUAD"},{Key="TRAINING",Label="TRAINING",Route="TRAINING"},{Key="COMPETITIONS",Label="COMPETITIONS",Route="COMPETITIONS"}}},
+	{Name="CLUB",Items={{Key="EXPECTATIONS",Label="EXPECTATIONS",Route="EXPECTATIONS"},{Key="FINANCES",Label="FINANCES",Route="FINANCES"},{Key="MARKET",Label="MARKET",Route="MARKET"},{Key="OVERVIEW",Label="OVERVIEW",Route="CLUB"}}},
+}
+
+local function navigationGroup(route:string):any
+	for _,category in NAVIGATION do for _,item in category.Items do if item.Route==route then return category end end end
+	return NAVIGATION[1]
+end
+
+local function defaultSubKey(route:string):string
+	if route=="HOME"then return"DASHBOARD"end
+	for _,category in NAVIGATION do for _,item in category.Items do if item.Route==route then return item.Key end end end
+	return"DASHBOARD"
+end
 
 function Shell.new(context:any):Frame
 	local service=context.CampaignService
@@ -33,6 +48,7 @@ function Shell.new(context:any):Frame
 	local state:any?=nil
 	local requestedTab=string.upper(tostring(context.InitialTab or"HOME"));if requestedTab=="HQ"then requestedTab="HOME"end
 	local tab=table.find(TABS,requestedTab)and requestedTab or"HOME"
+	local subKey=defaultSubKey(tab)
 	local selectedId:string?=nil
 	local playerData:any?=nil
 	local busy=false
@@ -41,7 +57,7 @@ function Shell.new(context:any):Frame
 	local focusedTask:any?=context.InitialFocusedTask
 	local revealedMatchdays:{[string]:boolean}={}
 	local content=Instance.new("Frame");content.Name="ClubModeComposition";content.BackgroundTransparency=1;content.Size=UDim2.new(1,0,0,0);content.AutomaticSize=Enum.AutomaticSize.Y;content.Parent=scroll
-	local layout=Instance.new("UIListLayout");layout.Padding=UDim.new(0,12);layout.Parent=content
+	local layout=Instance.new("UIListLayout");layout.Padding=UDim.new(0,12);layout.SortOrder=Enum.SortOrder.LayoutOrder;layout.Parent=content
 	local render:()->()
 	local function mobile():boolean local width=tonumber(context.ViewportWidth)or scroll.AbsoluteSize.X;return width>0 and width<720 end
 	local function toast(message:string,kind:string?)context.Toast({Title="CLUB MODE",Message=message,Kind=kind or"Info"})end
@@ -80,11 +96,11 @@ function Shell.new(context:any):Frame
 		local height=mobile()and 154 or 130
 		local card=Visual.TicketSurface(parent,UDim2.new(1,0,0,height),taskInfo.Completed and Theme.Colors.Electric or Theme.Colors.Warning);card.Name="CalendarTaskBriefing";card.LayoutOrder=-800
 		local progress=taskInfo.TaskKind~="Acknowledge"and("  •  "..tostring(taskInfo.ProgressCurrent or 0).."/"..tostring(taskInfo.ProgressRequired or 1).." COMPLETE")or""
-		local destination=string.upper(tostring(taskInfo.DestinationLabel or(taskInfo.Navigate or"CLUB").." WORKSPACE"))
+		local destination=string.upper(tostring(taskInfo.DestinationLabel or taskInfo.Navigate or"CLUB"))
 		local status=taskInfo.Completed and"✓ CHECKLIST COMPLETE"or taskInfo.TaskKind=="Acknowledge"and(taskInfo.CanAcknowledge and("INFORMATION REVIEW  •  OPEN "..destination.."  •  CHECKS ON OPEN")or("BLOCKED  •  "..string.upper(tostring(taskInfo.BlockedReason or"AVAILABLE ON ITS SCHEDULED DAY"))))or"ACTION REQUIRED"..progress.."  •  OPEN "..destination
 		Visual.Label(card,"DAY "..tostring(taskInfo.Day or"–").."  //  "..string.upper(tostring(taskInfo.Title or"CLUB TASK")),UDim2.fromOffset(20,12),UDim2.new(1,-40,0,24),14,Theme.Colors.White,Theme.Fonts.Display)
 		Visual.Label(card,status,UDim2.fromOffset(20,40),UDim2.new(1,-40,0,18),8,taskInfo.Completed and Theme.Colors.Electric or Theme.Colors.Warning,Theme.Fonts.Strong)
-		local detail=tostring(taskInfo.Briefing or"Open the linked workspace and complete this club preparation task.")
+		local detail=tostring(taskInfo.Briefing or"Open the linked section and complete this club preparation task.")
 		if taskInfo.TaskId=="review_budget"and state.Management.Finance then local finance=state.Management.Finance;detail=detail.."  CURRENT SNAPSHOT: BALANCE "..tostring(finance.ClubBalance or 0)..", TRANSFER BUDGET "..tostring(finance.TransferBudget or 0)..", WAGES "..tostring(finance.WageCost or 0).."."end
 		local briefing=Visual.Label(card,detail,UDim2.fromOffset(20,64),UDim2.new(1,-40,0,height-76),mobile()and 8 or 9,Theme.Colors.Silver,Theme.Fonts.Body);briefing.TextWrapped=true;briefing.TextYAlignment=Enum.TextYAlignment.Top
 	end
@@ -92,33 +108,34 @@ function Shell.new(context:any):Frame
 		local target=string.upper(tostring(event.Navigate or"HOME"));if target=="HQ"then target="HOME"end
 		if not table.find(TABS,target)then target="HOME"end
 		focusedTask=event
-		tab=target;selectedId=nil;playerData=nil;focusAnchor=tostring(event.Anchor or"");render()
+		tab=target;subKey=defaultSubKey(target);selectedId=nil;playerData=nil;focusAnchor=tostring(event.Anchor or"");render()
 		if event.IsTask and event.CanAcknowledge and not event.Completed then perform(function()return service:AcknowledgeCalendarTask(tostring(event.TaskId or""),tonumber(event.Day))end)end
 	end
 	local function loadPlayer(cardId:string)
 		selectedId=cardId;busy=true;render()
 		task.spawn(function()local response=service:GetPlayerWorkspace(cardId);if not alive then return end;busy=false;if response.Success then playerData=response.Data else selectedId=nil;toast(response.Message,"Error")end;render()end)
 	end
+	local function selectNavigation(item:any)
+		tab=tostring(item.Route or"HOME");subKey=tostring(item.Key or defaultSubKey(tab));selectedId=nil;playerData=nil;focusedTask=nil;focusAnchor=type(item.Anchor)=="string"and item.Anchor~=""and item.Anchor or nil;scroll.CanvasPosition=Vector2.zero;render()
+	end
 	local function heading()
-		local root=NexusSurface.CutCornerSurface({Name="ClubModeHeading",Size=UDim2.new(1,0,0,138),Accent=Theme.Colors.Electric,Transparency=.16});root.Parent=content
+		local root=NexusSurface.CutCornerSurface({Name="ClubModeHeading",Size=UDim2.new(1,0,0,180),Accent=Theme.Colors.Electric,Transparency=.16});root.Parent=content
 		root.LayoutOrder=-1000
+		local activeCategory=navigationGroup(tab);root:SetAttribute("VTRActiveMainCategory",activeCategory.Name)
 		Visual.Label(root,"RUN THE CLUB  //  OPERATIONS DESK",UDim2.fromOffset(18,8),UDim2.new(1,-36,0,16),10,Theme.Colors.Electric,Theme.Fonts.Strong)
 		Visual.Label(root,"FIRST-TEAM OPERATIONS",UDim2.fromOffset(18,27),UDim2.new(1,-36,0,36),mobile()and 23 or 30,Theme.Colors.White,Theme.Fonts.Display)
 		local month=state and state.Management and state.Management.CalendarMonth
 		Visual.Label(root,month and os.date("!%A  %d  %B  %Y",month.CurrentTimestamp):upper()or"LOADING CLUB CALENDAR",UDim2.fromOffset(18,67),UDim2.new(1,-36,0,20),10,Theme.Colors.Silver,Theme.Fonts.Strong)
-		local tabs=Instance.new("ScrollingFrame");tabs.BackgroundTransparency=1;tabs.BorderSizePixel=0;tabs.Position=UDim2.fromOffset(18,94);tabs.Size=UDim2.new(1,-36,0,36);tabs.AutomaticCanvasSize=Enum.AutomaticSize.X;tabs.CanvasSize=UDim2.new();tabs.ScrollBarThickness=0;tabs.Parent=root
-		local list=Instance.new("UIListLayout");list.FillDirection=Enum.FillDirection.Horizontal;list.Padding=UDim.new(0,7);list.Parent=tabs
-		for _,name in TABS do local button=Button.new({Text=name,Variant=tab==name and"Primary"or"Secondary",Size=UDim2.fromOffset(mobile()and 94 or 132,36),OnActivated=function()tab=name;selectedId=nil;playerData=nil;focusedTask=nil;render()end});button.Parent=tabs end
+		local tabs=Instance.new("ScrollingFrame");tabs.Name="ClubMainNavigation";tabs.BackgroundTransparency=1;tabs.BorderSizePixel=0;tabs.Position=UDim2.fromOffset(18,94);tabs.Size=UDim2.new(1,-36,0,36);tabs.AutomaticCanvasSize=Enum.AutomaticSize.X;tabs.CanvasSize=UDim2.new();tabs.ScrollBarThickness=0;tabs.Parent=root
+		local list=Instance.new("UIListLayout");list.FillDirection=Enum.FillDirection.Horizontal;list.Padding=UDim.new(0,7);list.SortOrder=Enum.SortOrder.LayoutOrder;list.Parent=tabs
+		for index,category in NAVIGATION do local first=category.Items[1];local button=Button.new({Text=category.Name,Variant=activeCategory==category and"Primary"or"Secondary",Size=UDim2.fromOffset(mobile()and 104 or 154,36),OnActivated=function()selectNavigation(first)end});button.Name="ClubMainTab"..category.Name;button.LayoutOrder=index;button:SetAttribute("VTRNavigationLevel","Main");button.Parent=tabs end
+		local subtabs=Instance.new("ScrollingFrame");subtabs.Name="ClubSubNavigation";subtabs.BackgroundTransparency=1;subtabs.BorderSizePixel=0;subtabs.Position=UDim2.fromOffset(18,138);subtabs.Size=UDim2.new(1,-36,0,32);subtabs.AutomaticCanvasSize=Enum.AutomaticSize.X;subtabs.CanvasSize=UDim2.new();subtabs.ScrollBarThickness=0;subtabs.Parent=root
+		local sublist=Instance.new("UIListLayout");sublist.FillDirection=Enum.FillDirection.Horizontal;sublist.Padding=UDim.new(0,7);sublist.SortOrder=Enum.SortOrder.LayoutOrder;sublist.Parent=subtabs
+		for index,item in activeCategory.Items do local button=Button.new({Text=item.Label,Variant=subKey==item.Key and"Primary"or"Secondary",Size=UDim2.fromOffset(mobile()and 112 or 142,32),OnActivated=function()selectNavigation(item)end});button.Name="ClubSubTab"..item.Key;button.LayoutOrder=index;button:SetAttribute("VTRNavigationLevel","Sub");button:SetAttribute("VTRRoute",item.Route);button.Parent=subtabs end
 	end
-	local function actionRail()
-		local rail=ContextActionRail.new(tab.." WORKSPACE",{
-			{Label="Home",Primary=tab=="HOME",OnActivated=function()tab="HOME";selectedId=nil;focusedTask=nil;render()end},
-			{Label="Squad",Primary=tab=="SQUAD",OnActivated=function()tab="SQUAD";selectedId=nil;focusedTask=nil;render()end},
-			{Label="Training",Primary=tab=="TRAINING",OnActivated=function()tab="TRAINING";selectedId=nil;focusedTask=nil;render()end},
-		})
-		rail.LayoutOrder=-900;rail.Parent=content
+	local function statusTicker()
 		local ticker=LiveTicker.new({"BOARD CHANNEL ACTIVE","SCOUT NETWORK LIVE","SQUAD REGISTRATION LINKED"})
-		ticker.LayoutOrder=-899;ticker.Parent=content
+		ticker.LayoutOrder=-900;ticker.Parent=content
 	end
 	local function setupStrip(parent:Instance)
 		local day=state.Management.CalendarMonth.CurrentDay or 1
@@ -201,7 +218,7 @@ function Shell.new(context:any):Frame
 		ClubArchiveWorkspace.new(parent,{Seasons=state.History,Alumni=management.ClubAlumni,Recruitment=management.RecruitmentArchive,Trophies=management.TrophyHistory})
 	end
 	render=function()
-		for _,child in content:GetChildren()do if child~=layout then child:Destroy()end end;heading();actionRail()
+		for _,child in content:GetChildren()do if child~=layout then child:Destroy()end end;heading();statusTicker()
 		if not state then local loading=Visual.CutCornerSurface(content,UDim2.new(1,0,0,160),Theme.Colors.Electric);Visual.Label(loading,busy and"LOADING CLUB OPERATIONS"or"CLUB DATA UNAVAILABLE",UDim2.fromOffset(18,24),UDim2.new(1,-36,0,30),18,Theme.Colors.White,Theme.Fonts.Display);if not busy then local retry=Button.new({Text="RETRY",Variant="Primary",Size=UDim2.fromOffset(130,38),OnActivated=refresh});retry.Position=UDim2.fromOffset(18,82);retry.Parent=loading end;return end
 		renderTaskBriefing(content)
 		if tab=="HOME"then renderHome(content)elseif tab=="SQUAD"then renderSquad(content)elseif tab=="EXPECTATIONS"then renderExpectations(content)elseif tab=="FINANCES"then renderFinances(content)elseif tab=="TRAINING"then renderTraining(content)elseif tab=="MARKET"then renderMarket(content)elseif tab=="COMPETITIONS"then renderCompetitions(content)else renderClub(content)end;focusTaskSection()

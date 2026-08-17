@@ -40,11 +40,20 @@ function Tests.Run():any
 			function fake:GetState():any return{Success=true,Message="Loaded",Data=fakeState()}end
 			local page=require(StarterPlayer.StarterPlayerScripts.VTRClient.Pages.CampaignPage).new({CampaignService=fake,ViewportWidth=size[1],Toast=function()end,Navigate=function()end})
 			page.Size=UDim2.fromOffset(size[1],size[2]);page.Visible=true;page.Parent=screen;task.wait()
-			expect(page:FindFirstChild("ClubModeComposition",true)~=nil,"Composition shell is missing")
+			local composition=page:FindFirstChild("ClubModeComposition",true)
+			expect(composition~=nil,"Composition shell is missing")
 			local homeButton=nil;local refreshButton=nil;for _,item in page:GetDescendants()do if item:IsA("TextButton")then if item.Text=="HOME"or item.Text=="Home"then homeButton=item elseif item.Text=="Refresh Data"then refreshButton=item end end end
 			expect(homeButton~=nil and refreshButton==nil,"Club navigation did not replace HQ with HOME or still exposes Refresh Data")
+			local heading=page:FindFirstChild("ClubModeHeading",true);local mainNav=page:FindFirstChild("ClubMainNavigation",true);local subNav=page:FindFirstChild("ClubSubNavigation",true)
+			local mainHome=page:FindFirstChild("ClubMainTabHOME",true);local mainTeam=page:FindFirstChild("ClubMainTabTEAM",true);local mainClub=page:FindFirstChild("ClubMainTabCLUB",true)
+			expect(heading~=nil and mainNav~=nil and subNav~=nil,"Grouped Club Mode navigation is missing")
+			expect(mainHome~=nil and mainTeam~=nil and mainClub~=nil and mainHome.LayoutOrder==1 and mainTeam.LayoutOrder==2 and mainClub.LayoutOrder==3,"HOME, TEAM, and CLUB are not the three ordered main categories")
+			expect(mainHome.AbsolutePosition.X<mainTeam.AbsolutePosition.X and mainTeam.AbsolutePosition.X<mainClub.AbsolutePosition.X,"HOME is not visually first in the main navigation")
+			expect(page:FindFirstChild("ClubSubTabDASHBOARD",true)~=nil and page:FindFirstChild("ClubSubTabCALENDAR",true)~=nil and page:FindFirstChild("ClubSubTabNEWS",true)~=nil,"HOME subcategories are missing")
+			expect(page:FindFirstChild("ContextActionRail",true)==nil,"Duplicate WORKSPACE action rail is still rendered")
 			local selectedDateEvents=page:FindFirstChild("SelectedDateEvents",true)
 			expect(selectedDateEvents~=nil,"Selected-date event panel is missing")
+			expect(heading.AbsolutePosition.Y<=selectedDateEvents.AbsolutePosition.Y,"RUN THE CLUB header is not the first section")
 			local taskButton=page:FindFirstChild("ClubCalendarTaskButton",true)
 			expect(taskButton~=nil and taskButton:IsA("TextButton") and taskButton:GetAttribute("VTRTaskId")~=""and taskButton:GetAttribute("VTRTaskDay")==1,"Calendar checklist task button is missing its task contract")
 			local advanceButton=page:FindFirstChild("AdvanceDayButton",true)
@@ -52,9 +61,7 @@ function Tests.Run():any
 			local lastCalendarBottom=0
 			for _,item in page:GetDescendants()do if item.Name=="CalendarCell"then lastCalendarBottom=math.max(lastCalendarBottom,item.AbsolutePosition.Y+item.AbsoluteSize.Y)end end
 			expect(selectedDateEvents.AbsolutePosition.Y>lastCalendarBottom,"Selected-date panel overlaps the calendar grid")
-			local tabButton
-			for _,item in page:GetDescendants()do if item:IsA("TextButton")and item.Text=="SQUAD"then tabButton=item;break end end
-			expect(tabButton~=nil,"Squad tab is unreachable")
+			expect(mainTeam:IsA("TextButton")and mainTeam:GetAttribute("VTRNavigationLevel")=="Main","TEAM category is not an accessible navigation action")
 			local host=Instance.new("Frame");host.Name="OfficialSquadTestHost";host.BackgroundTransparency=1;host.Size=UDim2.new(1,0,1,0);host.Parent=page
 			require(StarterPlayer.StarterPlayerScripts.VTRClient.Components.OfficialSquadWorkspace).new(host,{Squad=fakeState().Management.OfficialSquad,OnAutoRegister=function()end,OnPlayer=function()end});task.wait()
 			local rows=0
@@ -67,6 +74,21 @@ function Tests.Run():any
 			screen:Destroy()
 		end)
 	end
+	test("team and club categories expose focused subcategories",function()
+		local screen=Instance.new("ScreenGui");screen.Name="ClubGroupedNavigationUITest";screen.IgnoreGuiInset=true;screen.Parent=CoreGui
+		local fake:any={};function fake:GetState():any return{Success=true,Message="Loaded",Data=fakeState()}end
+		local teamPage=require(StarterPlayer.StarterPlayerScripts.VTRClient.Pages.CampaignPage).new({CampaignService=fake,ViewportWidth=1200,InitialTab="SQUAD",Toast=function()end,Navigate=function()end})
+		teamPage.Size=UDim2.fromOffset(1200,900);teamPage.Visible=true;teamPage.Parent=screen;task.wait()
+		for _,key in{"SQUAD","TRAINING","COMPETITIONS"}do expect(teamPage:FindFirstChild("ClubSubTab"..key,true)~=nil,"TEAM is missing the "..key.." subcategory")end
+		expect(teamPage:FindFirstChild("ContextActionRail",true)==nil,"TEAM still renders the duplicate workspace rail")
+		teamPage:Destroy()
+		local clubPage=require(StarterPlayer.StarterPlayerScripts.VTRClient.Pages.CampaignPage).new({CampaignService=fake,ViewportWidth=1200,InitialTab="EXPECTATIONS",Toast=function()end,Navigate=function()end})
+		clubPage.Size=UDim2.fromOffset(1200,900);clubPage.Visible=true;clubPage.Parent=screen;task.wait()
+		for _,key in{"EXPECTATIONS","FINANCES","MARKET","OVERVIEW"}do expect(clubPage:FindFirstChild("ClubSubTab"..key,true)~=nil,"CLUB is missing the "..key.." subcategory")end
+		local heading=clubPage:FindFirstChild("ClubModeHeading",true);local expectations=clubPage:FindFirstChild("BoardExpectationsSection",true)
+		expect(heading~=nil and expectations~=nil and heading.AbsolutePosition.Y<expectations.AbsolutePosition.Y,"RUN THE CLUB does not remain above the selected Club section")
+		screen:Destroy()
+	end)
 	test("newsroom uses editorial tiles desk filters article detail and player viewports",function()
 		local screen=Instance.new("ScreenGui");screen.Name="WorldNewsBoardUITest";screen.IgnoreGuiInset=true;screen.Parent=CoreGui
 		local host=Instance.new("Frame");host.BackgroundTransparency=1;host.Size=UDim2.fromOffset(1200,900);host.Parent=screen

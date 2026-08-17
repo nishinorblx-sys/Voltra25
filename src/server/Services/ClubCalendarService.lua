@@ -50,7 +50,7 @@ local TASK_BRIEFINGS = {
 	review_budget = "Review the live club balance, transfer budget, wage cost, and the resources available for recruitment and staffing.",
 	coach_shortlist = "Inspect every available coach, including specialisation, rating, capacity, cost, positive trait, and limitation.",
 	hire_coach = "Hire at least one coach from the shortlist so training sessions can be scheduled.",
-	training_identity = "Review the training workspace and decide which coaching specialisation will define the first preparation block.",
+	training_identity = "Review the training section and decide which coaching specialisation will define the first preparation block.",
 	register_official_squad = "Register exactly 22 eligible owned players in the official first-team squad.",
 	assign_roles = "Open player dossiers and assign a deliberate squad role to three different registered players.",
 	choose_captain = "Open a registered player's dossier and select that player as the first-team captain.",
@@ -155,7 +155,7 @@ local function tasks(profile: any, day: number): any
 			Day = day, TaskKind = definition.Kind, Briefing = TASK_BRIEFINGS[definition.Id],
 			CanAcknowledge = canAcknowledge, BlockedReason = blockedReason,
 			Navigate = definition.Navigate, Anchor = definition.Anchor,
-			DestinationLabel = definition.Destination or (string.upper(tostring(definition.Navigate)) .. " WORKSPACE"),
+			DestinationLabel = definition.Destination or string.upper(tostring(definition.Navigate)),
 			FocusDestination = definition.FocusDestination == true,
 			ProgressCurrent = progressCurrent, ProgressRequired = progressRequired,
 		})
@@ -199,7 +199,7 @@ function Service.AcknowledgeTask(profile: any, taskId: string, taskDay: number?)
 	end
 	if not definition then return false, "That task is not part of today's checklist." end
 	if definitionDay > calendar.CurrentDay then return false, "That briefing is not available until preparation day " .. tostring(definitionDay) .. "." end
-	if definition.Kind ~= "Acknowledge" then return false, "Complete this task in its Club Mode workspace." end
+	if definition.Kind ~= "Acknowledge" then return false, "Complete this task in its Club Mode section." end
 	local available, blockedReason = acknowledgementAvailable(profile, definition, definitionDay)
 	if not available then return false, blockedReason or "Complete the required preparation first." end
 	profile.ClubMode.ManagerSetup = type(profile.ClubMode.ManagerSetup) == "table" and profile.ClubMode.ManagerSetup or {}
