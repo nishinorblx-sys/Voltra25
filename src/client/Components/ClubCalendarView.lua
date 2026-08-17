@@ -52,8 +52,9 @@ function View.new(parent: Instance, props: any): Frame
 	else
 		for index, event in selectedEvents do if index <= 4 then
 			local prefix = event.IsTask and (event.Completed and "✓  " or "○  ") or ""
-			local chip = Button.new({ Text = prefix .. tostring(event.Title), Variant = event.Completed and "Primary" or "Secondary", Selected = event.IsTask == true, Size = UDim2.fromOffset(mobile and 150 or 205, 42), OnActivated = function() if props.OnEvent then props.OnEvent(event) end end })
-			chip.Name = event.IsTask and "ClubCalendarTaskButton" or "ClubCalendarEventButton" chip.LayoutOrder = index chip:SetAttribute("VTRTaskId", event.TaskId) chip:SetAttribute("VTRTaskDay", event.Day) chip:SetAttribute("VTRTaskKind", event.TaskKind) chip:SetAttribute("VTRTaskCompleted", event.Completed == true) chip.Parent = strip
+			local progress = event.IsTask and event.TaskKind ~= "Acknowledge" and tonumber(event.ProgressRequired) and ("  " .. tostring(event.ProgressCurrent or 0) .. "/" .. tostring(event.ProgressRequired)) or ""
+			local chip = Button.new({ Text = prefix .. tostring(event.Title) .. progress, Variant = event.Completed and "Primary" or "Secondary", Selected = event.IsTask == true, Size = UDim2.fromOffset(mobile and 170 or 225, 42), OnActivated = function() if props.OnEvent then props.OnEvent(event) end end })
+			chip.Name = event.IsTask and "ClubCalendarTaskButton" or "ClubCalendarEventButton" chip.LayoutOrder = index chip:SetAttribute("VTRTaskId", event.TaskId) chip:SetAttribute("VTRTaskDay", event.Day) chip:SetAttribute("VTRTaskKind", event.TaskKind) chip:SetAttribute("VTRTaskCompleted", event.Completed == true) chip:SetAttribute("VTRProgressCurrent", event.ProgressCurrent) chip:SetAttribute("VTRProgressRequired", event.ProgressRequired) chip.Parent = strip
 		end end
 	end
 	return root

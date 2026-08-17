@@ -104,6 +104,28 @@ function Tests.Run(): any
 		expect(value.ClubMode.RolePromises[firstId].ExpectedStartRate == OfficialSquad.RoleRates["Club Star"], "Role promise has no measurable start rate")
 	end)
 
+	test("role and captain checklist tasks require persisted squad actions", function()
+		local value = profile()
+		value.ClubMode.ClubCalendar.CurrentDay = 3
+		expect(OfficialSquad.AutoRegister(value), "Could not prepare registered squad for leadership tasks")
+		local function taskById(taskId: string): any
+			for _, task in Calendar.Tasks(value, 3) do if task.TaskId == taskId then return task end end
+			return nil
+		end
+		local roles = taskById("assign_roles")
+		local captain = taskById("choose_captain")
+		expect(roles and roles.Completed == false and roles.CanAcknowledge == false and roles.ProgressCurrent == 0 and roles.ProgressRequired == 3, "Role task is not a real 0/3 action")
+		expect(captain and captain.Completed == false and captain.CanAcknowledge == false and captain.ProgressCurrent == 0 and captain.ProgressRequired == 1, "Captain task is not a real 0/1 action")
+		expect(not Calendar.AcknowledgeTask(value, "assign_roles", 3) and not Calendar.AcknowledgeTask(value, "choose_captain", 3), "Leadership tasks can still be completed by opening them")
+		for index = 1, 3 do expect(OfficialSquad.SetRole(value, value.ClubMode.OfficialSquad.Registered[index], "Backup"), "Could not assign tracked squad role") end
+		roles = taskById("assign_roles")
+		expect(roles.Completed == true and roles.ProgressCurrent == 3, "Three distinct role assignments did not complete the role task")
+		local captainId = value.ClubMode.OfficialSquad.Registered[1]
+		expect(OfficialSquad.SetCaptain(value, captainId), "Could not select registered captain")
+		captain = taskById("choose_captain")
+		expect(captain.Completed == true and captain.ProgressCurrent == 1 and value.ClubMode.OfficialSquad.CaptainId == captainId, "Captain action did not complete the checklist task")
+	end)
+
 	test("manager has two weekly conversations while urgent player messages remain answerable", function()
 		local value = profile()
 		expect(Relationships.Converse(value, "official:1", "encourage", false), "First conversation failed")
@@ -192,6 +214,7 @@ function Tests.Run(): any
 				expect(tostring(task.Briefing or "") ~= "", "Task is missing a briefing: " .. task.Title)
 				expect(tostring(task.Navigate or "") ~= "" and tostring(task.Anchor or "") ~= "", "Task is missing a workspace destination: " .. task.Title)
 				expect(tostring(task.TaskKind or "") ~= "", "Task is missing its completion type: " .. task.Title)
+				expect(tonumber(task.ProgressCurrent) ~= nil and tonumber(task.ProgressRequired) ~= nil, "Task is missing progress data: " .. task.Title)
 			end
 		end
 		value.ClubMode.ClubCalendar.CurrentDay = 3
@@ -214,7 +237,10 @@ function Tests.Run(): any
 			elseif day == 2 then
 				acknowledge("coach_shortlist") acknowledge("training_identity") expect(Coaches.Hire(value, "finishing_varga", "calendar:coach"), "Calendar coach task failed")
 			elseif day == 3 then
-				expect(OfficialSquad.AutoRegister(value), "Calendar registration task failed") acknowledge("assign_roles") acknowledge("choose_captain") acknowledge("review_contracts")
+				expect(OfficialSquad.AutoRegister(value), "Calendar registration task failed")
+				for index = 1, 3 do expect(OfficialSquad.SetRole(value, value.ClubMode.OfficialSquad.Registered[index], "Backup"), "Calendar role task failed") end
+				expect(OfficialSquad.SetCaptain(value, value.ClubMode.OfficialSquad.Registered[1]), "Calendar captain task failed")
+				acknowledge("review_contracts")
 			elseif day == 4 then
 				expect(Scouts.Assign(value, { ScoutId = "amara_diallo", Region = "Africa", Position = "ST", Duration = 3 }), "Calendar scout task failed") acknowledge("create_watchlist") acknowledge("review_transfer_needs")
 			elseif day == 5 then

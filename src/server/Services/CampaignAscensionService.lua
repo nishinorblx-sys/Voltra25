@@ -1484,7 +1484,7 @@ function Service:_dispatchAction(player: Player, action: string, payload: any): 
 	elseif action == "GetClubPlayerWorkspace" then local profile = self.Profiles:GetProfile(player) local data = profile and ClubManagementService.PlayerWorkspace(profile, tostring(payload.CardInstanceId or "")) return data ~= nil, data and "Player workspace loaded." or "Player not found.", data
 	elseif action == "StartCampaignMastery" then return self:StartCampaignMastery(player, tostring(payload.ContractId or ""))
 	elseif action == "StartCampaignMasteryFixture" then return self:StartCampaignMasteryFixture(player, tostring(payload.Mode or ""))
-	elseif table.find({ "SelectClubWorldLeague", "AutoRegisterOfficialSquad", "RegisterOfficialSquad", "SetClubSquadRole", "StartPlayerConversation", "StartContractNegotiation", "ContinueContractConversation", "SubmitContractOffer", "SignClubContract", "HireClubCoach", "ScheduleClubTraining", "AssignClubScout", "SelectPreseasonTournament", "ApplyIndividualBooster", "AdvanceClubDay", "SelectClubCalendarDay", "AcknowledgeClubCalendarTask" }, action) then
+	elseif table.find({ "SelectClubWorldLeague", "AutoRegisterOfficialSquad", "RegisterOfficialSquad", "SetClubSquadRole", "SetClubCaptain", "StartPlayerConversation", "StartContractNegotiation", "ContinueContractConversation", "SubmitContractOffer", "SignClubContract", "HireClubCoach", "ScheduleClubTraining", "AssignClubScout", "SelectPreseasonTournament", "ApplyIndividualBooster", "AdvanceClubDay", "SelectClubCalendarDay", "AcknowledgeClubCalendarTask" }, action) then
 		local profile, progress = self:_profile(player)
 		if not profile then return false, "Profile unavailable.", nil end
 		local managementSnapshot = copy(progress.Management)

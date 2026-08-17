@@ -21,8 +21,8 @@ local SETUP_TASKS = {
 	},
 	[3] = {
 		{ Id = "register_official_squad", Title = "Register official 22", Kind = "OfficialSquad", Navigate = "SQUAD", Anchor = "OfficialSquadWorkspace" },
-		{ Id = "assign_roles", Title = "Assign roles", Kind = "Acknowledge", Navigate = "SQUAD", Anchor = "OfficialSquadWorkspace" },
-		{ Id = "choose_captain", Title = "Choose captain", Kind = "Acknowledge", Navigate = "SQUAD", Anchor = "OfficialSquadWorkspace" },
+		{ Id = "assign_roles", Title = "Assign roles", Kind = "Roles", Navigate = "SQUAD", Anchor = "OfficialSquadWorkspace" },
+		{ Id = "choose_captain", Title = "Choose captain", Kind = "Captain", Navigate = "SQUAD", Anchor = "OfficialSquadWorkspace" },
 		{ Id = "review_contracts", Title = "Review contracts", Kind = "Acknowledge", Navigate = "SQUAD", Anchor = "OfficialSquadWorkspace" },
 	},
 	[4] = {
@@ -52,8 +52,8 @@ local TASK_BRIEFINGS = {
 	hire_coach = "Hire at least one coach from the shortlist so training sessions can be scheduled.",
 	training_identity = "Review the training workspace and decide which coaching specialisation will define the first preparation block.",
 	register_official_squad = "Register exactly 22 eligible owned players in the official first-team squad.",
-	assign_roles = "Open a player dossier and review the promised squad roles that determine expected start rates.",
-	choose_captain = "Review the registered squad and identify the senior player who will lead the first team.",
+	assign_roles = "Open player dossiers and assign a deliberate squad role to three different registered players.",
+	choose_captain = "Open a registered player's dossier and select that player as the first-team captain.",
 	review_contracts = "Inspect player contract length, wage expectations, agent profile, and any negotiation that requires attention.",
 	assign_scout = "Choose a scout and launch a regional assignment with a position, age range, duration, and recruitment priority.",
 	create_watchlist = "Review the scouting network and identify the profiles or positions that belong on the recruitment watchlist.",
@@ -69,7 +69,7 @@ local TASK_BRIEFINGS = {
 
 local LEGACY_SETUP_FLAGS = {
 	board_welcome = "BoardWelcomeSeen", review_expectations = "ExpectationsReviewed", review_budget = "BudgetReviewed",
-	coach_shortlist = "CoachesReviewed", training_identity = "TrainingReviewed", assign_roles = "RolesReviewed",
+	coach_shortlist = "CoachesReviewed", training_identity = "TrainingReviewed",
 	create_watchlist = "ScoutsReviewed", review_academy = "AcademyReviewed",
 }
 
@@ -88,6 +88,16 @@ local function squadCount(profile: any): number
 	return count
 end
 
+local function assignedRoleCount(profile: any): number
+	local state = profile.ClubMode.OfficialSquad
+	local count = 0
+	local assignments = type(state.RoleAssignments) == "table" and state.RoleAssignments or {}
+	for cardId in assignments do
+		if table.find(state.Registered or {}, cardId) then count += 1 end
+	end
+	return count
+end
+
 local function taskComplete(profile: any, definition: any, day: number): boolean
 	local clubMode = profile.ClubMode
 	if definition.Kind == "Acknowledge" then
@@ -98,6 +108,8 @@ local function taskComplete(profile: any, definition: any, day: number): boolean
 	elseif definition.Kind == "League" then return tostring(clubMode.LeagueSelection.LeagueId or "") ~= ""
 	elseif definition.Kind == "Coach" then return #(clubMode.CoachingStaff or {}) > 0
 	elseif definition.Kind == "OfficialSquad" then return clubMode.OfficialSquad.RegistrationComplete == true and #(clubMode.OfficialSquad.Registered or {}) == 22
+	elseif definition.Kind == "Roles" then return assignedRoleCount(profile) >= 3
+	elseif definition.Kind == "Captain" then return tostring(clubMode.OfficialSquad.CaptainId or "") ~= "" and table.find(clubMode.OfficialSquad.Registered or {}, clubMode.OfficialSquad.CaptainId) ~= nil
 	elseif definition.Kind == "Scout" then return #(clubMode.ScoutAssignments or {}) > 0
 	elseif definition.Kind == "Training" then return type(clubMode.TrainingSchedule[tostring(day + 1)]) == "table"
 	elseif definition.Kind == "Conversation" then
@@ -108,15 +120,29 @@ local function taskComplete(profile: any, definition: any, day: number): boolean
 	return false
 end
 
+local function taskProgress(profile: any, definition: any, day: number): (number, number)
+	local clubMode = profile.ClubMode
+	if definition.Kind == "OfficialSquad" then return math.min(22, #(clubMode.OfficialSquad.Registered or {})), 22
+	elseif definition.Kind == "Roles" then return math.min(3, assignedRoleCount(profile)), 3
+	elseif definition.Kind == "Captain" then return taskComplete(profile, definition, day) and 1 or 0, 1
+	elseif definition.Kind == "MatchdaySquad" then return math.min(11, squadCount(profile)), 11
+	elseif definition.Kind == "Coach" then return math.min(1, #(clubMode.CoachingStaff or {})), 1
+	elseif definition.Kind == "Scout" then return math.min(1, #(clubMode.ScoutAssignments or {})), 1
+	elseif definition.Kind ~= "Acknowledge" then return taskComplete(profile, definition, day) and 1 or 0, 1 end
+	return taskComplete(profile, definition, day) and 1 or 0, 1
+end
+
 local function tasks(profile: any, day: number): any
 	local result = {}
 	for _, definition in SETUP_TASKS[day] or {} do
+		local progressCurrent, progressRequired = taskProgress(profile, definition, day)
 		table.insert(result, {
 			EventId = "setup:" .. definition.Id, TaskId = definition.Id, Kind = "Management", Title = definition.Title,
 			Meaningful = true, IsTask = true, Required = true, Completed = taskComplete(profile, definition, day),
 			Day = day, TaskKind = definition.Kind, Briefing = TASK_BRIEFINGS[definition.Id],
 			CanAcknowledge = definition.Kind == "Acknowledge" and day <= profile.ClubMode.ClubCalendar.CurrentDay,
 			Navigate = definition.Navigate, Anchor = definition.Anchor,
+			ProgressCurrent = progressCurrent, ProgressRequired = progressRequired,
 		})
 	end
 	return result

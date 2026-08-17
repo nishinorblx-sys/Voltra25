@@ -266,6 +266,7 @@ function Service.PlayerWorkspace(profile: any, cardIdValue: string): any?
 	public.ContractNegotiation = ContractNegotiationService.Public(profile, cardIdValue)
 	public.Boosters = IndividualBoosterService.Public(profile, cardIdValue)
 	public.RolePromise = profile.ClubMode.RolePromises[cardIdValue]
+	public.IsCaptain = profile.ClubMode.OfficialSquad.CaptainId == cardIdValue
 	public.Appearance = card.appearance
 	public.PortraitSeed = card.portraitSeed
 	return public
@@ -438,6 +439,7 @@ function Service.Handle(profile: any, action: string, payload: any, season: any?
 	elseif action == "AutoRegisterOfficialSquad" then return OfficialSquadService.AutoRegister(profile)
 	elseif action == "RegisterOfficialSquad" then return OfficialSquadService.Register(profile, payload.CardInstanceIds)
 	elseif action == "SetClubSquadRole" then return OfficialSquadService.SetRole(profile, tostring(payload.CardInstanceId or ""), tostring(payload.Role or ""))
+	elseif action == "SetClubCaptain" then return OfficialSquadService.SetCaptain(profile, tostring(payload.CardInstanceId or ""))
 	elseif action == "StartPlayerConversation" then local ok, message = PlayerRelationshipService.Converse(profile, tostring(payload.CardInstanceId or ""), tostring(payload.TopicId or ""), payload.InitiatedByPlayer == true) return ok, message
 	elseif action == "StartContractNegotiation" then local ok, message = ContractNegotiationService.Start(profile, tostring(payload.CardInstanceId or ""), tostring(payload.RequestId or "")) return ok, message
 	elseif action == "ContinueContractConversation" then local ok, message = ContractNegotiationService.PlayerConversation(profile, tostring(payload.CardInstanceId or ""), tostring(payload.Response or "")) return ok, message

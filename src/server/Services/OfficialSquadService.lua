@@ -98,6 +98,7 @@ function Service.AutoRegister(profile: any): (boolean, string, any?)
 	table.sort(cards, function(a, b) if rating(a) ~= rating(b) then return rating(a) > rating(b) end return id(a) < id(b) end)
 	state.Registered = {}
 	for index = 1, math.min(22, #cards) do table.insert(state.Registered, id(cards[index])) end
+	if tostring(state.CaptainId or "") ~= "" and not table.find(state.Registered, state.CaptainId) then state.CaptainId = "" end
 	state.RegistrationComplete = #state.Registered == 22
 	if state.RegistrationComplete then
 		return true, promoted > 0 and tostring(promoted) .. " academy players signed. Your official 22 is registered." or "Best available 22 registered."
@@ -116,6 +117,7 @@ function Service.Register(profile: any, ids: any): (boolean, string)
 		seen[cardId] = true
 	end
 	profile.ClubMode.OfficialSquad.Registered = table.clone(ids)
+	if tostring(profile.ClubMode.OfficialSquad.CaptainId or "") ~= "" and not table.find(profile.ClubMode.OfficialSquad.Registered, profile.ClubMode.OfficialSquad.CaptainId) then profile.ClubMode.OfficialSquad.CaptainId = "" end
 	profile.ClubMode.OfficialSquad.RegistrationComplete = true
 	return true, "Official 22 registered."
 end
@@ -135,7 +137,17 @@ function Service.SetRole(profile: any, cardId: string, role: string): (boolean, 
 	promise.ExpectedStartRate = Service.RoleRates[role]
 	promise.Warning = false
 	promise.Broken = false
+	local state = profile.ClubMode.OfficialSquad
+	state.RoleAssignments = type(state.RoleAssignments) == "table" and state.RoleAssignments or {}
+	state.RoleAssignments[cardId] = role
 	return true, role .. " promise assigned."
+end
+
+function Service.SetCaptain(profile: any, cardId: string): (boolean, string)
+	local state = profile.ClubMode.OfficialSquad
+	if not table.find(state.Registered, cardId) then return false, "Choose a player from the registered official squad." end
+	state.CaptainId = cardId
+	return true, "First-team captain selected."
 end
 
 function Service.UpdatePromises(profile: any)
@@ -153,6 +165,7 @@ end
 function Service.Public(profile: any): any
 	local state = profile.ClubMode.OfficialSquad
 	AcademyService.Ensure(profile)
+	local captainId = table.find(state.Registered or {}, state.CaptainId) and state.CaptainId or ""
 	local lookup = {}
 	for _, card in profile.PlayerCardInventory or {} do lookup[id(card)] = card end
 	local players = {}
@@ -164,7 +177,7 @@ function Service.Public(profile: any): any
 			local contract = profile.ClubMode.PlayerContracts[cardId]
 			local promise = profile.ClubMode.RolePromises[cardId]
 			local meta = profile.PlayerCardMeta[cardId] or {}
-			table.insert(players, { CardInstanceId = cardId, Name = card.Name or card.displayName or "PLAYER", Position = card.Position or card.bestPosition or "--", Overall = rating(card), Rarity = card.Rarity or "Common", PortraitSeed = card.portraitSeed, Appearance = card.appearance, Mood = mood, Relationship = relationship, Contract = contract, Promise = promise, Agent = profile.ClubMode.AgentProfiles[cardId], Fitness = meta.ClubManagement and meta.ClubManagement.Fitness or 100, Sharpness = meta.ClubManagement and meta.ClubManagement.Sharpness or 72, Form = meta.ClubManagement and meta.ClubManagement.Form or "Average", BoosterState = meta.IndividualBoosters, UnreadMessage = relationship and relationship.UrgentPending == true })
+			table.insert(players, { CardInstanceId = cardId, Name = card.Name or card.displayName or "PLAYER", Position = card.Position or card.bestPosition or "--", Overall = rating(card), Rarity = card.Rarity or "Common", PortraitSeed = card.portraitSeed, Appearance = card.appearance, Mood = mood, Relationship = relationship, Contract = contract, Promise = promise, Agent = profile.ClubMode.AgentProfiles[cardId], Fitness = meta.ClubManagement and meta.ClubManagement.Fitness or 100, Sharpness = meta.ClubManagement and meta.ClubManagement.Sharpness or 72, Form = meta.ClubManagement and meta.ClubManagement.Form or "Average", BoosterState = meta.IndividualBoosters, UnreadMessage = relationship and relationship.UrgentPending == true, IsCaptain = captainId == cardId })
 		end
 	end
 	local eligibleCount = #eligibleCards(profile)
@@ -176,11 +189,15 @@ function Service.Public(profile: any): any
 		if youthId ~= "" and youth.Promoted ~= true and not promotedYouth[youthId] then academyAvailable += 1 end
 	end
 	local needed = math.max(0, 22 - eligibleCount)
+	local roleAssignmentCount = 0
+	local roleAssignments = type(state.RoleAssignments) == "table" and state.RoleAssignments or {}
+	for cardId in roleAssignments do if table.find(state.Registered, cardId) then roleAssignmentCount += 1 end end
 	return {
 		Players = players, Count = #players, Required = 22, RegistrationComplete = #players == 22,
-		CaptainId = state.CaptainId, RegistrationWindowOpen = state.RegistrationWindowOpen, IncomingTransfers = state.IncomingTransfers,
+		CaptainId = captainId, RegistrationWindowOpen = state.RegistrationWindowOpen, IncomingTransfers = state.IncomingTransfers,
 		OwnedPlayerCount = eligibleCount, AcademyAvailable = academyAvailable, NeededFor22 = needed,
 		CanCompleteWithAcademy = needed > 0 and academyAvailable >= needed, RequiresPack = needed > academyAvailable,
+		RoleAssignmentCount = roleAssignmentCount, RoleAssignmentRequired = 3,
 	}
 end
 

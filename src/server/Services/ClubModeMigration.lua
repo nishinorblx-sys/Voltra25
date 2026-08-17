@@ -26,7 +26,7 @@ local function defaults(now: number): any
 		Version = 1,
 		Migration = { Version = 0, ProjectConverted = false, ConvertedAt = 0 },
 		ClubCalendar = { StartTimestamp = start, CurrentDay = 1, CurrentTimestamp = start, ProcessedDays = {}, SelectedDay = 1, SeasonYear = tonumber(os.date("!%Y", start)) or 2026 },
-		OfficialSquad = { Registered = {}, CaptainId = "", RegistrationComplete = false, RegistrationWindowOpen = true, IncomingTransfers = {} },
+		OfficialSquad = { Registered = {}, CaptainId = "", RoleAssignments = {}, RegistrationComplete = false, RegistrationWindowOpen = true, IncomingTransfers = {} },
 		PlayerRelationships = {}, PlayerContracts = {}, RolePromises = {}, PlayerMood = {}, ConversationHistory = {}, AgentProfiles = {}, ContractNegotiations = {},
 		TrainingCredits = 120, CoachingStaff = {}, TrainingSchedule = {}, TrainingProcessingLedger = {},
 		ScoutAssignments = {}, ScoutingReports = {}, AcademyRoster = {}, AcademyMonthlyReports = {},

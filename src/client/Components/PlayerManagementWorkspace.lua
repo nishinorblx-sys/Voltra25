@@ -27,6 +27,11 @@ function Workspace.new(parent: Instance, props: any): ScrollingFrame
 	Visual.CircularStatusMeter(hero, player.ContractMatches or 0, "CONTRACT", UDim2.fromOffset(652, 96), 92, Theme.Colors.Silver)
 	Visual.Label(hero, "FORM", UDim2.fromOffset(230, 163), UDim2.fromOffset(70, 16), 7, Theme.Colors.Muted, Theme.Fonts.Strong)
 	for index = 1, 5 do local dot = Instance.new("Frame") dot.BackgroundColor3 = index <= 3 and Theme.Colors.Electric or Color3.fromRGB(57, 63, 59) dot.BorderSizePixel = 0 dot.Position = UDim2.fromOffset(230 + (index - 1) * 24, 188) dot.Size = UDim2.fromOffset(14, 14) dot.Parent = hero local corner = Instance.new("UICorner") corner.CornerRadius = UDim.new(1, 0) corner.Parent = dot end
+	local captainAction = Button.new({ Text = player.IsCaptain and "TEAM CAPTAIN" or "MAKE CAPTAIN", Variant = player.IsCaptain and "Secondary" or "Primary", Disabled = player.IsCaptain == true, Size = UDim2.fromOffset(150, 28), OnActivated = props.OnCaptain })
+	captainAction.Name = "SetCaptainButton"
+	captainAction:SetAttribute("VTRCaptainSelected", player.IsCaptain == true)
+	captainAction.Position = UDim2.fromOffset(230, 211)
+	captainAction.Parent = hero
 	local role = Visual.AgentCard(root, UDim2.new(.48, -6, 0, 166), Theme.Colors.Electric) role.Position = UDim2.fromOffset(0, 264)
 	Visual.Label(role, "SQUAD ROLE & PROMISE", UDim2.fromOffset(18, 14), UDim2.new(1, -36, 0, 20), 11, Theme.Colors.White, Theme.Fonts.Display)
 	local promise = player.RolePromise or {}

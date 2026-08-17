@@ -84,6 +84,7 @@ function Service:GetMastery(): any return request("GetCampaignMastery") end
 function Service:StartMastery(contractId: string): any return request("StartCampaignMastery", { ContractId = contractId }) end
 function Service:SelectWorldLeague(leagueId: string): any return request("SelectClubWorldLeague", { LeagueId = leagueId }) end
 function Service:SetSquadRole(cardInstanceId: string, role: string): any return request("SetClubSquadRole", { CardInstanceId = cardInstanceId, Role = role }) end
+function Service:SetCaptain(cardInstanceId: string): any return request("SetClubCaptain", { CardInstanceId = cardInstanceId }) end
 function Service:GetPlayerWorkspace(cardInstanceId: string): any return request("GetClubPlayerWorkspace", { CardInstanceId = cardInstanceId }) end
 function Service:AutoRegisterOfficialSquad(): any return request("AutoRegisterOfficialSquad") end
 function Service:StartConversation(cardInstanceId: string, topicId: string, initiatedByPlayer: boolean?): any return request("StartPlayerConversation", { CardInstanceId = cardInstanceId, TopicId = topicId, InitiatedByPlayer = initiatedByPlayer == true }) end

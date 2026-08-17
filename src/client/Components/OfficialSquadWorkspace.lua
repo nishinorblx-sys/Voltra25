@@ -22,6 +22,7 @@ local function playerRow(parent: Instance, player: any, callback: () -> ()): Tex
 	local moodData = mood.Score and (mood.Score >= 60 and { Emoji = "🤩", State = "Inspired", Modifier = 2 } or mood.Score >= 20 and { Emoji = "🙂", State = "Happy", Modifier = 1 } or mood.Score > -20 and { Emoji = "😐", State = "Stable", Modifier = 0 } or mood.Score > -60 and { Emoji = "😟", State = "Unhappy", Modifier = -1 } or { Emoji = "😡", State = "Furious", Modifier = -2 }) or { Emoji = "😐", State = "Stable", Modifier = 0 }
 	Visual.MoodIndicator(row, moodData, UDim2.new(.35, 0, 0, 12), UDim2.fromOffset(154, 34))
 	Visual.Label(row, string.upper(tostring(player.Promise and player.Promise.Role or "PROSPECT")), UDim2.new(.35, 0, 0, 53), UDim2.fromOffset(160, 18), 7, Theme.Colors.Electric, Theme.Fonts.Strong)
+	if player.IsCaptain then Visual.Label(row, "★ CAPTAIN", UDim2.new(.35, 0, 0, 72), UDim2.fromOffset(100, 16), 7, Theme.Colors.Warning, Theme.Fonts.Strong) end
 	local contract = player.Contract or {}
 	Visual.Label(row, tostring(contract.MatchesRemaining or 0) .. " MATCH CONTRACT", UDim2.new(.53, 0, 0, 15), UDim2.fromOffset(130, 18), 7, (contract.MatchesRemaining or 0) <= 3 and Theme.Colors.Danger or Theme.Colors.Silver, Theme.Fonts.Strong)
 	Visual.Label(row, "SHARP " .. tostring(player.Sharpness or 0) .. "  •  " .. string.upper(tostring(player.Form or "AVERAGE")), UDim2.new(.53, 0, 0, 43), UDim2.fromOffset(150, 18), 7, Theme.Colors.White, Theme.Fonts.Strong)
@@ -37,10 +38,12 @@ function Workspace.new(parent: Instance, props: any): Frame
 	local needed = math.max(0, math.floor(tonumber(squad.NeededFor22) or (22 - owned)))
 	local canUseAcademy = squad.CanCompleteWithAcademy == true and needed > 0
 	local requiresPack = squad.RequiresPack == true
+	local assignedRoles = math.max(0, math.floor(tonumber(squad.RoleAssignmentCount) or 0))
+	local requiredRoles = math.max(1, math.floor(tonumber(squad.RoleAssignmentRequired) or 3))
 	local root = Instance.new("Frame") root.Name = "OfficialSquadWorkspace" root.BackgroundTransparency = 1 root.Size = UDim2.new(1, 0, 0, 680) root.Parent = parent
 	local ribbon = Visual.CutCornerSurface(root, UDim2.new(1, 0, 0, 84), Theme.Colors.Electric)
 	Visual.Label(ribbon, "OFFICIAL FIRST TEAM", UDim2.fromOffset(18, 12), UDim2.new(1, -210, 0, 30), 22, Theme.Colors.White, Theme.Fonts.Display)
-	local summary = if squad.RegistrationComplete then tostring(squad.Count or 0) .. "/22 REGISTERED"
+	local summary = if squad.RegistrationComplete then tostring(squad.Count or 0) .. "/22 REGISTERED  •  ROLES " .. tostring(assignedRoles) .. "/" .. tostring(requiredRoles) .. "  •  " .. (tostring(squad.CaptainId or "") ~= "" and "CAPTAIN SET" or "CAPTAIN REQUIRED")
 		elseif canUseAcademy then tostring(owned) .. " OWNED  •  " .. tostring(needed) .. " ACADEMY SIGNINGS READY"
 		elseif requiresPack then tostring(owned) .. " OWNED  •  " .. tostring(needed) .. " MORE PLAYERS REQUIRED"
 		else tostring(squad.Count or 0) .. "/22 REGISTERED"

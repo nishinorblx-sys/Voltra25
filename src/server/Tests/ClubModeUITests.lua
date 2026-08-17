@@ -13,13 +13,13 @@ local function fakeState():any
 	for index=1,10 do table.insert(stories,{StableId="ui-news:"..index,Category=index==1 and"MAIN HEADLINE"or"SHORT REPORT",Reporter="REPORTER "..index,Headline="MEANINGFUL WORLD STORY "..index,Summary="World football summary for responsive layout verification.",Timestamp=os.time(),Kind="ShortReport"})end
 	local players={}
 	local appearance={skinTone="Brown",faceShape="Oval",eyeType="Focused",eyebrowType="Straight",noseType="Straight",mouthType="Neutral",hairStyle="BuzzCut",hairColor="Black",facialHair="None",facialHairColor="None",bodyBuild="Balanced",heightClass="Average",portraitExpression="Focused",specialPortrait=false,accessoryType="None",accessoryColor="Black",avatarVersion="R6",cardPose="Standard",celebrationStyle="Calm",walkStyle="Balanced"}
-	for index=1,22 do table.insert(players,{CardInstanceId="ui-player:"..index,Name="PLAYER "..index,PortraitSeed=index,Appearance=appearance,Position=index<=2 and"GK"or index<=9 and"CB"or index<=16 and"CM"or"ST",Overall=65+index,Rarity="Gold",Mood={Score=(index%5-2)*20},Contract={MatchesRemaining=20,WeeklyWage=1200},Promise={Role=index==1 and"Club Star"or"Role Player",ExpectedStartRate=.38},Agent={Archetype="Career Planner",Difficulty=2},Fitness=70+index%25,Sharpness=72,Form="Good",BoosterState={Active={}},Relationship={ManagerTrust=55,ManagerSessionsThisWeek=0}})end
+	for index=1,22 do table.insert(players,{CardInstanceId="ui-player:"..index,Name="PLAYER "..index,PortraitSeed=index,Appearance=appearance,Position=index<=2 and"GK"or index<=9 and"CB"or index<=16 and"CM"or"ST",Overall=65+index,Rarity="Gold",Mood={Score=(index%5-2)*20},Contract={MatchesRemaining=20,WeeklyWage=1200},Promise={Role=index==1 and"Club Star"or"Role Player",ExpectedStartRate=.38},Agent={Archetype="Career Planner",Difficulty=2},Fitness=70+index%25,Sharpness=72,Form="Good",BoosterState={Active={}},Relationship={ManagerTrust=55,ManagerSessionsThisWeek=0},IsCaptain=index==1})end
 	local leagues={{Id="england",Country="ENGLAND",Name="VOLTRA ENGLAND PREMIER",FixtureCount=18,Difficulty="High",AverageOverall=82,ContinentalPlaces=4,DomesticCups=2,TransferWindows="Days 1-28",RegistrationRules="Official 22"}}
 	return{
 		Placement={Completed=true},ActiveSeason=nil,CurrentFixture=nil,History={},
 		Management={
-			CalendarMonth={CurrentDay=1,CurrentTimestamp=os.time(),Year=2026,Month=8,Cells=cells,SelectedDay=1,SelectedEvents={{Title="Board welcome",Kind="Management",TaskKind="Acknowledge",Briefing="Read the board welcome.",Day=1,IsTask=true,TaskId="board_welcome",Completed=false,CanAcknowledge=true,Navigate="HQ",Anchor="SeasonPreparationStrip"},{Title="Choose league",Kind="Management",TaskKind="League",Briefing="Choose a league.",Day=1,IsTask=true,TaskId="choose_league",Completed=true,Navigate="CLUB",Anchor="LeagueSelectionSection"}},TransferWindowOpen=true,CanAdvance=false,RequiredTaskCount=4,CompletedTaskCount=1},
-			WorldNews=stories,OfficialSquad={Players=players,Count=22,Required=22,RegistrationComplete=true,RegistrationWindowOpen=true,OwnedPlayerCount=22,AcademyAvailable=8,NeededFor22=0,CanCompleteWithAcademy=false,RequiresPack=false},
+			CalendarMonth={CurrentDay=1,CurrentTimestamp=os.time(),Year=2026,Month=8,Cells=cells,SelectedDay=1,SelectedEvents={{Title="Board welcome",Kind="Management",TaskKind="Acknowledge",Briefing="Read the board welcome.",Day=1,IsTask=true,TaskId="board_welcome",Completed=false,CanAcknowledge=true,Navigate="HQ",Anchor="SeasonPreparationStrip",ProgressCurrent=0,ProgressRequired=1},{Title="Choose league",Kind="Management",TaskKind="League",Briefing="Choose a league.",Day=1,IsTask=true,TaskId="choose_league",Completed=true,Navigate="CLUB",Anchor="LeagueSelectionSection",ProgressCurrent=1,ProgressRequired=1}},TransferWindowOpen=true,CanAdvance=false,RequiredTaskCount=4,CompletedTaskCount=1},
+			WorldNews=stories,OfficialSquad={Players=players,Count=22,Required=22,RegistrationComplete=true,RegistrationWindowOpen=true,OwnedPlayerCount=22,AcademyAvailable=8,NeededFor22=0,CanCompleteWithAcademy=false,RequiresPack=false,CaptainId="ui-player:1",RoleAssignmentCount=3,RoleAssignmentRequired=3},
 			ScoutingNetwork={Assignments={},Reports={},Scouts={{ScoutId="test",Name="TEST SCOUT",Region="Europe",Quality=3}}},
 			Preseason={State={Selected=false},Options={regional={TournamentId="regional",Name="REGIONAL INVITATIONAL",Difficulty="Easy",TrainingCredits=18,Coins=900},continental={TournamentId="continental",Name="CONTINENTAL SERIES",Difficulty="Medium",TrainingCredits=24,Coins=1400},elite={TournamentId="elite",Name="ELITE CHAMPIONS TOUR",Difficulty="Hard",TrainingCredits=30,Coins=2000}}},
 			League=leagues[1],Leagues=leagues,LeagueSelection={LeagueId=""},Coaching={TrainingCredits=120,Staff={},Shortlist={}},
@@ -65,6 +65,18 @@ function Tests.Run():any
 			screen:Destroy()
 		end)
 	end
+	test("calendar renders live action progress for roles and captain",function()
+		local screen=Instance.new("ScreenGui");screen.Name="ClubTaskProgressUITest";screen.IgnoreGuiInset=true;screen.Parent=CoreGui
+		local host=Instance.new("Frame");host.BackgroundTransparency=1;host.Size=UDim2.fromOffset(1200,760);host.Parent=screen
+		local state=fakeState();local month=state.Management.CalendarMonth
+		month.SelectedEvents={{Title="Assign roles",Kind="Management",TaskKind="Roles",Day=3,IsTask=true,TaskId="assign_roles",Completed=false,CanAcknowledge=false,Navigate="SQUAD",Anchor="OfficialSquadWorkspace",ProgressCurrent=1,ProgressRequired=3},{Title="Choose captain",Kind="Management",TaskKind="Captain",Day=3,IsTask=true,TaskId="choose_captain",Completed=false,CanAcknowledge=false,Navigate="SQUAD",Anchor="OfficialSquadWorkspace",ProgressCurrent=0,ProgressRequired=1}}
+		local view=require(StarterPlayer.StarterPlayerScripts.VTRClient.Components.ClubCalendarView).new(host,{Month=month,Mobile=false,OnAdvance=function()end,OnSelectDay=function()end,OnEvent=function()end});task.wait()
+		local roles:any=nil;local captain:any=nil
+		for _,item in view:GetDescendants()do if item:IsA("TextButton")and item:GetAttribute("VTRTaskId")=="assign_roles"then roles=item elseif item:IsA("TextButton")and item:GetAttribute("VTRTaskId")=="choose_captain"then captain=item end end
+		expect(roles~=nil and string.find(roles.Text,"1/3",1,true)~=nil and roles:GetAttribute("VTRProgressRequired")==3,"Role checklist does not render persisted progress")
+		expect(captain~=nil and string.find(captain.Text,"0/1",1,true)~=nil and captain:GetAttribute("VTRProgressRequired")==1,"Captain checklist does not render persisted progress")
+		screen:Destroy()
+	end)
 	test("official squad registration offers academy signings or player packs",function()
 		local screen=Instance.new("ScreenGui");screen.Name="OfficialSquadRegistrationUITest";screen.IgnoreGuiInset=true;screen.Parent=CoreGui
 		local host=Instance.new("Frame");host.BackgroundTransparency=1;host.Size=UDim2.fromOffset(1200,760);host.Parent=screen
@@ -89,8 +101,10 @@ function Tests.Run():any
 		player.ContractMatches=player.Contract.MatchesRemaining
 		player.ContractNegotiation={Agent=player.Agent,Contract=player.Contract}
 		player.Boosters={Definitions={},Inventory={}}
-		local workspace=require(StarterPlayer.StarterPlayerScripts.VTRClient.Components.PlayerManagementWorkspace).new(host,{Player=player,OnConversation=function()end,OnRole=function()end,OnStartNegotiation=function()end,OnContractConversation=function()end,OnContractOffer=function()end,OnSignContract=function()end,OnBooster=function()end})
+		local workspace=require(StarterPlayer.StarterPlayerScripts.VTRClient.Components.PlayerManagementWorkspace).new(host,{Player=player,OnConversation=function()end,OnRole=function()end,OnCaptain=function()end,OnStartNegotiation=function()end,OnContractConversation=function()end,OnContractOffer=function()end,OnSignContract=function()end,OnBooster=function()end})
 		task.wait()
+		local captainAction=workspace:FindFirstChild("SetCaptainButton",true)
+		expect(captainAction~=nil and captainAction:IsA("TextButton")and captainAction:GetAttribute("VTRCaptainSelected")==true,"Player dossier does not expose persisted captain selection")
 		local rows=0
 		local avatars=0
 		for _,item in workspace:GetDescendants()do if item.Name=="ChatMessageRow"then rows+=1 elseif item.Name=="ChatAvatar"then avatars+=1 end end
