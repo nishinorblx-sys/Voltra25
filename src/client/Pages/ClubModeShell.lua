@@ -134,7 +134,7 @@ function Shell.new(context:any):Frame
 		if selectedId and playerData then
 			local back=Button.new({Text="← OFFICIAL 22",Variant="Secondary",Size=UDim2.fromOffset(154,36),OnActivated=function()selectedId=nil;playerData=nil;render()end});back.Parent=parent
 			PlayerManagementWorkspace.new(parent,{Player=playerData,OnConversation=function(topic:string)perform(function()return service:StartConversation(selectedId::string,topic)end)end,OnRole=function(role:string)perform(function()return service:SetSquadRole(selectedId::string,role)end)end,OnStartNegotiation=function()perform(function()return service:StartContractNegotiation(selectedId::string)end)end,OnContractConversation=function(response:string)perform(function()return service:ContinueContractConversation(selectedId::string,response)end)end,OnContractOffer=function(offer:any)perform(function()return service:SubmitContractOffer(selectedId::string,offer)end)end,OnSignContract=function()perform(function()return service:SignContract(selectedId::string)end)end,OnBooster=function(id:string)perform(function()return service:ApplyIndividualBooster(selectedId::string,id)end)end})
-		else OfficialSquadWorkspace.new(parent,{Squad=state.Management.OfficialSquad,OnAutoRegister=function()perform(function()return service:AutoRegisterOfficialSquad()end)end,OnPlayer=loadPlayer})end
+		else OfficialSquadWorkspace.new(parent,{Squad=state.Management.OfficialSquad,OnAutoRegister=function()perform(function()return service:AutoRegisterOfficialSquad()end)end,OnGetPacks=function()context.Navigate("Store")end,OnPlayer=loadPlayer})end
 	end
 	local function renderMarket(parent:Instance)
 		local network=state.Management.ScoutingNetwork

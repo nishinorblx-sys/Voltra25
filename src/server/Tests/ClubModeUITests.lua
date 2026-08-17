@@ -19,7 +19,7 @@ local function fakeState():any
 		Placement={Completed=true},ActiveSeason=nil,CurrentFixture=nil,History={},
 		Management={
 			CalendarMonth={CurrentDay=1,CurrentTimestamp=os.time(),Year=2026,Month=8,Cells=cells,SelectedDay=1,SelectedEvents={{Title="Board welcome",Kind="Management",TaskKind="Acknowledge",Briefing="Read the board welcome.",Day=1,IsTask=true,TaskId="board_welcome",Completed=false,CanAcknowledge=true,Navigate="HQ",Anchor="SeasonPreparationStrip"},{Title="Choose league",Kind="Management",TaskKind="League",Briefing="Choose a league.",Day=1,IsTask=true,TaskId="choose_league",Completed=true,Navigate="CLUB",Anchor="LeagueSelectionSection"}},TransferWindowOpen=true,CanAdvance=false,RequiredTaskCount=4,CompletedTaskCount=1},
-			WorldNews=stories,OfficialSquad={Players=players,Count=22,Required=22,RegistrationComplete=true,RegistrationWindowOpen=true},
+			WorldNews=stories,OfficialSquad={Players=players,Count=22,Required=22,RegistrationComplete=true,RegistrationWindowOpen=true,OwnedPlayerCount=22,AcademyAvailable=8,NeededFor22=0,CanCompleteWithAcademy=false,RequiresPack=false},
 			ScoutingNetwork={Assignments={},Reports={},Scouts={{ScoutId="test",Name="TEST SCOUT",Region="Europe",Quality=3}}},
 			Preseason={State={Selected=false},Options={regional={TournamentId="regional",Name="REGIONAL INVITATIONAL",Difficulty="Easy",TrainingCredits=18,Coins=900},continental={TournamentId="continental",Name="CONTINENTAL SERIES",Difficulty="Medium",TrainingCredits=24,Coins=1400},elite={TournamentId="elite",Name="ELITE CHAMPIONS TOUR",Difficulty="Hard",TrainingCredits=30,Coins=2000}}},
 			League=leagues[1],Leagues=leagues,LeagueSelection={LeagueId=""},Coaching={TrainingCredits=120,Staff={},Shortlist={}},
@@ -65,6 +65,21 @@ function Tests.Run():any
 			screen:Destroy()
 		end)
 	end
+	test("official squad registration offers academy signings or player packs",function()
+		local screen=Instance.new("ScreenGui");screen.Name="OfficialSquadRegistrationUITest";screen.IgnoreGuiInset=true;screen.Parent=CoreGui
+		local host=Instance.new("Frame");host.BackgroundTransparency=1;host.Size=UDim2.fromOffset(1200,760);host.Parent=screen
+		local component=require(StarterPlayer.StarterPlayerScripts.VTRClient.Components.OfficialSquadWorkspace)
+		local academyState={Players={},Count=0,Required=22,RegistrationComplete=false,OwnedPlayerCount=19,AcademyAvailable=8,NeededFor22=3,CanCompleteWithAcademy=true,RequiresPack=false}
+		local academy=component.new(host,{Squad=academyState,OnAutoRegister=function()end,OnGetPacks=function()end,OnPlayer=function()end});task.wait()
+		local academyAction=academy:FindFirstChild("OfficialSquadRegistrationAction",true)
+		expect(academyAction~=nil and academyAction:IsA("TextButton") and academyAction.Text=="SIGN 3 ACADEMY & REGISTER" and academyAction:GetAttribute("VTRRegistrationAction")=="Academy","Academy registration action is not explicit")
+		academy:Destroy()
+		local packState={Players={},Count=18,Required=22,RegistrationComplete=false,OwnedPlayerCount=18,AcademyAvailable=0,NeededFor22=4,CanCompleteWithAcademy=false,RequiresPack=true}
+		local packs=component.new(host,{Squad=packState,OnAutoRegister=function()end,OnGetPacks=function()end,OnPlayer=function()end});task.wait()
+		local packAction=packs:FindFirstChild("OfficialSquadRegistrationAction",true)
+		expect(packAction~=nil and packAction:IsA("TextButton") and packAction.Text=="OPEN PLAYER PACKS" and packAction:GetAttribute("VTRRegistrationAction")=="Packs","Pack recovery action is missing from an underfilled squad")
+		screen:Destroy()
+	end)
 	test("player messages use chat bubbles avatars and spaced quick replies",function()
 		local screen=Instance.new("ScreenGui");screen.Name="PlayerMessagesUITest";screen.IgnoreGuiInset=true;screen.Parent=CoreGui
 		local host=Instance.new("Frame");host.BackgroundTransparency=1;host.Size=UDim2.fromOffset(1100,1400);host.Parent=screen

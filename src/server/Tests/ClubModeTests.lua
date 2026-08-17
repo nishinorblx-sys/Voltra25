@@ -63,6 +63,35 @@ function Tests.Run(): any
 		expect(not bad, "Invalid registration was accepted")
 	end)
 
+	test("official squad promotes the exact academy shortfall and remains idempotent", function()
+		local value = profile()
+		while #value.PlayerCardInventory > 19 do table.remove(value.PlayerCardInventory) end
+		local ok, message = OfficialSquad.AutoRegister(value)
+		expect(ok, "Nineteen-player starter club was not completed from the academy: " .. tostring(message))
+		expect(#value.PlayerCardInventory == 22 and #value.ClubMode.OfficialSquad.Registered == 22, "Academy promotion did not create an official 22")
+		local academyCards = {}
+		for _, card in value.PlayerCardInventory do if card.AcademyGenerated == true then table.insert(academyCards, card) end end
+		expect(#academyCards == 3, "Registration did not sign exactly three academy players")
+		for _, card in academyCards do
+			local cardId = tostring(card.cardInstanceId or card.Id)
+			local meta = value.PlayerCardMeta[cardId]
+			expect(card.Untradeable == true and meta and meta.QuickSellBlocked == true and meta.TransferBlocked == true, "Academy registration player can be sold or transferred")
+			expect(value.ClubMode.PlayerContracts[cardId] ~= nil and value.ClubMode.RolePromises[cardId] ~= nil and value.ClubMode.PlayerRelationships[cardId] ~= nil, "Academy player did not receive first-team management data")
+		end
+		local inventoryCount = #value.PlayerCardInventory
+		expect(OfficialSquad.AutoRegister(value), "Repeated academy registration did not recover cleanly")
+		expect(#value.PlayerCardInventory == inventoryCount, "Repeated registration duplicated academy signings")
+	end)
+
+	test("official squad directs clubs to player packs when academy depth is insufficient", function()
+		local value = profile()
+		while #value.PlayerCardInventory > 10 do table.remove(value.PlayerCardInventory) end
+		local ok, _, recovery = OfficialSquad.AutoRegister(value)
+		expect(not ok and recovery and recovery.Navigate == "Store" and recovery.Shortfall == 4, "Registration did not return the player-pack recovery route")
+		local public = OfficialSquad.Public(value)
+		expect(public.OwnedPlayerCount == 18 and public.NeededFor22 == 4 and public.RequiresPack == true, "Public registration state does not expose the remaining pack shortfall")
+	end)
+
 	test("role caps and measurable promises are enforced", function()
 		local value = profile()
 		OfficialSquad.AutoRegister(value)

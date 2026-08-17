@@ -1,5 +1,9 @@
 --!strict
 
+local AcademyService = require(script.Parent.AcademyService)
+local CardFactoryService = require(script.Parent.CardFactoryService)
+local ClubModeMigration = require(script.Parent.ClubModeMigration)
+
 local Service = {}
 
 Service.RoleCaps = { ["Club Star"] = 1, ["Key Player"] = 3, ["Important Player"] = 5, ["Role Player"] = 7 }
@@ -8,21 +12,98 @@ Service.RoleRates = { ["Club Star"] = .85, ["Key Player"] = .72, ["Important Pla
 local function id(card: any): string return tostring(card and (card.cardInstanceId or card.Id) or "") end
 local function rating(card: any): number return math.clamp(math.floor(tonumber(card and (card.overall or card.Rating)) or 1), 1, 99) end
 
+local function eligibleCards(profile: any): { any }
+	local cards = {}
+	for _, card in profile.PlayerCardInventory or {} do
+		if card.location ~= "transfer_list" then table.insert(cards, card) end
+	end
+	return cards
+end
+
+local function academyStats(youth: any): any
+	local overall = math.clamp(math.floor(tonumber(youth.Overall) or 50), 35, 74)
+	local position = string.upper(tostring(youth.Position or "CM"))
+	local stats = { PAC = overall + 2, SHO = overall - 2, PAS = overall, DRI = overall, DEF = overall - 2, PHY = overall - 1 }
+	if position == "GK" then stats = { PAC = overall - 8, SHO = overall - 12, PAS = overall - 2, DRI = overall - 4, DEF = overall + 5, PHY = overall + 3 }
+	elseif table.find({ "CB", "LB", "RB", "LWB", "RWB" }, position) then stats.DEF += 6 stats.PHY += 3 stats.SHO -= 5
+	elseif table.find({ "ST", "LW", "RW", "CF" }, position) then stats.SHO += 6 stats.PAC += 3 stats.DEF -= 6 end
+	for key, value in stats do stats[key] = math.clamp(math.floor(value), 25, 84) end
+	return stats
+end
+
+local function academyDefinition(youth: any): any
+	local youthId = tostring(youth.YouthId)
+	local position = string.upper(tostring(youth.Position or "CM"))
+	local overall = math.clamp(math.floor(tonumber(youth.Overall) or 50), 35, 74)
+	return {
+		playerId = "club_" .. string.gsub(youthId, ":", "_"), basePlayerId = "academy_" .. youthId,
+		displayName = tostring(youth.Name or "ACADEMY PLAYER"), shortName = tostring(youth.Name or "ACADEMY PLAYER"),
+		overall = overall, potential = math.clamp(math.floor(tonumber(youth.PotentialMaximum) or overall + 20), overall, 94),
+		bestPosition = position, positions = { position }, country = "Club Academy", nationality = "Club Academy",
+		fictionalClub = "Voltra Academy", league = "Club Academy", rarity = "Bronze", cardType = "Base",
+		portraitSeed = youthId, appearance = {}, mainStats = academyStats(youth), academyGenerated = true,
+		age = math.clamp(math.floor(tonumber(youth.Age) or 17), 15, 21), preferredFoot = "Right",
+		height = (position == "GK" or position == "CB") and 188 or 180,
+		bodyProfile = (position == "GK" or position == "CB") and "Tall" or "Balanced",
+		archetype = tostring(youth.RecommendedFocus or "Development"),
+	}
+end
+
+local function promoteAcademyPlayers(profile: any, count: number): number
+	if count <= 0 then return 0 end
+	AcademyService.Ensure(profile)
+	local promotedYouth = {}
+	for _, card in profile.PlayerCardInventory or {} do
+		if card.AcademyYouthId then promotedYouth[tostring(card.AcademyYouthId)] = true end
+	end
+	local promoted = 0
+	for _, youth in profile.ClubMode.AcademyRoster or {} do
+		local youthId = tostring(youth.YouthId or "")
+		if promoted >= count then break end
+		if youthId ~= "" and youth.Promoted ~= true and not promotedYouth[youthId] then
+			local card = CardFactoryService.Create(academyDefinition(youth))
+			if card then
+				card.AcademyYouthId = youthId
+				card.Untradeable = true
+				table.insert(profile.PlayerCardInventory, card)
+				profile.PlayerCardMeta = type(profile.PlayerCardMeta) == "table" and profile.PlayerCardMeta or {}
+				local meta = type(profile.PlayerCardMeta[id(card)]) == "table" and profile.PlayerCardMeta[id(card)] or {}
+				profile.PlayerCardMeta[id(card)] = meta
+				meta.AcademyEmergencyPromotion = true
+				meta.AcademyYouthId = youthId
+				meta.QuickSellBlocked = true
+				meta.TransferBlocked = true
+				youth.Promoted = true
+				youth.PromotedCardInstanceId = id(card)
+				promotedYouth[youthId] = true
+				promoted += 1
+			end
+		end
+	end
+	if promoted > 0 then ClubModeMigration.Normalize(profile) end
+	return promoted
+end
+
 local function owned(profile: any, cardId: string): boolean
 	for _, card in profile.PlayerCardInventory or {} do if id(card) == cardId then return true end end
 	return false
 end
 
-function Service.AutoRegister(profile: any): (boolean, string)
+function Service.AutoRegister(profile: any): (boolean, string, any?)
 	local state = profile.ClubMode.OfficialSquad
 	if #state.Registered == 22 then state.RegistrationComplete = true return true, "Official first team is registered." end
-	local cards = {}
-	for _, card in profile.PlayerCardInventory or {} do if card.location ~= "transfer_list" then table.insert(cards, card) end end
+	local cards = eligibleCards(profile)
+	local promoted = promoteAcademyPlayers(profile, math.max(0, 22 - #cards))
+	cards = eligibleCards(profile)
 	table.sort(cards, function(a, b) if rating(a) ~= rating(b) then return rating(a) > rating(b) end return id(a) < id(b) end)
 	state.Registered = {}
 	for index = 1, math.min(22, #cards) do table.insert(state.Registered, id(cards[index])) end
 	state.RegistrationComplete = #state.Registered == 22
-	return state.RegistrationComplete, state.RegistrationComplete and "Best available 22 registered." or tostring(#state.Registered) .. "/22 players available. Acquire more players before registration closes."
+	if state.RegistrationComplete then
+		return true, promoted > 0 and tostring(promoted) .. " academy players signed. Your official 22 is registered." or "Best available 22 registered."
+	end
+	local shortfall = 22 - #state.Registered
+	return false, tostring(#state.Registered) .. "/22 players available. Open Player Packs in the Store to sign " .. tostring(shortfall) .. " more.", { Navigate = "Store", Shortfall = shortfall }
 end
 
 function Service.Register(profile: any, ids: any): (boolean, string)
@@ -71,6 +152,7 @@ end
 
 function Service.Public(profile: any): any
 	local state = profile.ClubMode.OfficialSquad
+	AcademyService.Ensure(profile)
 	local lookup = {}
 	for _, card in profile.PlayerCardInventory or {} do lookup[id(card)] = card end
 	local players = {}
@@ -85,7 +167,21 @@ function Service.Public(profile: any): any
 			table.insert(players, { CardInstanceId = cardId, Name = card.Name or card.displayName or "PLAYER", Position = card.Position or card.bestPosition or "--", Overall = rating(card), Rarity = card.Rarity or "Common", PortraitSeed = card.portraitSeed, Appearance = card.appearance, Mood = mood, Relationship = relationship, Contract = contract, Promise = promise, Agent = profile.ClubMode.AgentProfiles[cardId], Fitness = meta.ClubManagement and meta.ClubManagement.Fitness or 100, Sharpness = meta.ClubManagement and meta.ClubManagement.Sharpness or 72, Form = meta.ClubManagement and meta.ClubManagement.Form or "Average", BoosterState = meta.IndividualBoosters, UnreadMessage = relationship and relationship.UrgentPending == true })
 		end
 	end
-	return { Players = players, Count = #players, Required = 22, RegistrationComplete = #players == 22, CaptainId = state.CaptainId, RegistrationWindowOpen = state.RegistrationWindowOpen, IncomingTransfers = state.IncomingTransfers }
+	local eligibleCount = #eligibleCards(profile)
+	local academyAvailable = 0
+	local promotedYouth = {}
+	for _, card in profile.PlayerCardInventory or {} do if card.AcademyYouthId then promotedYouth[tostring(card.AcademyYouthId)] = true end end
+	for _, youth in profile.ClubMode.AcademyRoster or {} do
+		local youthId = tostring(youth.YouthId or "")
+		if youthId ~= "" and youth.Promoted ~= true and not promotedYouth[youthId] then academyAvailable += 1 end
+	end
+	local needed = math.max(0, 22 - eligibleCount)
+	return {
+		Players = players, Count = #players, Required = 22, RegistrationComplete = #players == 22,
+		CaptainId = state.CaptainId, RegistrationWindowOpen = state.RegistrationWindowOpen, IncomingTransfers = state.IncomingTransfers,
+		OwnedPlayerCount = eligibleCount, AcademyAvailable = academyAvailable, NeededFor22 = needed,
+		CanCompleteWithAcademy = needed > 0 and academyAvailable >= needed, RequiresPack = needed > academyAvailable,
+	}
 end
 
 return Service

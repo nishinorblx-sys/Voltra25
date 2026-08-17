@@ -33,11 +33,26 @@ end
 
 function Workspace.new(parent: Instance, props: any): Frame
 	local squad = props.Squad or {}
+	local owned = math.max(0, math.floor(tonumber(squad.OwnedPlayerCount) or tonumber(squad.Count) or 0))
+	local needed = math.max(0, math.floor(tonumber(squad.NeededFor22) or (22 - owned)))
+	local canUseAcademy = squad.CanCompleteWithAcademy == true and needed > 0
+	local requiresPack = squad.RequiresPack == true
 	local root = Instance.new("Frame") root.Name = "OfficialSquadWorkspace" root.BackgroundTransparency = 1 root.Size = UDim2.new(1, 0, 0, 680) root.Parent = parent
 	local ribbon = Visual.CutCornerSurface(root, UDim2.new(1, 0, 0, 84), Theme.Colors.Electric)
 	Visual.Label(ribbon, "OFFICIAL FIRST TEAM", UDim2.fromOffset(18, 12), UDim2.new(1, -210, 0, 30), 22, Theme.Colors.White, Theme.Fonts.Display)
-	Visual.Label(ribbon, tostring(squad.Count or 0) .. "/22 REGISTERED  •  COLLECTION AND ACADEMY KEPT SEPARATE", UDim2.fromOffset(18, 48), UDim2.new(1, -210, 0, 18), 8, squad.RegistrationComplete and Theme.Colors.Electric or Theme.Colors.Warning, Theme.Fonts.Strong)
-	if not squad.RegistrationComplete then local auto = Button.new({ Text = "AUTO REGISTER 22", Variant = "Primary", Size = UDim2.fromOffset(170, 40), OnActivated = props.OnAutoRegister }) auto.Position = UDim2.new(1, -188, 0, 22) auto.Parent = ribbon end
+	local summary = if squad.RegistrationComplete then tostring(squad.Count or 0) .. "/22 REGISTERED"
+		elseif canUseAcademy then tostring(owned) .. " OWNED  •  " .. tostring(needed) .. " ACADEMY SIGNINGS READY"
+		elseif requiresPack then tostring(owned) .. " OWNED  •  " .. tostring(needed) .. " MORE PLAYERS REQUIRED"
+		else tostring(squad.Count or 0) .. "/22 REGISTERED"
+	Visual.Label(ribbon, summary, UDim2.fromOffset(18, 48), UDim2.new(1, -286, 0, 18), 8, squad.RegistrationComplete and Theme.Colors.Electric or Theme.Colors.Warning, Theme.Fonts.Strong)
+	if not squad.RegistrationComplete then
+		local actionText = requiresPack and "OPEN PLAYER PACKS" or canUseAcademy and ("SIGN " .. tostring(needed) .. " ACADEMY & REGISTER") or "AUTO REGISTER 22"
+		local action = Button.new({ Text = actionText, Variant = "Primary", Size = UDim2.fromOffset(250, 40), OnActivated = requiresPack and props.OnGetPacks or props.OnAutoRegister })
+		action.Name = "OfficialSquadRegistrationAction"
+		action:SetAttribute("VTRRegistrationAction", requiresPack and "Packs" or canUseAcademy and "Academy" or "Register")
+		action.Position = UDim2.new(1, -268, 0, 22)
+		action.Parent = ribbon
+	end
 	local list = Instance.new("ScrollingFrame") list.BackgroundTransparency = 1 list.BorderSizePixel = 0 list.Position = UDim2.fromOffset(0, 98) list.Size = UDim2.new(1, 0, 1, -98) list.AutomaticCanvasSize = Enum.AutomaticSize.Y list.CanvasSize = UDim2.new() list.ScrollBarThickness = 3 list.Parent = root
 	local layout = Instance.new("UIListLayout") layout.Padding = UDim.new(0, 8) layout.Parent = list
 	local grouped = { GOALKEEPERS = {}, DEFENDERS = {}, MIDFIELDERS = {}, ATTACKERS = {} }
