@@ -50,11 +50,25 @@ function Components.PortraitChip(parent: Instance, player: any, position: UDim2,
 	return root
 end
 
-function Components.SpeechBubble(parent: Instance, text: string, fromPlayer: boolean, order: number): Frame
-	local root = Instance.new("Frame") root.Name = "SpeechBubble" root.BackgroundColor3 = fromPlayer and Color3.fromRGB(35, 42, 38) or Color3.fromRGB(82, 124, 18) root.BorderSizePixel = 0 root.Size = UDim2.new(.82, 0, 0, 52) root.LayoutOrder = order root.Parent = parent corner(root, 12)
-	if fromPlayer then root.AnchorPoint = Vector2.new(0, 0) else root.AnchorPoint = Vector2.new(1, 0) root.Position = UDim2.new(1, 0, 0, 0) end
-	local label = Components.Label(root, text, UDim2.fromOffset(12, 7), UDim2.new(1, -24, 1, -14), 9, Theme.Colors.White, Theme.Fonts.Body) label.TextWrapped = true
+function Components.ChatMessage(parent: Instance, props: any): Frame
+	local fromPlayer = props.FromPlayer == true
+	local root = Instance.new("Frame") root.Name = "ChatMessageRow" root.BackgroundTransparency = 1 root.Size = UDim2.new(1, -4, 0, 78) root.LayoutOrder = tonumber(props.Order) or 0 root.Parent = parent
+	local avatar = Instance.new("Frame") avatar.Name = "ChatAvatar" avatar.AnchorPoint = fromPlayer and Vector2.new(0, .5) or Vector2.new(1, .5) avatar.BackgroundColor3 = fromPlayer and Color3.fromRGB(33, 45, 38) or Theme.Colors.Electric avatar.BorderSizePixel = 0 avatar.Position = fromPlayer and UDim2.new(0, 2, .5, 0) or UDim2.new(1, -2, .5, 0) avatar.Size = UDim2.fromOffset(40, 40) avatar.ClipsDescendants = true avatar.Parent = root corner(avatar, 999)
+	if fromPlayer and props.Player then
+		local portrait = PlayerPortrait.new({ Parent = avatar, Player = { Name = props.Player.Name, displayName = props.Player.Name, appearance = props.Player.Appearance, portraitSeed = props.Player.PortraitSeed }, Size = UDim2.fromScale(1, 1), Circular = true }) portrait.Position = UDim2.new()
+	else
+		local initials = Components.Label(avatar, "M", UDim2.new(), UDim2.fromScale(1, 1), 13, Theme.Colors.Black, Theme.Fonts.Display) initials.TextXAlignment = Enum.TextXAlignment.Center initials.TextYAlignment = Enum.TextYAlignment.Center
+	end
+	local bubble = Instance.new("Frame") bubble.Name = "ChatBubble" bubble.AnchorPoint = fromPlayer and Vector2.new(0, 0) or Vector2.new(1, 0) bubble.BackgroundColor3 = fromPlayer and Color3.fromRGB(31, 38, 35) or Color3.fromRGB(47, 78, 31) bubble.BorderSizePixel = 0 bubble.Position = fromPlayer and UDim2.fromOffset(50, 5) or UDim2.new(1, -50, 0, 5) bubble.Size = UDim2.new(.78, 0, 0, 68) bubble.Parent = root corner(bubble, 12)
+	local tail = Instance.new("Frame") tail.Name = "BubbleTail" tail.AnchorPoint = Vector2.new(.5, .5) tail.BackgroundColor3 = bubble.BackgroundColor3 tail.BorderSizePixel = 0 tail.Position = fromPlayer and UDim2.fromOffset(1, 17) or UDim2.new(1, -1, 0, 17) tail.Rotation = 45 tail.Size = UDim2.fromOffset(11, 11) tail.ZIndex = 0 tail.Parent = bubble
+	local sender = Components.Label(bubble, string.upper(tostring(props.Sender or (fromPlayer and "PLAYER" or "YOU • MANAGER"))), UDim2.fromOffset(12, 6), UDim2.new(1, -24, 0, 13), 7, fromPlayer and Theme.Colors.Electric or Color3.fromRGB(204, 245, 174), Theme.Fonts.Strong) sender.TextTruncate = Enum.TextTruncate.AtEnd
+	local message = Components.Label(bubble, tostring(props.Text or ""), UDim2.fromOffset(12, 20), UDim2.new(1, -24, 0, 30), 9, Theme.Colors.White, Theme.Fonts.Body) message.TextWrapped = true message.TextYAlignment = Enum.TextYAlignment.Top
+	local meta = Components.Label(bubble, tostring(props.Meta or "DELIVERED"), UDim2.new(0, 12, 1, -16), UDim2.new(1, -24, 0, 11), 6, Theme.Colors.Muted, Theme.Fonts.Strong) meta.TextXAlignment = Enum.TextXAlignment.Right
 	return root
+end
+
+function Components.SpeechBubble(parent: Instance, text: string, fromPlayer: boolean, order: number): Frame
+	return Components.ChatMessage(parent, {Text = text, FromPlayer = fromPlayer, Order = order})
 end
 
 function Components.CalendarCell(parent: Instance, cell: any, position: UDim2, size: UDim2, callback: () -> ()): TextButton

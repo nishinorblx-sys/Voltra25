@@ -65,6 +65,29 @@ function Tests.Run():any
 			screen:Destroy()
 		end)
 	end
+	test("player messages use chat bubbles avatars and spaced quick replies",function()
+		local screen=Instance.new("ScreenGui");screen.Name="PlayerMessagesUITest";screen.IgnoreGuiInset=true;screen.Parent=CoreGui
+		local host=Instance.new("Frame");host.BackgroundTransparency=1;host.Size=UDim2.fromOffset(1100,1400);host.Parent=screen
+		local player=fakeState().Management.OfficialSquad.Players[1]
+		player.Relationship={History={{Day=1,Manager="Your recent form has lifted the team.",Player="I appreciate that, boss."}},Relationship={ManagerSessionsThisWeek=0},Mood={State="Happy",Emoji="🙂",Modifier=1}}
+		player.RolePromise=player.Promise
+		player.ContractMatches=player.Contract.MatchesRemaining
+		player.ContractNegotiation={Agent=player.Agent,Contract=player.Contract}
+		player.Boosters={Definitions={},Inventory={}}
+		local workspace=require(StarterPlayer.StarterPlayerScripts.VTRClient.Components.PlayerManagementWorkspace).new(host,{Player=player,OnConversation=function()end,OnRole=function()end,OnStartNegotiation=function()end,OnContractConversation=function()end,OnContractOffer=function()end,OnSignContract=function()end,OnBooster=function()end})
+		task.wait()
+		local rows=0
+		local avatars=0
+		for _,item in workspace:GetDescendants()do if item.Name=="ChatMessageRow"then rows+=1 elseif item.Name=="ChatAvatar"then avatars+=1 end end
+		expect(rows==2 and avatars==2,"Conversation history did not render paired chat bubbles with speaker avatars")
+		local replies=workspace:FindFirstChild("QuickReplyGrid",true)
+		expect(replies~=nil,"Quick-reply tray is missing")
+		local buttons={}
+		for _,item in replies:GetChildren()do if item:IsA("TextButton")then table.insert(buttons,item);expect(item.AbsoluteSize.Y>=40,"Quick-reply target is below the accessibility height")end end
+		expect(#buttons==6,"Quick-reply tray does not expose all six conversation options")
+		for first=1,#buttons-1 do for second=first+1,#buttons do local a,b=buttons[first],buttons[second];local overlapX=a.AbsolutePosition.X<b.AbsolutePosition.X+b.AbsoluteSize.X and b.AbsolutePosition.X<a.AbsolutePosition.X+a.AbsoluteSize.X;local overlapY=a.AbsolutePosition.Y<b.AbsolutePosition.Y+b.AbsoluteSize.Y and b.AbsolutePosition.Y<a.AbsolutePosition.Y+a.AbsoluteSize.Y;expect(not(overlapX and overlapY),"Quick-reply buttons overlap")end end
+		screen:Destroy()
+	end)
 	return results
 end
 
