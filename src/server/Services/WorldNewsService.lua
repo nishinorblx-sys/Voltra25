@@ -135,10 +135,31 @@ local function opponentGraphic(teamId: any, name: any): any
 	return { Name = tostring(name or "OPPOSITION"), Abbreviation = string.upper(string.sub(tostring(name or "OPP"), 1, 3)), BadgeIdentity = { PrimaryColor = "D9D9D9", SecondaryColor = "111111", AccentColor = "B7FF1A", BadgePreset = "Modern", BadgeShape = "Shield", BadgeSymbol = "Football", BadgeColorBehavior = "Tri Color" } }
 end
 
+local FIXTURE_DESIGNS = { "CrestClash", "SquadSplit", "StarDuel" }
+
+local function fixtureDesign(seed: string): string
+	return FIXTURE_DESIGNS[((hash(seed) - 1) % #FIXTURE_DESIGNS) + 1]
+end
+
+local function featuredPlayers(teamId: any, limit: number?): any
+	local result = {}
+	local roster = TeamDatabase.GetRoster(tostring(teamId or ""))
+	for index, player in roster and roster.StartingXI or {} do
+		if index > (limit or 4) then break end
+		table.insert(result, cardName(player))
+	end
+	return result
+end
+
 local function matchGraphic(result: any, status: string?): any
+	local homePlayers = copy(result.HomePlayers or featuredPlayers(result.HomeTeamId, 4))
+	local awayPlayers = copy(result.AwayPlayers or featuredPlayers(result.AwayTeamId, 4))
 	return {
 		Competition = tostring(result.Country or "WORLD FOOTBALL") .. " LEAGUE", Matchday = result.Matchday, DateLabel = "DAY " .. tostring(result.Day or "–"), Status = status or "FULL TIME",
 		Home = copy(result.HomeGraphic or { Name = result.Home }), Away = copy(result.AwayGraphic or { Name = result.Away }), HomeScore = result.HomeScore, AwayScore = result.AwayScore,
+		HomePlayers = homePlayers, AwayPlayers = awayPlayers,
+		HomeStar = result.HomeStar and cardName(result.HomeStar) or homePlayers[1], AwayStar = result.AwayStar and cardName(result.AwayStar) or awayPlayers[1],
+		DesignVariant = fixtureDesign(tostring(result.Country) .. ":" .. tostring(result.HomeTeamId) .. ":" .. tostring(result.AwayTeamId) .. ":" .. tostring(result.Day)),
 	}
 end
 
@@ -222,7 +243,15 @@ local function simulateLeagueDay(simulation: any, country: string, day: number):
 		local homeRating = homeStats and homeStats.LastMatch.Rating or 0
 		local awayRating = awayStats and awayStats.LastMatch.Rating or 0
 		local starStats = homeRating >= awayRating and homeStats or awayStats
-		table.insert(daily, { Day = day, Matchday = league.Matchday + 1, Country = country, HomeTeamId = home.TeamId, Home = home.Name, HomeGraphic = graphicTeam(home), HomeScore = homeGoals, AwayTeamId = away.TeamId, Away = away.Name, AwayGraphic = graphicTeam(away), AwayScore = awayGoals, Star = starStats and copy(starStats.Player) or nil, StarStats = starStats and copy(starStats) or nil, Importance = math.floor((home.Overall + away.Overall) / 2) })
+		table.insert(daily, {
+			Day = day, Matchday = league.Matchday + 1, Country = country,
+			HomeTeamId = home.TeamId, Home = home.Name, HomeGraphic = graphicTeam(home), HomeScore = homeGoals,
+			AwayTeamId = away.TeamId, Away = away.Name, AwayGraphic = graphicTeam(away), AwayScore = awayGoals,
+			HomeStar = homeStats and copy(homeStats.Player) or nil, AwayStar = awayStats and copy(awayStats.Player) or nil,
+			HomePlayers = featuredPlayers(home.TeamId, 4), AwayPlayers = featuredPlayers(away.TeamId, 4),
+			Star = starStats and copy(starStats.Player) or nil, StarStats = starStats and copy(starStats) or nil,
+			Importance = math.floor((home.Overall + away.Overall) / 2),
+		})
 	end
 	league.Matchday += 1
 	return daily
@@ -305,6 +334,15 @@ local function ownedCards(profile: any): any
 	return result
 end
 
+local function featuredOwnedPlayers(cards: any, limit: number?): any
+	local result = {}
+	for index, card in cards do
+		if index > (limit or 4) then break end
+		table.insert(result, cardName(card))
+	end
+	return result
+end
+
 local function clubStories(profile: any, day: number): any
 	local stories, mode = {}, profile.ClubMode
 	local management = profile.CampaignProgress and profile.CampaignProgress.Management or {}
@@ -317,12 +355,16 @@ local function clubStories(profile: any, day: number): any
 	add("tactics", "tactics", { Category = "TACTICS", Headline = club .. " continue work in " .. tostring(profile.Formation or "4-3-3"), CardTitle = "TACTICAL IDENTITY", Summary = "The current first-team formation remains the reference shape.", Detail = "The coaching group is preparing the squad in the saved " .. tostring(profile.Formation or "4-3-3") .. " formation. Any changes made in the tactics workspace will be reflected in future briefings.", PreviewKind = "Tactics" })
 	local nextFixture = nil for _, fixture in mode.Preseason.Fixtures or {} do if fixture.Played ~= true then nextFixture = fixture break end end
 	if nextFixture then
-		add("fixture", "fixture", { Category = "MATCHDAY", Headline = club .. " prepare for " .. tostring(nextFixture.Opponent), CardTitle = club .. " VS " .. tostring(nextFixture.Opponent), Summary = "The next recorded fixture is scheduled for day " .. tostring(nextFixture.Day) .. ".", Detail = "The calendar lists " .. tostring(nextFixture.Opponent) .. " as the next opponent. The current scouting label is " .. tostring(nextFixture.TacticLabel or "under review") .. ". This preview is linked to the saved fixture rather than a fabricated matchup.", PreviewKind = "Match", GraphicData = { Competition = "CLUB LEAGUE", DateLabel = "DAY " .. tostring(nextFixture.Day), Status = "UPCOMING", Home = userClubGraphic(profile), Away = opponentGraphic(nextFixture.OpponentTeamId, nextFixture.Opponent) }, Priority = 4 })
+		local homePlayers, awayPlayers = featuredOwnedPlayers(cards, 4), featuredPlayers(nextFixture.OpponentTeamId, 4)
+		add("fixture", "fixture", { Category = "MATCHDAY", Headline = club .. " prepare for " .. tostring(nextFixture.Opponent), CardTitle = club .. " VS " .. tostring(nextFixture.Opponent), Summary = "The next recorded fixture is scheduled for day " .. tostring(nextFixture.Day) .. ".", Detail = "The calendar lists " .. tostring(nextFixture.Opponent) .. " as the next opponent. The current scouting label is " .. tostring(nextFixture.TacticLabel or "under review") .. ". This preview is linked to the saved fixture rather than a fabricated matchup.", PreviewKind = "Match", GraphicData = { Competition = "CLUB LEAGUE", DateLabel = "DAY " .. tostring(nextFixture.Day), Status = "UPCOMING", Home = userClubGraphic(profile), Away = opponentGraphic(nextFixture.OpponentTeamId, nextFixture.Opponent), HomePlayers = homePlayers, AwayPlayers = awayPlayers, HomeStar = homePlayers[1], AwayStar = tostring(nextFixture.StarPlayerName or awayPlayers[1] or ""), DesignVariant = fixtureDesign("club:fixture:" .. tostring(nextFixture.OpponentTeamId) .. ":" .. tostring(nextFixture.Day)) }, Priority = 4 })
 	else
 		add("operations", "calendar", { Category = "CALENDAR", Headline = club .. " continue the scheduled club programme", CardTitle = "TODAY'S CLUB PROGRAMME", Summary = "No unplayed fixture is recorded for the current calendar day.", Detail = "The calendar is clear of an unplayed fixture today. Training, recruitment and squad-management work can continue according to the actual scheduled tasks.", PreviewKind = "Club" })
 	end
 	local post = management.PostMatch
-	if type(post) == "table" then add("result", "last-result:" .. tostring(post.Matchweek or 0), { Category = "CLUB RESULT", Headline = club .. " " .. tostring(post.Result or "complete the match") .. " against " .. tostring(post.Opponent or "the opposition"), CardTitle = "LAST MATCH  •  " .. tostring(post.Result or "RESULT"), Summary = "The most recent first-team result is now in the club record.", Detail = club .. " recorded a " .. tostring(post.Result or "result") .. " against " .. tostring(post.Opponent or "the opposition") .. " in matchweek " .. tostring(post.Matchweek or "-") .. ". Match income was " .. tostring(post.Income or 0) .. " coins.", PreviewKind = "Match", GraphicData = { Competition = "CLUB LEAGUE", DateLabel = "MATCHWEEK " .. tostring(post.Matchweek or "–"), Status = tostring(post.Result or "FULL TIME"), Home = userClubGraphic(profile), Away = opponentGraphic(post.OpponentTeamId, post.Opponent) }, Priority = 5 }) end
+	if type(post) == "table" then
+		local homePlayers, awayPlayers = featuredOwnedPlayers(cards, 4), featuredPlayers(post.OpponentTeamId, 4)
+		add("result", "last-result:" .. tostring(post.Matchweek or 0), { Category = "CLUB RESULT", Headline = club .. " " .. tostring(post.Result or "complete the match") .. " against " .. tostring(post.Opponent or "the opposition"), CardTitle = "LAST MATCH  •  " .. tostring(post.Result or "RESULT"), Summary = "The most recent first-team result is now in the club record.", Detail = club .. " recorded a " .. tostring(post.Result or "result") .. " against " .. tostring(post.Opponent or "the opposition") .. " in matchweek " .. tostring(post.Matchweek or "-") .. ". Match income was " .. tostring(post.Income or 0) .. " coins.", PreviewKind = "Match", GraphicData = { Competition = "CLUB LEAGUE", DateLabel = "MATCHWEEK " .. tostring(post.Matchweek or "–"), Status = tostring(post.Result or "FULL TIME"), Home = userClubGraphic(profile), Away = opponentGraphic(post.OpponentTeamId, post.Opponent), HomePlayers = homePlayers, AwayPlayers = awayPlayers, HomeStar = homePlayers[1], AwayStar = awayPlayers[1], DesignVariant = fixtureDesign("club:result:" .. tostring(post.OpponentTeamId) .. ":" .. tostring(post.Matchweek)) }, Priority = 5 })
+	end
 	local training = mode.TrainingSchedule[tostring(day)]
 	if training then add("training", "training", { Category = "TRAINING", Headline = tostring(training.Focus or "First-team") .. " work leads today's session", CardTitle = string.upper(tostring(training.Focus or "TRAINING")) .. " SESSION", Summary = tostring(#(training.PlayerIds or {})) .. " players are assigned at " .. tostring(training.Intensity or "Normal") .. " intensity.", Detail = "The scheduled session is led under coach ID " .. tostring(training.CoachId or "staff") .. ", with " .. tostring(#(training.PlayerIds or {})) .. " selected players. Processing status: " .. (training.Processed and "complete" or "scheduled") .. ".", PreviewKind = "Training" }) end
 	for index, assignment in mode.ScoutAssignments or {} do if index > 2 then break end add("scouting", "scout:" .. tostring(assignment.AssignmentId or index), { Category = "SCOUTING", Headline = tostring(assignment.ScoutName or "Club scout") .. " track " .. tostring(assignment.Region or "the market"), CardTitle = "SCOUT NETWORK  •  " .. tostring(assignment.Region or "GLOBAL"), Summary = "The active assignment returns on day " .. tostring(assignment.ReturnDay or "-") .. ".", Detail = "This is an active saved scouting assignment focused on " .. tostring(assignment.Position or "any position") .. " in " .. tostring(assignment.Region or "the global market") .. ". No signing is reported before a real club action occurs.", PreviewKind = "Scouting" }) end

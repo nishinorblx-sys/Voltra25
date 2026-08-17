@@ -252,7 +252,11 @@ function Tests.Run(): any
 		for country, simulated in resultCountries do expect(simulated, country .. " has no persisted simulated results") end
 		expect(#simulation.Transfers > 0 and simulation.Transfers[1].OpenedDay == 3, "The cross-league transaction simulation did not advance with the calendar")
 		for _, story in value.ClubMode.WorldNews do
-			if story.Day == 3 and (story.TypeId:find("league_result",1,true)or story.TypeId:find("major_result",1,true)or story.TypeId:find("high_stakes_fixture",1,true))then expect(story.PreviewKind=="Match"and type(story.GraphicData)=="table"and type(story.GraphicData.Home)=="table"and type(story.GraphicData.Away)=="table","A fixture report still uses a player Viewport instead of a designed matchup graphic")end
+			if story.Day == 3 and (story.TypeId:find("league_result",1,true)or story.TypeId:find("major_result",1,true)or story.TypeId:find("high_stakes_fixture",1,true))then
+				local graphic=story.GraphicData;local validVariant=graphic and(graphic.DesignVariant=="CrestClash"or graphic.DesignVariant=="SquadSplit"or graphic.DesignVariant=="StarDuel")
+				expect(story.PreviewKind=="Match"and type(graphic)=="table"and type(graphic.Home)=="table"and type(graphic.Away)=="table","A fixture report still uses a player Viewport instead of a designed matchup graphic")
+				expect(validVariant and type(graphic.HomePlayers)=="table"and #graphic.HomePlayers>0 and type(graphic.AwayPlayers)=="table"and #graphic.AwayPlayers>0 and tostring(graphic.HomeStar)~=""and tostring(graphic.AwayStar)~="","A fixture poster is missing its deterministic design family or real featured-player data")
+			end
 			if story.Day == 3 and story.PreviewKind=="Transfer"then expect(type(story.GraphicData)=="table"and story.GraphicData.From and story.GraphicData.To and story.GraphicData.FeeLabel,"Transfer report is missing its designed club-to-club graphic data")end
 		end
 

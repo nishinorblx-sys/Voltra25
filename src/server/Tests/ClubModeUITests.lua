@@ -74,7 +74,8 @@ function Tests.Run():any
 		for index=1,9 do
 			local scope=index<=3 and"Club"or index<=6 and"Nation"or"Global"
 			local previewKind=index==1 and"Interview"or index==2 and"PlayerShowcase"or index==3 and"Transfer"or index%3==0 and"Trophy"or"Match"
-			local graphicData=previewKind=="Match"and{Competition="ENGLAND LEAGUE",Status="FULL TIME",DateLabel="MATCHDAY 3",Home={Name="NOVA ATHLETIC",BadgeIdentity={PrimaryColor="245BFF",SecondaryColor="F5F7F2",AccentColor="FFCB45"}},Away={Name="METRO STORM",BadgeIdentity={PrimaryColor="D91E36",SecondaryColor="F5F7F2",AccentColor="111111"}},HomeScore=2,AwayScore=1}or previewKind=="Transfer"and{Status="AGREEMENT",PlayerName="PLAYER 1",From={Name="NOVA ATHLETIC"},To={Name="METRO STORM"},FeeLabel="42.0M COINS"}or nil
+			local designVariant=index==4 and"CrestClash"or index==5 and"SquadSplit"or"StarDuel"
+			local graphicData=previewKind=="Match"and{Competition="ENGLAND LEAGUE",Status="FULL TIME",DateLabel="MATCHDAY 3",Home={Name="NOVA ATHLETIC",BadgeIdentity={PrimaryColor="245BFF",SecondaryColor="F5F7F2",AccentColor="FFCB45"}},Away={Name="METRO STORM",BadgeIdentity={PrimaryColor="D91E36",SecondaryColor="F5F7F2",AccentColor="111111"}},HomeScore=2,AwayScore=1,HomePlayers={"ALEX VALE","MICAH REED","LUIS RAY","NOAH FINN"},AwayPlayers={"JAY STORM","THEO MARS","OMAR WEST","LEO DAWN"},HomeStar="ALEX VALE",AwayStar="JAY STORM",DesignVariant=designVariant}or previewKind=="Transfer"and{Status="AGREEMENT",PlayerName="PLAYER 1",From={Name="NOVA ATHLETIC"},To={Name="METRO STORM"},FeeLabel="42.0M COINS"}or nil
 			table.insert(stories,{StableId="newsroom:"..index,TypeId=string.lower(scope)..".player_interview.feature",Scope=scope,Category=index==1 and"WORLD INTERVIEW"or"MATCH REPORT",Reporter="VOLTRA NEWS",Headline="DETAILED FOOTBALL HEADLINE "..index,CardTitle="SIMPLE STORY TITLE "..index,Summary="The concise report summary is shown here.",Detail="This longer article explanation records the simulated event and gives the player the full context requested.",Quote=index==1 and"We earned the moment together."or nil,Day=3,Priority=10-index,PreviewKind=previewKind,Player=index<=2 and portrait or nil,PlayerStats=index==2 and{Appearances=8,Goals=6,Assists=3,AverageRating=8.4,CurrentStreak=4}or nil,GraphicData=graphicData})
 		end
 		local component=require(StarterPlayer.StarterPlayerScripts.VTRClient.Components.WorldNewsWorkspace)
@@ -92,11 +93,18 @@ function Tests.Run():any
 		end end
 		expect(#cards==9,"The editorial grid did not render every available report")
 		expect(playerViewports==2,"ViewportFrames are not restricted to the interview and player-showcase stories")
-		local fixtureCard=nil;local transferCard=nil
-		for _,card in cards do if card:GetAttribute("VTRPreviewKind")=="Match"and not fixtureCard then fixtureCard=card elseif card:GetAttribute("VTRPreviewKind")=="Transfer"then transferCard=card end end
-		expect(fixtureCard~=nil and fixtureCard:FindFirstChild("FixtureScore",true)~=nil and #fixtureCard:GetChildren()>0,"Fixture news is missing its badge-versus-badge match design")
-		local fixtureBadges=0;for _,item in fixtureCard:GetDescendants()do if item.Name=="NewsTeamBadge"then fixtureBadges+=1 end end
-		expect(fixtureBadges==2 and fixtureCard:FindFirstChildWhichIsA("ViewportFrame",true)==nil,"Fixture news does not show exactly two designed club badges")
+		local fixtureCard=nil;local transferCard=nil;local fixtureVariants={}
+		for _,card in cards do
+			if card:GetAttribute("VTRPreviewKind")=="Match"then
+				fixtureCard=fixtureCard or card
+				local graphic=card:FindFirstChild("NewsGraphicPreview",true);local variant=graphic and graphic:GetAttribute("VTRFixtureDesignVariant")
+				fixtureVariants[tostring(variant)]=true
+				local fixtureBadges=0;for _,item in card:GetDescendants()do if item.Name=="NewsTeamBadge"then fixtureBadges+=1 end end
+				expect(fixtureBadges==2 and card:FindFirstChild("FixtureScore",true)~=nil and card:FindFirstChildWhichIsA("ViewportFrame",true)==nil,"Fixture news does not show its two club badges, score, and designed poster")
+			elseif card:GetAttribute("VTRPreviewKind")=="Transfer"then transferCard=card end
+		end
+		expect(fixtureCard~=nil and fixtureVariants.CrestClash and fixtureVariants.SquadSplit and fixtureVariants.StarDuel,"The fixture feed did not render all three crest-clash, split-squad, and star-duel poster families")
+		expect(board:FindFirstChild("FixturePlayerBust",true)~=nil and board:FindFirstChild("FixtureStadiumBand",true)~=nil and board:FindFirstChild("FixtureStarName",true)~=nil,"The squad and star fixture treatments are missing their featured-player or night-stadium presentation")
 		expect(transferCard~=nil,"Transfer design test story is missing")
 		local transferBadges=0;for _,item in transferCard:GetDescendants()do if item.Name=="NewsTeamBadge"then transferBadges+=1 end end
 		expect(transferBadges==2 and transferCard:FindFirstChild("TransferArrow",true)~=nil and transferCard:FindFirstChild("TransferFee",true)~=nil and transferCard:FindFirstChildWhichIsA("ViewportFrame",true)==nil,"Transfer news is missing its designed clubs, direction, or fee")

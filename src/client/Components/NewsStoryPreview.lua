@@ -63,18 +63,171 @@ local function badge(parent: Instance, team: any, position: UDim2, size: UDim2):
 	return value
 end
 
+local FIXTURE_VARIANTS = { "CrestClash", "SquadSplit", "StarDuel" }
+local VALID_FIXTURE_VARIANTS = { CrestClash = true, SquadSplit = true, StarDuel = true }
+
+local function identityColor(team: any, key: string, fallback: Color3): Color3
+	local identity = teamIdentity(team)
+	local value = identity[key]
+	if typeof(value) == "Color3" then return value end
+	if type(value) == "string" then
+		local ok, parsed = pcall(Color3.fromHex, string.gsub(value, "#", ""))
+		if ok then return parsed end
+	end
+	return fallback
+end
+
+local function fixtureVariant(story: any, data: any): string
+	local requested = tostring(data.DesignVariant or "")
+	if VALID_FIXTURE_VARIANTS[requested] then return requested end
+	local seed = tostring(story.StableId or story.CardTitle or story.Headline or "fixture")
+	local total = 0
+	for index = 1, #seed do total += string.byte(seed, index) * index end
+	return FIXTURE_VARIANTS[(total % #FIXTURE_VARIANTS) + 1]
+end
+
+local function fixtureScore(data: any): (boolean, string)
+	local played = data.HomeScore ~= nil and data.AwayScore ~= nil
+	return played, played and (tostring(data.HomeScore) .. "  –  " .. tostring(data.AwayScore)) or "VS"
+end
+
+local function tintPanel(root: Frame, name: string, color: Color3, position: UDim2, size: UDim2, transparency: number)
+	local panel = Instance.new("Frame")
+	panel.Name = name
+	panel.BackgroundColor3 = color
+	panel.BackgroundTransparency = transparency
+	panel.BorderSizePixel = 0
+	panel.Position = position
+	panel.Size = size
+	panel.Parent = root
+	local fade = Instance.new("UIGradient")
+	fade.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, .08), NumberSequenceKeypoint.new(1, .68) })
+	fade.Rotation = position.X.Scale < .5 and 18 or 162
+	fade.Parent = panel
+end
+
+local function fixtureHeader(root: Frame, story: any, data: any, compact: boolean, accent: Color3, played: boolean)
+	label(root, "FixtureCompetition", string.upper(tostring(data.Competition or story.Category or "MATCHDAY")), UDim2.fromScale(.05, .035), UDim2.fromScale(.9, .1), compact and 7 or 9, accent, Theme.Fonts.Strong, Enum.TextXAlignment.Center)
+	label(root, "FixtureMetadata", string.upper(tostring(data.Status or (played and "FULL TIME" or "UPCOMING"))) .. "  •  " .. string.upper(tostring(data.DateLabel or ("DAY " .. tostring(story.Day or "–")))), UDim2.fromScale(.08, .89), UDim2.fromScale(.84, .075), compact and 6 or 8, C.Silver, Theme.Fonts.Strong, Enum.TextXAlignment.Center)
+end
+
+local function crestClashFixture(root: Frame, story: any, data: any, compact: boolean, accent: Color3)
+	local home, away = data.Home or story.Team or {}, data.Away or story.Opponent or {}
+	local homeColor = identityColor(home, "PrimaryColor", C.DiagnosticCyan)
+	local awayColor = identityColor(away, "PrimaryColor", C.Danger)
+	tintPanel(root, "FixtureHomeColorField", homeColor, UDim2.fromScale(0, 0), UDim2.fromScale(.52, 1), .5)
+	tintPanel(root, "FixtureAwayColorField", awayColor, UDim2.fromScale(.48, 0), UDim2.fromScale(.52, 1), .5)
+	local played, score = fixtureScore(data)
+	fixtureHeader(root, story, data, compact, accent, played)
+	badge(root, home, UDim2.fromScale(.21, .45), compact and UDim2.fromScale(.27, .52) or UDim2.fromScale(.24, .5))
+	badge(root, away, UDim2.fromScale(.79, .45), compact and UDim2.fromScale(.27, .52) or UDim2.fromScale(.24, .5))
+	label(root, "FixtureScore", score, UDim2.fromScale(.35, .27), UDim2.fromScale(.3, .25), compact and 16 or 25, C.White, Theme.Fonts.Display, Enum.TextXAlignment.Center)
+	label(root, "FixtureHome", teamName(home, data.HomeName or "HOME"), UDim2.fromScale(.02, .7), UDim2.fromScale(.37, .15), compact and 7 or 10, C.White, Theme.Fonts.Display, Enum.TextXAlignment.Center)
+	label(root, "FixtureAway", teamName(away, data.AwayName or "AWAY"), UDim2.fromScale(.61, .7), UDim2.fromScale(.37, .15), compact and 7 or 10, C.White, Theme.Fonts.Display, Enum.TextXAlignment.Center)
+end
+
+local function playerBust(parent: Instance, playerName: string, color: Color3, x: number, side: string, compact: boolean)
+	local bust = Instance.new("Frame")
+	bust.Name = "FixturePlayerBust"
+	bust:SetAttribute("VTRFeaturedPlayer", playerName)
+	bust.AnchorPoint = Vector2.new(.5, 0)
+	bust.BackgroundTransparency = 1
+	bust.Position = UDim2.fromScale(x, compact and .31 or .28)
+	bust.Size = UDim2.fromScale(compact and .095 or .105, .45)
+	bust.Parent = parent
+	local head = Instance.new("Frame")
+	head.Name = "PlayerHead"
+	head.AnchorPoint = Vector2.new(.5, 0)
+	head.BackgroundColor3 = C.Silver
+	head.BorderSizePixel = 0
+	head.Position = UDim2.fromScale(.5, 0)
+	head.Size = UDim2.fromScale(.42, .25)
+	head.Parent = bust
+	round(head, 50)
+	local body = Instance.new("Frame")
+	body.Name = "PlayerKit"
+	body.AnchorPoint = Vector2.new(.5, 0)
+	body.BackgroundColor3 = color
+	body.BorderSizePixel = 0
+	body.Position = UDim2.fromScale(.5, .22)
+	body.Size = UDim2.fromScale(.92, .48)
+	body.Parent = bust
+	round(body, 7)
+	label(bust, "FixturePlayerName", string.upper(playerName), UDim2.fromScale(-.35, .68), UDim2.fromScale(1.7, .3), compact and 5 or 7, C.White, Theme.Fonts.Strong, side == "Home" and Enum.TextXAlignment.Left or Enum.TextXAlignment.Right)
+end
+
+local function squadSplitFixture(root: Frame, story: any, data: any, compact: boolean, accent: Color3)
+	local home, away = data.Home or story.Team or {}, data.Away or story.Opponent or {}
+	local homeColor = identityColor(home, "PrimaryColor", C.DiagnosticCyan)
+	local awayColor = identityColor(away, "PrimaryColor", C.Danger)
+	tintPanel(root, "FixtureHomeSquadField", homeColor, UDim2.fromScale(0, 0), UDim2.fromScale(.5, 1), .28)
+	tintPanel(root, "FixtureAwaySquadField", awayColor, UDim2.fromScale(.5, 0), UDim2.fromScale(.5, 1), .28)
+	local divider = Instance.new("Frame")
+	divider.Name = "FixtureSplitDivider"
+	divider.AnchorPoint = Vector2.new(.5, 0)
+	divider.BackgroundColor3 = accent
+	divider.BorderSizePixel = 0
+	divider.Position = UDim2.fromScale(.5, .15)
+	divider.Size = UDim2.fromScale(.004, .7)
+	divider.Parent = root
+	local played, score = fixtureScore(data)
+	fixtureHeader(root, story, data, compact, accent, played)
+	badge(root, home, UDim2.fromScale(.09, .2), UDim2.fromScale(.11, .23))
+	badge(root, away, UDim2.fromScale(.91, .2), UDim2.fromScale(.11, .23))
+	local homePlayers = type(data.HomePlayers) == "table" and data.HomePlayers or { data.HomeStar or teamName(home, "HOME") }
+	local awayPlayers = type(data.AwayPlayers) == "table" and data.AwayPlayers or { data.AwayStar or teamName(away, "AWAY") }
+	for index = 1, math.min(4, #homePlayers) do playerBust(root, tostring(homePlayers[index]), homeColor, .14 + (index - 1) * .09, "Home", compact) end
+	for index = 1, math.min(4, #awayPlayers) do playerBust(root, tostring(awayPlayers[index]), awayColor, .86 - (index - 1) * .09, "Away", compact) end
+	label(root, "FixtureScore", score, UDim2.fromScale(.42, .38), UDim2.fromScale(.16, .2), compact and 13 or 21, C.White, Theme.Fonts.Display, Enum.TextXAlignment.Center)
+	label(root, "FixtureHome", teamName(home, "HOME"), UDim2.fromScale(.03, .75), UDim2.fromScale(.42, .11), compact and 7 or 10, C.White, Theme.Fonts.Display)
+	label(root, "FixtureAway", teamName(away, "AWAY"), UDim2.fromScale(.55, .75), UDim2.fromScale(.42, .11), compact and 7 or 10, C.White, Theme.Fonts.Display, Enum.TextXAlignment.Right)
+end
+
+local function stadiumBand(root: Frame, index: number)
+	local band = Instance.new("Frame")
+	band.Name = "FixtureStadiumBand"
+	band.BackgroundColor3 = index == 1 and C.Silver or C.Raised
+	band.BackgroundTransparency = .77 + index * .045
+	band.BorderSizePixel = 0
+	band.Position = UDim2.fromScale(.08 - index * .025, .4 + index * .075)
+	band.Rotation = index % 2 == 0 and -2 or 2
+	band.Size = UDim2.fromScale(.84 + index * .05, .045)
+	band.Parent = root
+end
+
+local function starDuelFixture(root: Frame, story: any, data: any, compact: boolean, accent: Color3)
+	local home, away = data.Home or story.Team or {}, data.Away or story.Opponent or {}
+	local homeColor = identityColor(home, "PrimaryColor", C.DiagnosticCyan)
+	local awayColor = identityColor(away, "PrimaryColor", C.Danger)
+	local night = Instance.new("Frame")
+	night.Name = "FixtureNightBackdrop"
+	night.BackgroundColor3 = C.Black
+	night.BackgroundTransparency = .08
+	night.BorderSizePixel = 0
+	night.Size = UDim2.fromScale(1, 1)
+	night.Parent = root
+	for index = 1, 4 do stadiumBand(root, index) end
+	tintPanel(root, "FixtureHomeSpotlight", homeColor, UDim2.fromScale(0, 0), UDim2.fromScale(.5, 1), .66)
+	tintPanel(root, "FixtureAwaySpotlight", awayColor, UDim2.fromScale(.5, 0), UDim2.fromScale(.5, 1), .66)
+	local played, score = fixtureScore(data)
+	fixtureHeader(root, story, data, compact, accent, played)
+	badge(root, home, UDim2.fromScale(.42, .39), UDim2.fromScale(.1, .21))
+	badge(root, away, UDim2.fromScale(.58, .39), UDim2.fromScale(.1, .21))
+	playerBust(root, tostring(data.HomeStar or (type(data.HomePlayers) == "table" and data.HomePlayers[1]) or teamName(home, "HOME STAR")), homeColor, .19, "Home", compact)
+	playerBust(root, tostring(data.AwayStar or (type(data.AwayPlayers) == "table" and data.AwayPlayers[1]) or teamName(away, "AWAY STAR")), awayColor, .81, "Away", compact)
+	label(root, "FixtureScore", score, UDim2.fromScale(.43, .48), UDim2.fromScale(.14, .16), compact and 12 or 19, C.White, Theme.Fonts.Display, Enum.TextXAlignment.Center)
+	label(root, "FixtureStarName", string.upper(tostring(data.HomeStar or "HOME STAR")), UDim2.fromScale(.03, .67), UDim2.fromScale(.36, .12), compact and 7 or 10, C.White, Theme.Fonts.Display)
+	label(root, "FixtureStarName", string.upper(tostring(data.AwayStar or "AWAY STAR")), UDim2.fromScale(.61, .67), UDim2.fromScale(.36, .12), compact and 7 or 10, C.White, Theme.Fonts.Display, Enum.TextXAlignment.Right)
+	label(root, "FixtureTeams", teamName(home, "HOME") .. "  /  " .. teamName(away, "AWAY"), UDim2.fromScale(.18, .8), UDim2.fromScale(.64, .08), compact and 6 or 8, C.Silver, Theme.Fonts.Strong, Enum.TextXAlignment.Center)
+end
+
 local function fixture(root: Frame, story: any, compact: boolean, accent: Color3)
 	local data = type(story.GraphicData) == "table" and story.GraphicData or {}
-	local home, away = data.Home or story.Team or {}, data.Away or story.Opponent or {}
-	label(root, "FixtureCompetition", string.upper(tostring(data.Competition or story.Category or "MATCHDAY")), UDim2.fromScale(.05, .04), UDim2.fromScale(.9, .12), compact and 8 or 10, accent, Theme.Fonts.Strong, Enum.TextXAlignment.Center)
-	badge(root, home, UDim2.fromScale(.2, .44), compact and UDim2.fromScale(.25, .5) or UDim2.fromScale(.22, .48))
-	badge(root, away, UDim2.fromScale(.8, .44), compact and UDim2.fromScale(.25, .5) or UDim2.fromScale(.22, .48))
-	local played = data.HomeScore ~= nil and data.AwayScore ~= nil
-	local score = played and (tostring(data.HomeScore) .. "  –  " .. tostring(data.AwayScore)) or "VS"
-	label(root, "FixtureScore", score, UDim2.fromScale(.35, .25), UDim2.fromScale(.3, .28), compact and 17 or 25, C.White, Theme.Fonts.Display, Enum.TextXAlignment.Center)
-	label(root, "FixtureHome", teamName(home, data.HomeName or "HOME"), UDim2.fromScale(.02, .68), UDim2.fromScale(.37, .17), compact and 8 or 10, C.White, Theme.Fonts.Display, Enum.TextXAlignment.Center)
-	label(root, "FixtureAway", teamName(away, data.AwayName or "AWAY"), UDim2.fromScale(.61, .68), UDim2.fromScale(.37, .17), compact and 8 or 10, C.White, Theme.Fonts.Display, Enum.TextXAlignment.Center)
-	label(root, "FixtureMetadata", string.upper(tostring(data.Status or (played and "FULL TIME" or "UPCOMING"))) .. "  •  " .. string.upper(tostring(data.DateLabel or ("DAY " .. tostring(story.Day or "–")))), UDim2.fromScale(.08, .86), UDim2.fromScale(.84, .1), compact and 7 or 8, C.Silver, Theme.Fonts.Strong, Enum.TextXAlignment.Center)
+	local variant = fixtureVariant(story, data)
+	root:SetAttribute("VTRFixtureDesignVariant", variant)
+	if variant == "SquadSplit" then squadSplitFixture(root, story, data, compact, accent)
+	elseif variant == "StarDuel" then starDuelFixture(root, story, data, compact, accent)
+	else crestClashFixture(root, story, data, compact, accent) end
 end
 
 local function transfer(root: Frame, story: any, compact: boolean, accent: Color3)
