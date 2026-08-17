@@ -1,6 +1,7 @@
 --!strict
 local ReplicatedStorage=game:GetService("ReplicatedStorage")
 local TweenService=game:GetService("TweenService")
+local RunService=game:GetService("RunService")
 local Theme=require(ReplicatedStorage.VTR.Shared.Theme)
 local Visual=require(script.Parent.ClubVisualComponents)
 local Button=require(script.Parent.Button)
@@ -9,10 +10,25 @@ local MODES={"SINGLE","SELECTED","POSITION","FIRST TEAM"}
 local POSITIONS={"GK","DEF","MID","ATT"}
 local DURATIONS={2,4,8,12}
 
+local function timestamp():number return DateTime.now().UnixTimestampMillis/1000 end
+
+local function timeRemaining(seconds:number):string
+	local remaining=math.max(0,math.ceil(seconds))
+	local hours=math.floor(remaining/3600)
+	local minutes=math.floor(remaining%3600/60)
+	local secs=remaining%60
+	if hours>0 then return string.format("%dH %02dM %02dS",hours,minutes,secs)end
+	if minutes>0 then return string.format("%dM %02dS",minutes,secs)end
+	return string.format("%dS",secs)
+end
+
 function Workspace.new(parent:Instance,props:any):Frame
 	local mobile=props.Mobile==true
 	local root=Instance.new("Frame");root.Name="TrainingGroundWorkspace";root.BackgroundColor3=Color3.fromRGB(13,43,27);root.BorderSizePixel=0;root.Size=UDim2.new(1,0,0,mobile and 1180 or 700);root.ClipsDescendants=true;root.Parent=parent
 	local selectedCoach=(props.Staff or{})[1];local modeIndex=4;local positionIndex=1;local durationIndex=2;local intensity="Normal";local selected:{[string]:boolean}={}
+	local progressConnection:RBXScriptConnection?=nil
+	local function stopProgress()if progressConnection then progressConnection:Disconnect();progressConnection=nil end end
+	root.Destroying:Connect(stopProgress)
 	local function playerPosition(player:any):string local value=string.upper(tostring(player.Position or""));if value=="GK"then return"GK"elseif table.find({"LB","CB","RB","LWB","RWB"},value)then return"DEF"elseif table.find({"CDM","CM","CAM","LM","RM"},value)then return"MID"else return"ATT"end end
 	local function targetIds():any
 		local result={};for _,player in props.Players or{}do local id=tostring(player.CardInstanceId or"");local include=MODES[modeIndex]=="FIRST TEAM"or MODES[modeIndex]=="POSITION"and playerPosition(player)==POSITIONS[positionIndex]or(MODES[modeIndex]=="SINGLE"or MODES[modeIndex]=="SELECTED")and selected[id];if include and id~=""then table.insert(result,id)end end
@@ -21,6 +37,7 @@ function Workspace.new(parent:Instance,props:any):Frame
 	end
 	local render:()->()
 	render=function()
+		stopProgress()
 		for _,child in root:GetChildren()do child:Destroy()end
 		local corner=Instance.new("UICorner");corner.CornerRadius=UDim.new(0,12);corner.Parent=root
 		Visual.Label(root,"TRAINING CENTRE",UDim2.fromOffset(20,14),UDim2.new(1,-40,0,30),20,Theme.Colors.White,Theme.Fonts.Display)
@@ -47,12 +64,38 @@ function Workspace.new(parent:Instance,props:any):Frame
 		local progress=Visual.TicketSurface(root,mobile and UDim2.new(1,-36,0,174)or UDim2.new(.62,-26,0,174),Theme.Colors.Warning);progress.Position=mobile and UDim2.fromOffset(18,800)or UDim2.fromOffset(18,486);progress.Name="TrainingProgressSection"
 		Visual.Label(progress,"ACTIVE / RECENT SESSION",UDim2.fromOffset(16,12),UDim2.new(1,-32,0,22),12,Theme.Colors.White,Theme.Fonts.Display)
 		if current then
-			local pct=math.floor((tonumber(current.Progress)or(current.Processed and 1 or 0))*100)
 			Visual.Label(progress,tostring(current.CoachName or current.CoachId).."  •  "..tostring(current.Focus).."  •  "..tostring(#(current.PlayerIds or{})).." PLAYERS",UDim2.fromOffset(16,40),UDim2.new(1,-32,0,18),8,Theme.Colors.Silver,Theme.Fonts.Strong)
-			local track=Instance.new("Frame");track.BackgroundColor3=Color3.fromRGB(45,66,54);track.BorderSizePixel=0;track.Position=UDim2.fromOffset(16,71);track.Size=UDim2.new(1,-32,0,18);track.Parent=progress
-			local fill=Instance.new("Frame");fill.BackgroundColor3=Theme.Colors.Electric;fill.BorderSizePixel=0;fill.Size=UDim2.new(math.clamp(pct/100,0,1),0,1,0);fill.Parent=track
+			local track=Instance.new("Frame");track.Name="TrainingProgressTrack";track.BackgroundColor3=Color3.fromRGB(45,66,54);track.BorderSizePixel=0;track.Position=UDim2.fromOffset(16,71);track.Size=UDim2.new(1,-32,0,18);track.ClipsDescendants=true;track.Parent=progress
+			local trackCorner=Instance.new("UICorner");trackCorner.CornerRadius=UDim.new(1,0);trackCorner.Parent=track
+			local fill=Instance.new("Frame");fill.Name="TrainingProgressFill";fill.BackgroundColor3=Theme.Colors.Electric;fill.BorderSizePixel=0;fill.Size=UDim2.new(0,0,1,0);fill.ZIndex=2;fill.Parent=track
+			local fillCorner=Instance.new("UICorner");fillCorner.CornerRadius=UDim.new(1,0);fillCorner.Parent=fill
+			local percent=Visual.Label(track,"0%",UDim2.new(),UDim2.fromScale(1,1),8,Theme.Colors.White,Theme.Fonts.Strong);percent.Name="TrainingProgressPercent";percent.TextXAlignment=Enum.TextXAlignment.Center;percent.TextYAlignment=Enum.TextYAlignment.Center;percent.ZIndex=3
+			local status=Visual.Label(progress,"",UDim2.fromOffset(16,101),UDim2.new(1,-32,0,18),8,current.Processed and Theme.Colors.Electric or Theme.Colors.Warning,Theme.Fonts.Strong);status.Name="TrainingTimeRemaining"
+			local started=tonumber(current.StartedAt)
+			local finishes=tonumber(current.CompletesAt)
+			local fallbackProgress=math.clamp(tonumber(current.Progress)or(current.Processed and 1 or 0),0,1)
+			local completionRefreshRequested=false
+			local function updateProgress()
+				if not root.Parent then stopProgress();return end
+				local now=timestamp()
+				local ratio=fallbackProgress
+				if started and finishes and finishes>started then ratio=math.clamp((now-started)/(finishes-started),0,1)end
+				if current.Processed then ratio=1 end
+				local pct=math.floor(ratio*100+.5)
+				fill.Size=UDim2.new(ratio,0,1,0)
+				percent.Text=tostring(pct).."%"
+				if current.Processed then
+					status.Text="SESSION COMPLETE  •  "..tostring(#(current.Results or{})).." PLAYER REPORTS"
+				elseif finishes and now<finishes then
+					status.Text=timeRemaining(finishes-now).." REMAINING  •  "..tostring(pct).."% COMPLETE"
+				else
+					status.Text="SESSION FINISHED  •  LOADING PLAYER REPORTS"
+					if not completionRefreshRequested and props.OnRefresh then completionRefreshRequested=true;task.defer(props.OnRefresh)end
+				end
+			end
+			updateProgress()
+			if not current.Processed then progressConnection=RunService.Heartbeat:Connect(updateProgress)end
 			if current.Processed then TweenService:Create(fill,TweenInfo.new(.7,Enum.EasingStyle.Quint),{BackgroundColor3=Theme.Colors.White}):Play() end
-			Visual.Label(progress,current.Processed and("SESSION COMPLETE  •  "..tostring(#(current.Results or{})).." PLAYER REPORTS")or(tostring(pct).."% COMPLETE  •  FINISHES ONLINE OR OFFLINE"),UDim2.fromOffset(16,101),UDim2.new(1,-32,0,18),8,current.Processed and Theme.Colors.Electric or Theme.Colors.Warning,Theme.Fonts.Strong)
 			local first=current.Results and current.Results[1];if first then Visual.Label(progress,"IMPROVED  "..tostring(first.Name).."  •  "..tostring(first.Stat).." +"..tostring(first.Gain),UDim2.fromOffset(16,130),UDim2.new(1,-32,0,18),9,Theme.Colors.Electric,Theme.Fonts.Display)end
 		else Visual.Label(progress,"NO TRAINING SESSION HAS BEEN SCHEDULED.",UDim2.fromOffset(16,70),UDim2.new(1,-32,0,24),9,Theme.Colors.Muted,Theme.Fonts.Strong)end
 		local recovery=Visual.TicketSurface(root,mobile and UDim2.new(1,-36,0,174)or UDim2.new(.38,-10,0,174),Theme.Colors.Electric);recovery.Position=mobile and UDim2.fromOffset(18,990)or UDim2.new(.62,4,0,486)

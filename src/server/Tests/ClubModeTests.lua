@@ -205,6 +205,9 @@ function Tests.Run(): any
 		local day = value.ClubMode.ClubCalendar.CurrentDay + 1
 		local scheduled = value.ClubMode.TrainingSchedule[tostring(day)]
 		expect(scheduled.Intensity == "High" and scheduled.DurationHours == 8 and scheduled.AssignmentMode == "Single", "Training controls did not reach the persisted session")
+		expect(scheduled.CompletesAt-scheduled.StartedAt==8*3600,"Training session does not expose its real completion time")
+		Coaches.ProcessRealtime(value,scheduled.StartedAt+4*3600)
+		expect(scheduled.Progress>=.49 and scheduled.Progress<=.51 and scheduled.Processed~=true,"Training progress is not derived from elapsed time")
 		Coaches.ProcessDay(value, day)
 		Coaches.ProcessDay(value, day)
 		expect(value.ClubMode.TrainingProcessingLedger[tostring(day)] == true, "Training did not record its processing ledger")

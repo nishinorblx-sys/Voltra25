@@ -161,7 +161,7 @@ function Shell.new(context:any):Frame
 	local function renderTraining(parent:Instance)
 		local management=state.Management;local coaching=management.Coaching or{}
 		CoachMarketWorkspace.new(parent,{Coaching=coaching,Mobile=mobile(),OnHire=function(coach:any,payment:string)perform(function()return service:HireCoach(coach.CoachId,payment)end)end})
-		TrainingGroundWorkspace.new(parent,{Staff=coaching.Staff,Players=management.OfficialSquad.Players,Sessions=coaching.Sessions,Mobile=mobile(),FitnessRecoveryCount=management.UtilityInventory and management.UtilityInventory.fitness_recovery or 0,OnSchedule=function(coach:any,ids:any,options:any)perform(function()return service:ScheduleTraining(coach.CoachId,coach.Specialisation,tostring(options.Intensity or"Normal"),ids,options)end)end,OnRest=function(cardId:string)perform(function()return service:UseClubUtility("fitness_recovery",cardId)end)end})
+		TrainingGroundWorkspace.new(parent,{Staff=coaching.Staff,Players=management.OfficialSquad.Players,Sessions=coaching.Sessions,Mobile=mobile(),FitnessRecoveryCount=management.UtilityInventory and management.UtilityInventory.fitness_recovery or 0,OnSchedule=function(coach:any,ids:any,options:any)perform(function()return service:ScheduleTraining(coach.CoachId,coach.Specialisation,tostring(options.Intensity or"Normal"),ids,options)end)end,OnRest=function(cardId:string)perform(function()return service:UseClubUtility("fitness_recovery",cardId)end)end,OnRefresh=refresh})
 	end
 	local function renderSquad(parent:Instance)
 		if selectedId and playerData then

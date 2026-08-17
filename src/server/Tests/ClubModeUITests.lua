@@ -233,6 +233,18 @@ function Tests.Run():any
 		expect(first~=nil and second~=nil and first.AbsoluteSize.X>0 and first.AbsoluteSize.Y>0 and second.AbsolutePosition.X>first.AbsolutePosition.X,"Desktop coach shortlist grid collapsed or overlapped")
 		screen:Destroy()
 	end)
+	test("training session shows a live countdown and loading progress bar",function()
+		local screen=Instance.new("ScreenGui");screen.Name="TrainingProgressUITest";screen.IgnoreGuiInset=true;screen.Parent=CoreGui
+		local host=Instance.new("Frame");host.BackgroundTransparency=1;host.Size=UDim2.fromOffset(1200,760);host.Parent=screen
+		local player=fakeState().Management.OfficialSquad.Players[1];local now=os.time()
+		local session={SessionId="ui-training",CoachId="ui-coach",CoachName="TEST COACH",Focus="Passing",PlayerIds={player.CardInstanceId},StartedAt=now-2,CompletesAt=now+2,Progress=.5,Processed=false}
+		local view=require(StarterPlayer.StarterPlayerScripts.VTRClient.Components.TrainingGroundWorkspace).new(host,{Staff={},Players={player},Sessions={session},FitnessRecoveryCount=0,Mobile=false,OnSchedule=function()end,OnRest=function()end,OnRefresh=function()end});task.wait()
+		local fill=view:FindFirstChild("TrainingProgressFill",true);local status=view:FindFirstChild("TrainingTimeRemaining",true);local percent=view:FindFirstChild("TrainingProgressPercent",true)
+		expect(fill~=nil and status~=nil and percent~=nil,"Training progress controls are missing")
+		expect(status:IsA("TextLabel")and string.find(status.Text,"REMAINING",1,true)~=nil and string.find(status.Text,"ONLINE OR OFFLINE",1,true)==nil,"Training session does not show its countdown time")
+		local before=fill.Size.X.Scale;task.wait(.2);expect(fill.Size.X.Scale>before,"Training progress bar does not advance while the session is active")
+		screen:Destroy()
+	end)
 	test("player messages use chat bubbles avatars and spaced quick replies",function()
 		local screen=Instance.new("ScreenGui");screen.Name="PlayerMessagesUITest";screen.IgnoreGuiInset=true;screen.Parent=CoreGui
 		local host=Instance.new("Frame");host.BackgroundTransparency=1;host.Size=UDim2.fromOffset(1100,1400);host.Parent=screen
