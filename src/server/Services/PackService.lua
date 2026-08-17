@@ -26,6 +26,39 @@ local cardTypeAliases = {
 	Champion = "Electrum",
 }
 
+local CLUB_ITEMS = {
+	{Id="stamina_boost",Name="SECOND WIND",Type="Stamina",Utility="fitness_recovery"},
+	{Id="training_point",Name="TRAINING CREDIT CHIP",Type="Training",Utility="training_point"},
+	{Id="finisher_boost",Name="FINISHER BOOST",Type="Boost",Booster="finisher"},
+	{Id="playmaker_boost",Name="PLAYMAKER BOOST",Type="Boost",Booster="playmaker"},
+	{Id="contract_card",Name="CONTRACT EXTENSION",Type="Contract",Utility="contract_card"},
+	{Id="morale_boost",Name="DRESSING ROOM LIFT",Type="Morale",Utility="morale_boost"},
+}
+
+local function grantClubItems(profile:any,definition:any):any
+	local granted={}
+	local count=math.max(0,math.floor(tonumber(definition.BonusItemCount)or 0))
+	if count==0 then return granted end
+	profile.Inventory=type(profile.Inventory)=="table"and profile.Inventory or{Items={}}
+	profile.Inventory.Items=type(profile.Inventory.Items)=="table"and profile.Inventory.Items or{}
+	local management=profile.CampaignProgress and profile.CampaignProgress.Management
+	for index=1,count do
+		local item=CLUB_ITEMS[((index+#profile.PlayerCardInventory+#tostring(definition.Id))%#CLUB_ITEMS)+1]
+		local existing=nil;for _,ownedItem in profile.Inventory.Items do if ownedItem.Kind=="Consumable"and ownedItem.Id==item.Id then existing=ownedItem break end end
+		if existing then existing.Quantity=(tonumber(existing.Quantity)or 0)+1 else table.insert(profile.Inventory.Items,{Id=item.Id,Kind="Consumable",Quantity=1,AcquiredAt=os.time()})end
+		if management then
+			management.Utilities=type(management.Utilities)=="table"and management.Utilities or{}
+			management.Boosters=type(management.Boosters)=="table"and management.Boosters or{}
+			management.ClubItemSyncLedger=type(management.ClubItemSyncLedger)=="table"and management.ClubItemSyncLedger or{}
+			if item.Utility then management.Utilities[item.Utility]=(tonumber(management.Utilities[item.Utility])or 0)+1 end
+			if item.Booster then management.Boosters[item.Booster]=(tonumber(management.Boosters[item.Booster])or 0)+1 end
+			management.ClubItemSyncLedger[item.Id]=tonumber(existing and existing.Quantity)or 1
+		end
+		table.insert(granted,{Id=item.Id,Name=item.Name,Type=item.Type,Quantity=1,IsClubItem=true})
+	end
+	return granted
+end
+
 local function cardTypeCandidates(cardType: string?): { string }
 	if type(cardType) ~= "string" or cardType == "" or cardType == "Base" then return {} end
 	local result = { cardType }
@@ -262,6 +295,7 @@ function PackService:GetClientData(player: Player): any?
 					cardCount = definition.CardCount,
 					odds = table.clone(definition.Odds or {}),
 					guaranteedMinRarity = definition.GuaranteedMinRarity,
+					bonusItemCount = definition.BonusItemCount or 0,
 					status = "unopened",
 					purchasedAt = owned.purchasedAt,
 					openedAt = 0,
@@ -343,6 +377,7 @@ function PackService:Open(player: Player, packInstanceId: string): (boolean, { a
 	owned.status = "opened";owned.Status = "opened";owned.openedAt = os.time();owned.Count = 0
 	vtrNormalizeNewPackCards(profile, previousCardCount + 1)
 	stampQuickSellMetadata(profile,owned,definition,newCards,reveals)
+	local clubItems=grantClubItems(profile,definition);reveals[1].PackClubItems=clubItems;owned.clubItems=clubItems
 	local best=reveals[1];for _,card in reveals do if (card.Rating or card.overall or 0)>(best.Rating or best.overall or 0) then best=card end end
 	local packRating=math.floor(tonumber(best.Rating or best.overall)or 0)
 	owned.bestPull={cardInstanceId=best.cardInstanceId or best.Id,playerId=best.playerId or best.PlayerId,name=best.Name or best.displayName,rating=packRating,position=best.Position or best.bestPosition,rarity=best.Rarity or best.rarity,cardType=best.CardType or best.cardType}
@@ -359,8 +394,9 @@ function PackService:OpenAll(player: Player, packId: string): (boolean, { any } 
 	local profile=self.Profiles:GetProfile(player);if not profile then return false,"Profile unavailable.",0 end
 	local instanceIds={};for _,pack in profile.PackInventory do if (pack.packId or pack.Id)==packId and (pack.status or pack.Status)=="unopened" then table.insert(instanceIds,pack.packInstanceId or pack.PackInstanceId) end end
 	if #instanceIds<2 then return false,"Open All requires at least two unopened packs of this type.",0 end
-	local reveals={};local openedCount=0
-	for _,instanceId in instanceIds do self.LastOpen[player]=0;local opened,result=self:Open(player,instanceId);if not opened then return false,result,openedCount end;openedCount+=1;for _,card in result::any do table.insert(reveals,card) end end
+	local reveals={};local allClubItems={};local openedCount=0
+	for _,instanceId in instanceIds do self.LastOpen[player]=0;local opened,result=self:Open(player,instanceId);if not opened then return false,result,openedCount end;openedCount+=1;for _,card in result::any do table.insert(reveals,card) end;for _,item in ((result::any)[1]and(result::any)[1].PackClubItems)or{}do table.insert(allClubItems,item)end end
+	if reveals[1]then reveals[1].PackClubItems=allClubItems end
 	return true,reveals,openedCount
 end
 

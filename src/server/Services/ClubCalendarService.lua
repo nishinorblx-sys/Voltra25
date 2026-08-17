@@ -9,15 +9,15 @@ local Service = {}
 
 local SETUP_TASKS = {
 	[1] = {
-		{ Id = "board_welcome", Title = "Board welcome", Kind = "Acknowledge", Navigate = "HQ", Anchor = "SeasonPreparationStrip" },
+		{ Id = "board_welcome", Title = "Board welcome", Kind = "Acknowledge", Navigate = "HOME", Anchor = "SeasonPreparationStrip" },
 		{ Id = "choose_league", Title = "Choose league", Kind = "League", Navigate = "CLUB", Anchor = "LeagueSelectionSection" },
-		{ Id = "review_expectations", Title = "Review expectations", Kind = "Acknowledge", Navigate = "CLUB", Anchor = "BoardBriefingSection" },
-		{ Id = "review_budget", Title = "Review budget", Kind = "Acknowledge", Navigate = "CLUB", Anchor = "BoardBriefingSection" },
+		{ Id = "review_expectations", Title = "Review expectations", Kind = "Acknowledge", Navigate = "EXPECTATIONS", Anchor = "BoardExpectationsSection" },
+		{ Id = "review_budget", Title = "Review budget", Kind = "Acknowledge", Navigate = "FINANCES", Anchor = "ClubFinancesSection" },
 	},
 	[2] = {
-		{ Id = "coach_shortlist", Title = "Coach shortlist", Kind = "Acknowledge", Navigate = "CLUB", Anchor = "CoachingStaffSection" },
-		{ Id = "hire_coach", Title = "Hire a coach", Kind = "Coach", Navigate = "CLUB", Anchor = "CoachingStaffSection" },
-		{ Id = "training_identity", Title = "Set training identity", Kind = "Acknowledge", Navigate = "CLUB", Anchor = "TrainingGroundWorkspace" },
+		{ Id = "coach_shortlist", Title = "Coach shortlist", Kind = "Acknowledge", Navigate = "TRAINING", Anchor = "CoachingStaffSection" },
+		{ Id = "hire_coach", Title = "Hire a coach", Kind = "Coach", Navigate = "TRAINING", Anchor = "CoachingStaffSection" },
+		{ Id = "training_identity", Title = "Set training identity", Kind = "Acknowledge", Navigate = "TRAINING", Anchor = "TrainingGroundWorkspace" },
 	},
 	[3] = {
 		{ Id = "register_official_squad", Title = "Register official 22", Kind = "OfficialSquad", Navigate = "SQUAD", Anchor = "OfficialSquadWorkspace" },
@@ -31,7 +31,7 @@ local SETUP_TASKS = {
 		{ Id = "review_transfer_needs", Title = "Review transfer needs", Kind = "Acknowledge", Navigate = "MARKET", Anchor = "ScoutingNetworkSection" },
 	},
 	[5] = {
-		{ Id = "set_training", Title = "Set training", Kind = "Training", Navigate = "CLUB", Anchor = "TrainingGroundWorkspace" },
+		{ Id = "set_training", Title = "Set training", Kind = "Training", Navigate = "TRAINING", Anchor = "TrainingGroundWorkspace" },
 		{ Id = "message_players", Title = "Message players", Kind = "Conversation", Navigate = "SQUAD", Anchor = "OfficialSquadWorkspace" },
 		{ Id = "review_academy", Title = "Review academy", Kind = "Acknowledge", Navigate = "CLUB", Anchor = "AcademyReportSection" },
 	},

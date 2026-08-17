@@ -46,9 +46,9 @@ local function stroke(parent: Instance, color: Color3, transparency: number)
 	value.Parent = parent
 end
 
-local function normalize(input: any): (any, boolean)
-	if type(input) == "table" and type(input.Stories) == "table" then return input.Stories, input.Mobile == true end
-	return type(input) == "table" and input or {}, false
+local function normalize(input: any): (any, boolean, any)
+	if type(input) == "table" and type(input.Stories) == "table" then return input.Stories, input.Mobile == true, input.OnUpvote end
+	return type(input) == "table" and input or {}, false, nil
 end
 
 local function scopeOf(story: any): string
@@ -85,7 +85,7 @@ local function countScope(stories: any, scope: string): number
 	return count
 end
 
-local function openArticle(root: Frame, story: any)
+local function openArticle(root: Frame, story: any, onUpvote: any)
 	local previous = root:FindFirstChild("NewsStoryDetail")
 	if previous then previous:Destroy() end
 
@@ -130,32 +130,53 @@ local function openArticle(root: Frame, story: any)
 	gradient.Parent = shade
 
 	local scope = scopeOf(story)
-	local category = label(panel, "ArticleCategory", scope:upper() .. "  /  " .. string.upper(tostring(story.Category or "NEWS")), UDim2.fromOffset(22, 318), UDim2.new(1, -44, 0, 18), 10, SCOPE_COLORS[scope], Theme.Fonts.Strong)
-	category.ZIndex = 83
-	local headline = label(panel, "ArticleHeadline", string.upper(tostring(story.Headline or titleOf(story))), UDim2.fromOffset(22, 344), UDim2.new(1, -44, 0, 64), 22, C.White, Theme.Fonts.Display)
-	headline.TextWrapped = true
-	headline.ZIndex = 83
-	local meta = label(panel, "ArticleMetadata", string.upper(tostring(story.Reporter or "VOLTRA NEWSROOM")) .. "  •  " .. string.upper(tostring(story.Format or "BULLETIN")) .. "  •  DAY " .. tostring(story.Day or "–") .. "  •  VERIFIED SAVE REPORT", UDim2.fromOffset(22, 416), UDim2.new(1, -44, 0, 18), 9, C.Muted, Theme.Fonts.Strong)
-	meta.ZIndex = 83
-	local summary = label(panel, "ArticleSummary", tostring(story.Summary or ""), UDim2.fromOffset(22, 450), UDim2.new(1, -44, 0, 42), 13, C.White, Theme.Fonts.Strong)
-	summary.TextWrapped = true
-	summary.ZIndex = 83
-	local detailY = 506
-	if story.Quote then
-		local quote = label(panel, "ArticleQuote", "“" .. tostring(story.Quote) .. "”", UDim2.fromOffset(22, 500), UDim2.new(1, -44, 0, 50), 14, SCOPE_COLORS[scope], Theme.Fonts.Strong)
-		quote.TextWrapped = true
-		quote.ZIndex = 83
-		detailY = 560
+	local article = Instance.new("ScrollingFrame")
+	article.Name = "ArticleBody"
+	article.BackgroundColor3 = C.Carbon
+	article.BorderSizePixel = 0
+	article.Position = UDim2.fromOffset(0, 300)
+	article.Size = UDim2.new(1, 0, 1, -300)
+	article.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	article.CanvasSize = UDim2.new()
+	article.ScrollBarThickness = 4
+	article.ScrollBarImageColor3 = SCOPE_COLORS[scope]
+	article.ZIndex = 83
+	article.Parent = panel
+	local body = Instance.new("Frame")
+	body.Name = "ArticleComposition"
+	body.BackgroundTransparency = 1
+	body.Size = UDim2.new(1, -16, 0, 0)
+	body.AutomaticSize = Enum.AutomaticSize.Y
+	body.Parent = article
+	local layout = Instance.new("UIListLayout") layout.Padding = UDim.new(0, 12) layout.Parent = body
+	local padding = Instance.new("UIPadding") padding.PaddingLeft = UDim.new(0, 22) padding.PaddingRight = UDim.new(0, 22) padding.PaddingTop = UDim.new(0, 18) padding.PaddingBottom = UDim.new(0, 28) padding.Parent = body
+	local function block(name: string, value: string, height: number, size: number, color: Color3, font: Enum.Font): TextLabel
+		local item=label(body,name,value,UDim2.new(),UDim2.new(1,0,0,height),size,color,font);item.TextWrapped=true;item.AutomaticSize=Enum.AutomaticSize.Y;item.ZIndex=84;return item
 	end
-	local detail = label(panel, "ArticleDetail", tostring(story.Detail or story.Summary or "No further detail is available."), UDim2.fromOffset(22, detailY), UDim2.new(1, -44, 1, -detailY - 20), 12, C.Silver, Theme.Fonts.Body)
-	detail.TextWrapped = true
-	detail.ZIndex = 83
+	block("ArticleCategory",scope:upper() .. "  /  " .. string.upper(tostring(story.Category or "NEWS")),18,10,SCOPE_COLORS[scope],Theme.Fonts.Strong)
+	block("ArticleHeadline",string.upper(tostring(story.Headline or titleOf(story))),58,22,C.White,Theme.Fonts.Display)
+	block("ArticleMetadata",string.upper(tostring(story.Reporter or "VOLTRA NEWSROOM")) .. "  •  " .. string.upper(tostring(story.Format or "BULLETIN")) .. "  •  DAY " .. tostring(story.Day or "–") .. "  •  " .. tostring(story.Reliability or 100) .. "% VERIFIED",18,9,C.Muted,Theme.Fonts.Strong)
+	block("ArticleSummary",tostring(story.Summary or ""),42,14,C.White,Theme.Fonts.Strong)
+	if story.Quote then block("ArticleQuote","“" .. tostring(story.Quote) .. "”",46,15,SCOPE_COLORS[scope],Theme.Fonts.Strong) end
+	local sections=type(story.ArticleSections)=="table"and story.ArticleSections or{{Heading="FULL REPORT",Body=tostring(story.Detail or story.Summary or "No further detail is available.")}}
+	for index,section in sections do
+		local sectionFrame=Instance.new("Frame");sectionFrame.Name="ArticleSection"..tostring(index);sectionFrame.BackgroundColor3=index%2==0 and C.Graphite or C.Black;sectionFrame.BackgroundTransparency=.28;sectionFrame.BorderSizePixel=0;sectionFrame.Size=UDim2.new(1,0,0,118);sectionFrame.AutomaticSize=Enum.AutomaticSize.Y;sectionFrame.ZIndex=84;sectionFrame.Parent=body;round(sectionFrame,10);stroke(sectionFrame,SCOPE_COLORS[scope],.74)
+		local sectionLayout=Instance.new("UIListLayout");sectionLayout.Padding=UDim.new(0,8);sectionLayout.Parent=sectionFrame
+		local sectionPadding=Instance.new("UIPadding");sectionPadding.PaddingLeft=UDim.new(0,16);sectionPadding.PaddingRight=UDim.new(0,16);sectionPadding.PaddingTop=UDim.new(0,13);sectionPadding.PaddingBottom=UDim.new(0,14);sectionPadding.Parent=sectionFrame
+		local heading=label(sectionFrame,"SectionHeading",string.upper(tostring(section.Heading or "ANALYSIS")),UDim2.new(),UDim2.new(1,0,0,20),10,SCOPE_COLORS[scope],Theme.Fonts.Strong);heading.ZIndex=85
+		local paragraph=label(sectionFrame,index==1 and "ArticleDetail" or "SectionBody",tostring(section.Body or ""),UDim2.new(),UDim2.new(1,0,0,70),12,C.Silver,Theme.Fonts.Body);paragraph.TextWrapped=true;paragraph.AutomaticSize=Enum.AutomaticSize.Y;paragraph.ZIndex=85
+	end
 
 	local close = Button.new({Text = "CLOSE ARTICLE", Variant = "Secondary", Size = UDim2.fromOffset(150, 38), RunImmediately = true, OnActivated = function() overlay:Destroy() end})
 	close.Name = "CloseNewsArticleButton"
 	close.Position = UDim2.new(1, -170, 0, 18)
 	close.ZIndex = 90
 	close.Parent = panel
+	local upvote = Button.new({Text = story.HasUpvoted and ("UPVOTED  •  " .. tostring(story.Upvotes or 0)) or ("▲  UPVOTE  •  " .. tostring(story.Upvotes or 0)), Variant = story.HasUpvoted and "Secondary" or "Primary", Size = UDim2.fromOffset(150, 38), RunImmediately = true, OnActivated = function() if not story.HasUpvoted and onUpvote then onUpvote(story) end end})
+	upvote.Name = "UpvoteNewsArticleButton"
+	upvote.Position = UDim2.new(1, -330, 0, 18)
+	upvote.ZIndex = 90
+	upvote.Parent = panel
 
 	local scale = Instance.new("UIScale")
 	scale.Scale = UIMotionService.IsReduced() and 1 or .97
@@ -235,7 +256,7 @@ local function storyCard(parent: Instance, story: any, index: number, position: 
 end
 
 function Workspace.new(parent: Instance, input: any): Frame
-	local stories, mobile = normalize(input)
+	local stories, mobile, onUpvote = normalize(input)
 	local root = Instance.new("Frame")
 	root.Name = "WorldNewsWorkspace"
 	root.BackgroundColor3 = C.Carbon
@@ -293,21 +314,21 @@ function Workspace.new(parent: Instance, input: any): Frame
 		if mobile then
 			local y = 0
 			for index, story in visible do
-				storyCard(board, story, index, UDim2.fromOffset(0, y), UDim2.new(1, -8, 0, index == 1 and 260 or 190), index == 1, function(value) openArticle(root, value) end)
+				storyCard(board, story, index, UDim2.fromOffset(0, y), UDim2.new(1, -8, 0, index == 1 and 260 or 190), index == 1, function(value) openArticle(root, value, onUpvote) end)
 				y += index == 1 and 272 or 202
 			end
 			board.CanvasSize = UDim2.fromOffset(0, y)
 		else
 			local gap = 12
-			storyCard(board, visible[1], 1, UDim2.fromOffset(0, 0), UDim2.new(.64, -gap / 2, 0, 286), true, function(value) openArticle(root, value) end)
-			if visible[2] then storyCard(board, visible[2], 2, UDim2.new(.64, gap / 2, 0, 0), UDim2.new(.36, -gap / 2 - 5, 0, 137), false, function(value) openArticle(root, value) end) end
-			if visible[3] then storyCard(board, visible[3], 3, UDim2.new(.64, gap / 2, 0, 149), UDim2.new(.36, -gap / 2 - 5, 0, 137), false, function(value) openArticle(root, value) end) end
+			storyCard(board, visible[1], 1, UDim2.fromOffset(0, 0), UDim2.new(.64, -gap / 2, 0, 286), true, function(value) openArticle(root, value, onUpvote) end)
+			if visible[2] then storyCard(board, visible[2], 2, UDim2.new(.64, gap / 2, 0, 0), UDim2.new(.36, -gap / 2 - 5, 0, 137), false, function(value) openArticle(root, value, onUpvote) end) end
+			if visible[3] then storyCard(board, visible[3], 3, UDim2.new(.64, gap / 2, 0, 149), UDim2.new(.36, -gap / 2 - 5, 0, 137), false, function(value) openArticle(root, value, onUpvote) end) end
 			local remaining = math.max(0, #visible - 3)
 			for offset = 1, remaining do
 				local index = offset + 3
 				local column = (offset - 1) % 3
 				local row = math.floor((offset - 1) / 3)
-				storyCard(board, visible[index], index, UDim2.new(column / 3, column * gap / 3, 0, 300 + row * 202), UDim2.new(1 / 3, -8, 0, 190), false, function(value) openArticle(root, value) end)
+				storyCard(board, visible[index], index, UDim2.new(column / 3, column * gap / 3, 0, 300 + row * 202), UDim2.new(1 / 3, -8, 0, 190), false, function(value) openArticle(root, value, onUpvote) end)
 			end
 			local rows = math.ceil(remaining / 3)
 			board.CanvasSize = UDim2.fromOffset(0, 300 + math.max(1, rows) * 202)

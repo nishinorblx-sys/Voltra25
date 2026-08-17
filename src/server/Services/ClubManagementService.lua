@@ -88,11 +88,11 @@ end
 
 local function defaultManagement(): any
 	return {
-		Version = 1, LeagueId = "england", Matchweek = 1, TrainingActions = 2, MaximumTrainingActions = 2,
+		Version = 2, LeagueId = "england", Matchweek = 1, TrainingActions = 2, MaximumTrainingActions = 2,
 		TacticalFamiliarity = 72, ChemistryBoostFixtures = 0, Utilities = { contract_card = 2, fitness_recovery = 2, morale_boost = 1, training_point = 1, tactical_token = 1, chemistry_link = 1 },
 		Boosters = { finisher = 1, engine = 1, playmaker = 1, anchor = 1, pace = 1 },
-		Finance = { MatchIncome = 0, PrizeMoney = 0, ContractSpend = 0, TrainingSpend = 0, TransferProfit = 0, FacilityExpenses = 0 },
-		News = {}, Events = {}, ResultLedger = {}, PostMatch = nil, SelectedTraining = "Tactical",
+		Finance = { StartingBalance = 0, Sponsors = 0, StadiumTickets = 0, FanRevenue = 0, MatchIncome = 0, WinBonuses = 0, CompetitionRewards = 0, TrophyRewards = 0, PrizeMoney = 0, ContractSpend = 0, TrainingSpend = 0, CoachSpend = 0, WageSpend = 0, TransferSpend = 0, TransferProfit = 0, FacilityExpenses = 0, History = {} },
+		News = {}, Events = {}, ResultLedger = {}, PostMatch = nil, SelectedTraining = "Tactical", ClubItemSyncLedger = {},
 	}
 end
 
@@ -103,7 +103,7 @@ function Service.Normalize(profile: any): any
 	profile.CampaignProgress.Management = management
 	local template = defaultManagement()
 	for key, value in template do if management[key] == nil then management[key] = copy(value) end end
-	management.Version = 1
+	management.Version = 2
 	management.Matchweek = clampInteger(management.Matchweek, 1, 9999)
 	management.MaximumTrainingActions = clampInteger(management.MaximumTrainingActions, 2, 5)
 	management.TrainingActions = clampInteger(management.TrainingActions, 0, management.MaximumTrainingActions + 3)
@@ -112,7 +112,22 @@ function Service.Normalize(profile: any): any
 	management.LeagueId = leagueById(management.LeagueId).Id
 	management.Utilities = type(management.Utilities) == "table" and management.Utilities or {}
 	management.Boosters = type(management.Boosters) == "table" and management.Boosters or {}
+	management.ClubItemSyncLedger = type(management.ClubItemSyncLedger) == "table" and management.ClubItemSyncLedger or {}
+	local utilityMap = {stamina_boost="fitness_recovery",training_point="training_point",contract_card="contract_card",morale_boost="morale_boost",chemistry_charge="chemistry_link"}
+	local boosterMap = {finisher_boost="finisher",playmaker_boost="playmaker"}
+	for _, item in profile.Inventory and profile.Inventory.Items or {} do
+		if item.Kind == "Consumable" then
+			local quantity = math.max(0, math.floor(tonumber(item.Quantity) or 0))
+			local synced = math.max(0, math.floor(tonumber(management.ClubItemSyncLedger[item.Id]) or 0))
+			local delta = math.max(0, quantity - synced)
+			if delta > 0 and utilityMap[item.Id] then management.Utilities[utilityMap[item.Id]] = (tonumber(management.Utilities[utilityMap[item.Id]]) or 0) + delta end
+			if delta > 0 and boosterMap[item.Id] then management.Boosters[boosterMap[item.Id]] = (tonumber(management.Boosters[boosterMap[item.Id]]) or 0) + delta end
+			management.ClubItemSyncLedger[item.Id] = quantity
+		end
+	end
 	management.Finance = type(management.Finance) == "table" and management.Finance or copy(template.Finance)
+	for key, value in template.Finance do if management.Finance[key] == nil then management.Finance[key] = copy(value) end end
+	if (tonumber(management.Finance.StartingBalance) or 0) <= 0 then management.Finance.StartingBalance = tonumber(profile.Currency and profile.Currency.Coins) or 0 end
 	management.News = type(management.News) == "table" and management.News or {}
 	management.Events = type(management.Events) == "table" and management.Events or {}
 	management.ResultLedger = type(management.ResultLedger) == "table" and management.ResultLedger or {}
@@ -222,6 +237,39 @@ local function buildReadiness(profile: any, squad: any?, chemistry: number, mana
 	}
 end
 
+local function squadAverage(profile: any): (number, number)
+	local registered = profile.ClubMode and profile.ClubMode.OfficialSquad and profile.ClubMode.OfficialSquad.Registered or {}
+	local allowed = {} for _, value in registered do allowed[tostring(value)] = true end
+	local total, count = 0, 0
+	for _, card in profile.PlayerCardInventory or {} do
+		if (next(allowed) == nil or allowed[cardId(card)]) and count < 22 then total += cardRating(card) count += 1 end
+	end
+	return count > 0 and math.floor(total / count + .5) or 0, count
+end
+
+local function expectations(profile: any, league: any, readiness: any): any
+	local squadOverall, playerCount = squadAverage(profile)
+	local leagueOverall = clampInteger(league.AverageOverall, 40, 99)
+	local gap = squadOverall - leagueOverall
+	local tier = gap >= 4 and "TITLE CHALLENGE" or gap >= 1 and "CONTINENTAL QUALIFICATION" or gap >= -3 and "TOP-HALF FINISH" or gap >= -7 and "STABILITY AND DEVELOPMENT" or "SQUAD REBUILD"
+	local targetPosition = gap >= 4 and 1 or gap >= 1 and 4 or gap >= -3 and math.ceil((tonumber(league.FixtureCount) or 18) * .45) or gap >= -7 and 12 or 15
+	local winRate = math.clamp(48 + gap * 3, 25, 72)
+	return {Tier = tier, SquadOverall = squadOverall, LeagueOverall = leagueOverall, OverallGap = gap, RegisteredPlayers = playerCount, TargetPosition = targetPosition, TargetWinRate = winRate, BoardConfidence = math.clamp(60 + gap * 4 + math.floor((readiness.Score - 50) * .25), 20, 95), ReadinessTarget = 75, Objectives = {{Title = "REGISTER THE FIRST TEAM", Current = math.min(22, playerCount), Required = 22, Complete = playerCount >= 22},{Title = "REACH MATCH READINESS", Current = readiness.Score, Required = 75, Complete = readiness.Score >= 75},{Title = "LEAGUE FINISH", Detail = "Finish position " .. tostring(targetPosition) .. " or higher", Current = 0, Required = targetPosition, Complete = false},{Title = "WIN RATE", Detail = tostring(winRate) .. "% season target", Current = 0, Required = winRate, Complete = false}}, Explanation = "The board compares the official squad's average overall with the selected league average, then adjusts the competitive target and confidence for current match readiness."}
+end
+
+local function financeSnapshot(profile: any, management: any, wageCost: number): any
+	local ledger = management.Finance
+	local balance = clampInteger(profile.Currency and profile.Currency.Coins, 0, 2000000000)
+	local income = (tonumber(ledger.Sponsors) or 0) + (tonumber(ledger.StadiumTickets) or 0) + (tonumber(ledger.FanRevenue) or 0) + (tonumber(ledger.MatchIncome) or 0) + (tonumber(ledger.WinBonuses) or 0) + (tonumber(ledger.CompetitionRewards) or 0) + (tonumber(ledger.TrophyRewards) or 0) + (tonumber(ledger.TransferProfit) or 0)
+	local expenses = (tonumber(ledger.ContractSpend) or 0) + (tonumber(ledger.TrainingSpend) or 0) + (tonumber(ledger.CoachSpend) or 0) + (tonumber(ledger.WageSpend) or 0) + (tonumber(ledger.TransferSpend) or 0) + (tonumber(ledger.FacilityExpenses) or 0)
+	local day = profile.ClubMode and profile.ClubMode.ClubCalendar and profile.ClubMode.ClubCalendar.CurrentDay or 1
+	local history = ledger.History
+	local point = history[#history]
+	if not point or tonumber(point.Day) ~= day then table.insert(history, {Day = day, Balance = balance, Expected = math.floor((tonumber(ledger.StartingBalance) or balance) + day * 650), Net = income - expenses}) else point.Balance = balance point.Net = income - expenses end
+	while #history > 24 do table.remove(history, 1) end
+	return {ClubBalance = balance, TransferBudget = math.floor(balance * .65), WageCost = wageCost, TotalIncome = income, TotalExpenses = expenses, NetBalance = income - expenses, ExpectedBalance = math.floor((tonumber(ledger.StartingBalance) or balance) + day * 650), Income = {Sponsors = ledger.Sponsors or 0, StadiumTickets = ledger.StadiumTickets or 0, FansAndMerchandise = ledger.FanRevenue or 0, MatchIncome = ledger.MatchIncome or 0, WinBonuses = ledger.WinBonuses or 0, Competitions = ledger.CompetitionRewards or 0, Trophies = ledger.TrophyRewards or 0, Transfers = ledger.TransferProfit or 0}, Expenses = {Wages = ledger.WageSpend or 0, Contracts = ledger.ContractSpend or 0, Training = ledger.TrainingSpend or 0, Coaches = ledger.CoachSpend or 0, Facilities = ledger.FacilityExpenses or 0, Transfers = ledger.TransferSpend or 0}, History = copy(history), MatchIncome = ledger.MatchIncome or 0, PrizeMoney = ledger.PrizeMoney or 0, ContractSpend = ledger.ContractSpend or 0, TrainingSpend = ledger.TrainingSpend or 0, CoachSpend = ledger.CoachSpend or 0, TransferProfit = ledger.TransferProfit or 0, FacilityExpenses = ledger.FacilityExpenses or 0}
+end
+
 function Service.Public(profile: any, roster: any?, chemistry: number, fixture: any?): any
 	local management = Service.Normalize(profile)
 	local clubMode = profile.ClubMode
@@ -236,17 +284,17 @@ function Service.Public(profile: any, roster: any?, chemistry: number, fixture: 
 		table.insert(players, player)
 	end
 	table.sort(players, function(a, b) if a.Location ~= b.Location then return a.Location == "Starting XI" end return a.Overall > b.Overall end)
-	local balance = clampInteger(profile.Currency and profile.Currency.Coins, 0, 2000000000)
 	local reputation = clampInteger(profile.ClubDynasty and profile.ClubDynasty.Reputation, 0, 10000000)
 	local readiness = buildReadiness(profile, roster and roster.Squad, chemistry, management)
 	local league = leagueById(management.LeagueId)
+	local financeData = financeSnapshot(profile, management, totalWages)
 	return {
 		Version = management.Version, League = copy(league), Leagues = copy(LEAGUES), Matchweek = management.Matchweek,
 		Calendar = calendar(management.Matchweek), TransferWindow = transferWindow(management.Matchweek), Readiness = readiness,
 		TrainingActions = management.TrainingActions, MaximumTrainingActions = management.MaximumTrainingActions,
 		Training = copy(TRAINING), Utilities = copy(UTILITIES), UtilityInventory = copy(management.Utilities),
 		Boosters = copy(BOOSTERS), BoosterInventory = copy(management.Boosters), Players = players,
-		Finance = { ClubBalance = balance, TransferBudget = math.floor(balance * .65), WageCost = totalWages, MatchIncome = management.Finance.MatchIncome or 0, PrizeMoney = management.Finance.PrizeMoney or 0, ContractSpend = management.Finance.ContractSpend or 0, TrainingSpend = management.Finance.TrainingSpend or 0, TransferProfit = management.Finance.TransferProfit or 0, FacilityExpenses = management.Finance.FacilityExpenses or 0 },
+		Finance = financeData, Expectations = expectations(profile, league, readiness),
 		News = copy(management.News), Events = copy(management.Events), PostMatch = copy(management.PostMatch),
 		GlobalRanking = { Global = math.max(1, 100000 - reputation * 7), Season = math.max(1, 25000 - reputation * 2), Country = math.max(1, 12000 - reputation), League = math.max(1, 2500 - math.floor(reputation * .25)) },
 		CurrentFixtureId = fixture and fixture.FixtureId or nil,
@@ -374,6 +422,8 @@ function Service.UseUtility(profile: any, utilityId: string, targetId: string?):
 	elseif utilityId == "tactical_token" then management.TacticalFamiliarity = math.min(100, management.TacticalFamiliarity + 12)
 	elseif utilityId == "chemistry_link" then management.ChemistryBoostFixtures = math.max(management.ChemistryBoostFixtures, 3) end
 	management.Utilities[utilityId] -= 1
+	local itemId=({fitness_recovery="stamina_boost",training_point="training_point",contract_card="contract_card",morale_boost="morale_boost",chemistry_link="chemistry_charge"})[utilityId]
+	if itemId then for _,item in profile.Inventory and profile.Inventory.Items or{}do if item.Kind=="Consumable"and item.Id==itemId and(tonumber(item.Quantity)or 0)>0 then item.Quantity-=1;management.ClubItemSyncLedger[itemId]=item.Quantity;break end end end
 	return true, definition.Name .. " applied."
 end
 
@@ -385,6 +435,8 @@ function Service.ApplyBooster(profile: any, boosterId: string, targetId: string)
 	if type(meta.ClubManagement.Booster) == "table" then return false, "This player already has an active booster." end
 	meta.ClubManagement.Booster = { Id = boosterId, Name = definition.Name, Stats = copy(definition.Stats), AppliedAtMatchweek = management.Matchweek, ExpiresAfterMatchweek = management.Matchweek + 3, Temporary = true }
 	management.Boosters[boosterId] -= 1
+	local itemId=boosterId=="finisher"and"finisher_boost"or boosterId=="playmaker"and"playmaker_boost"or nil
+	if itemId then for _,item in profile.Inventory and profile.Inventory.Items or{}do if item.Kind=="Consumable"and item.Id==itemId and(tonumber(item.Quantity)or 0)>0 then item.Quantity-=1;management.ClubItemSyncLedger[itemId]=item.Quantity;break end end end
 	return true, definition.Name .. " applied to " .. cardName(card) .. " for three matches."
 end
 
@@ -422,8 +474,22 @@ function Service.ApplyPostMatch(profile: any, result: string, fixture: any, rewa
 	management.TacticalFamiliarity = math.max(45, management.TacticalFamiliarity - 2)
 	management.ChemistryBoostFixtures = math.max(0, management.ChemistryBoostFixtures - 1)
 	local income = clampInteger(reward and (reward.GrantedCoins or reward.Coins), 0, 100000000)
-	management.Finance.MatchIncome = income
-	management.Finance.PrizeMoney = (tonumber(management.Finance.PrizeMoney) or 0) + (fixture and fixture.IsPromotionFinal and result == "Win" and income or 0)
+	-- Attribute the granted match reward once across the finance desk categories. This keeps
+	-- the analytics cumulative without making the revenue total larger than the actual payout.
+	local isTrophyWin = fixture and fixture.IsPromotionFinal and result == "Win"
+	local tickets = math.floor(income * (isTrophyWin and .30 or .35))
+	local supporters = math.floor(income * (isTrophyWin and .10 or .12))
+	local winBonus = result == "Win" and math.floor(income * (isTrophyWin and .10 or .15)) or 0
+	local competition = isTrophyWin and math.floor(income * .30) or 0
+	local trophy = isTrophyWin and math.floor(income * .10) or 0
+	local matchRevenue = math.max(0, income - tickets - supporters - winBonus - competition - trophy)
+	management.Finance.MatchIncome = (tonumber(management.Finance.MatchIncome) or 0) + matchRevenue
+	management.Finance.StadiumTickets = (tonumber(management.Finance.StadiumTickets) or 0) + tickets
+	management.Finance.FanRevenue = (tonumber(management.Finance.FanRevenue) or 0) + supporters
+	management.Finance.WinBonuses = (tonumber(management.Finance.WinBonuses) or 0) + winBonus
+	management.Finance.CompetitionRewards = (tonumber(management.Finance.CompetitionRewards) or 0) + competition
+	management.Finance.TrophyRewards = (tonumber(management.Finance.TrophyRewards) or 0) + trophy
+	management.Finance.PrizeMoney = (tonumber(management.Finance.PrizeMoney) or 0) + competition + trophy
 	if management.Matchweek % 3 == 0 then management.Utilities.fitness_recovery = (tonumber(management.Utilities.fitness_recovery) or 0) + 1 end
 	local story = { Id = HttpService:GenerateGUID(false), Category = "CLUB NEWS", Headline = result == "Win" and "YOUR CLUB CONTINUE THEIR RISE" or result == "Draw" and "POINTS SHARED ON MATCHDAY" or "CLUB REGROUP AFTER DEFEAT", Body = tostring(fixture and fixture.OpponentTeamName or "The opposition") .. "  /  Matchweek " .. tostring(management.Matchweek - 1), CreatedAt = os.time() }
 	table.insert(management.News, 1, story)
@@ -445,7 +511,7 @@ function Service.Handle(profile: any, action: string, payload: any, season: any?
 	elseif action == "ContinueContractConversation" then local ok, message = ContractNegotiationService.PlayerConversation(profile, tostring(payload.CardInstanceId or ""), tostring(payload.Response or "")) return ok, message
 	elseif action == "SubmitContractOffer" then local ok, message = ContractNegotiationService.Offer(profile, tostring(payload.CardInstanceId or ""), payload.Offer) return ok, message
 	elseif action == "SignClubContract" then local ok, message = ContractNegotiationService.Sign(profile, tostring(payload.CardInstanceId or ""), tostring(payload.RequestId or "")) return ok, message
-	elseif action == "HireClubCoach" then return CoachingStaffService.Hire(profile, tostring(payload.CoachId or ""), tostring(payload.RequestId or ""))
+	elseif action == "HireClubCoach" then return CoachingStaffService.Hire(profile, tostring(payload.CoachId or ""), tostring(payload.RequestId or ""), tostring(payload.PaymentMethod or "TrainingCredits"))
 	elseif action == "ScheduleClubTraining" then return CoachingStaffService.Schedule(profile, payload)
 	elseif action == "AssignClubScout" then local ok, message = ScoutAssignmentService.Assign(profile, payload) return ok, message
 	elseif action == "SelectPreseasonTournament" then return PreseasonService.Select(profile, tostring(payload.TournamentId or ""))
@@ -454,6 +520,8 @@ function Service.Handle(profile: any, action: string, payload: any, season: any?
 	elseif action == "SelectClubCalendarDay" then return ClubCalendarService.SelectDay(profile, tonumber(payload.Day) or 0)
 	elseif action == "AcknowledgeClubCalendarTask" then return ClubCalendarService.AcknowledgeTask(profile, tostring(payload.TaskId or ""), tonumber(payload.Day))
 	elseif action == "RunClubTraining" then return Service.RunTraining(profile, tostring(payload.TrainingId or ""), payload.CardInstanceId and tostring(payload.CardInstanceId) or nil)
+	elseif action == "UseClubUtility" then return Service.UseUtility(profile, tostring(payload.UtilityId or ""), payload.CardInstanceId and tostring(payload.CardInstanceId) or nil)
+	elseif action == "UpvoteClubNews" then return WorldNewsService.Upvote(profile, tostring(payload.StableId or ""))
 	end
 	return false, "Unsupported club-management action."
 end

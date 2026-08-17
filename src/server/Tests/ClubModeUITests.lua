@@ -41,6 +41,8 @@ function Tests.Run():any
 			local page=require(StarterPlayer.StarterPlayerScripts.VTRClient.Pages.CampaignPage).new({CampaignService=fake,ViewportWidth=size[1],Toast=function()end,Navigate=function()end})
 			page.Size=UDim2.fromOffset(size[1],size[2]);page.Visible=true;page.Parent=screen;task.wait()
 			expect(page:FindFirstChild("ClubModeComposition",true)~=nil,"Composition shell is missing")
+			local homeButton=nil;local refreshButton=nil;for _,item in page:GetDescendants()do if item:IsA("TextButton")then if item.Text=="HOME"or item.Text=="Home"then homeButton=item elseif item.Text=="Refresh Data"then refreshButton=item end end end
+			expect(homeButton~=nil and refreshButton==nil,"Club navigation did not replace HQ with HOME or still exposes Refresh Data")
 			local selectedDateEvents=page:FindFirstChild("SelectedDateEvents",true)
 			expect(selectedDateEvents~=nil,"Selected-date event panel is missing")
 			local taskButton=page:FindFirstChild("ClubCalendarTaskButton",true)
@@ -118,6 +120,7 @@ function Tests.Run():any
 		expect(board:FindFirstChild("PlayerSeasonStats",true)~=nil,"Player showcase does not show current-season statistics over the posed player")
 		local open=featured:FindFirstChild("OpenArticle");expect(open~=nil and open:IsA("BindableEvent"),"News tile has no article-open contract");open:Fire();task.wait()
 		local detail=board:FindFirstChild("NewsStoryDetail");expect(detail~=nil and detail:FindFirstChild("ArticleHeadline",true)~=nil and detail:FindFirstChild("ArticleDetail",true)~=nil and detail:FindFirstChild("ArticlePreview",true)~=nil,"Clicking a news tile does not open the detailed article treatment")
+		expect(detail:FindFirstChild("ArticleBody",true)~=nil and detail:FindFirstChild("UpvoteNewsArticleButton",true)~=nil,"Detailed article is not scrollable or has no upvote action")
 		local close=detail:FindFirstChild("CloseNewsArticleButton",true);expect(close~=nil and close:IsA("TextButton"),"Detailed article cannot be closed")
 
 		local mobileHost=Instance.new("Frame");mobileHost.BackgroundTransparency=1;mobileHost.Size=UDim2.fromOffset(390,950);mobileHost.Position=UDim2.fromOffset(1210,0);mobileHost.Parent=screen

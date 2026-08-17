@@ -41,6 +41,8 @@ function Workspace.new(parent: Instance, props: any): Frame
 	local assignedRoles = math.max(0, math.floor(tonumber(squad.RoleAssignmentCount) or 0))
 	local requiredRoles = math.max(1, math.floor(tonumber(squad.RoleAssignmentRequired) or 3))
 	local root = Instance.new("Frame") root.Name = "OfficialSquadWorkspace" root.BackgroundTransparency = 1 root.Size = UDim2.new(1, 0, 0, 680) root.Parent = parent
+	root:SetAttribute("VTRRosterRevision", tonumber(squad.RosterRevision) or 0)
+	root:SetAttribute("VTRPlayerCount", #(squad.Players or {}))
 	local ribbon = Visual.CutCornerSurface(root, UDim2.new(1, 0, 0, 84), Theme.Colors.Electric)
 	Visual.Label(ribbon, "OFFICIAL FIRST TEAM", UDim2.fromOffset(18, 12), UDim2.new(1, -210, 0, 30), 22, Theme.Colors.White, Theme.Fonts.Display)
 	local summary = if squad.RegistrationComplete then tostring(squad.Count or 0) .. "/22 REGISTERED  •  ROLES " .. tostring(assignedRoles) .. "/" .. tostring(requiredRoles) .. "  •  " .. (tostring(squad.CaptainId or "") ~= "" and "CAPTAIN SET" or "CAPTAIN REQUIRED")

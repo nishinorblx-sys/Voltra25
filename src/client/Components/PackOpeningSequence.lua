@@ -14,6 +14,8 @@ function PackOpeningSequence.play(parent: Instance, props: any): CanvasGroup
 	overlay:SetAttribute("VTRPackWalkoutBestRarity", director.Selection.BestCard and (director.Selection.BestCard.Rarity or director.Selection.BestCard.rarity) or "Common")
 	overlay:SetAttribute("VTRPackWalkoutOpenAll", director.Selection.OpenAll == true)
 	overlay:SetAttribute("VTRPackWalkoutQuality", director.Scene and director.Scene.QualityProfile and director.Scene.QualityProfile.Name or "High")
+	local first=type(props.Reveals)=="table"and props.Reveals[1]or nil
+	overlay:SetAttribute("VTRPackClubItemCount", first and type(first.PackClubItems)=="table"and #first.PackClubItems or 0)
 	return overlay
 end
 

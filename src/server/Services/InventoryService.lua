@@ -197,7 +197,7 @@ end
 function InventoryService:GetUnopenedPacks(player: Player): { any }
 	local profile=self.Profiles:GetProfile(player);local result={};if not profile then return result end
 	ensurePackInventory(profile)
-	for _,pack in profile.PackInventory do if (pack.status or pack.Status)=="unopened" then local definition=Catalog.Packs[pack.packId or pack.Id];if definition then local odds=definition.Odds or{};table.insert(result,{packInstanceId=pack.packInstanceId or pack.PackInstanceId,packId=definition.Id,name=definition.Name,description=definition.Description,quantity=1,status="unopened",purchasedAt=pack.purchasedAt,openedAt=0,cardCount=definition.CardCount,odds=table.clone(odds),guaranteedMinRarity=definition.GuaranteedMinRarity,bestPossibleRarity=(odds.Mythic and "Mythic") or (odds.Icon and "Icon") or (odds.Legendary and "Legendary") or (odds.Elite and "Elite") or (odds.Rare and "Rare") or (odds.Gold and "Gold") or "Silver"}) end end end
+	for _,pack in profile.PackInventory do if (pack.status or pack.Status)=="unopened" then local definition=Catalog.Packs[pack.packId or pack.Id];if definition then local odds=definition.Odds or{};table.insert(result,{packInstanceId=pack.packInstanceId or pack.PackInstanceId,packId=definition.Id,name=definition.Name,description=definition.Description,quantity=1,status="unopened",purchasedAt=pack.purchasedAt,openedAt=0,cardCount=definition.CardCount,bonusItemCount=definition.BonusItemCount or 0,odds=table.clone(odds),guaranteedMinRarity=definition.GuaranteedMinRarity,bestPossibleRarity=(odds.Mythic and "Mythic") or (odds.Icon and "Icon") or (odds.Legendary and "Legendary") or (odds.Elite and "Elite") or (odds.Rare and "Rare") or (odds.Gold and "Gold") or "Silver"}) end end end
 	table.sort(result,function(a,b) return (a.purchasedAt or 0)<(b.purchasedAt or 0) end);return result
 end
 
@@ -221,7 +221,8 @@ end
 function InventoryService:GetOwnedCosmetics(player: Player): any
 	local profile=self.Profiles:GetProfile(player);if not profile then return {Cosmetics={},Kits={},Stadiums={},Consumables={}} end
 	local function ownedDefinitions(definitions:any,ids:any):any local result={};for _,definition in definitions do if table.find(ids,definition.Id) then table.insert(result,table.clone(definition)) end end;return result end
-	local consumables={};for _,item in profile.Inventory.Items or {} do if item.Kind=="Consumable" then table.insert(consumables,table.clone(item)) end end
+	local definitions={};for _,definition in Catalog.Consumables or{}do definitions[definition.Id]=definition end
+	local consumables={};for _,item in profile.Inventory.Items or {} do if item.Kind=="Consumable" then local public=table.clone(item);local definition=definitions[item.Id];if definition then public.Name=definition.Name;public.Type=definition.Type;public.Description=definition.Description end;table.insert(consumables,public) end end
 	return {Cosmetics=ownedDefinitions(Catalog.Cosmetics,profile.StoreOwnership.Cosmetics),Kits=ownedDefinitions(Catalog.Kits,profile.StoreOwnership.Kits),Stadiums=ownedDefinitions(Catalog.Stadiums,profile.StoreOwnership.Stadiums),Consumables=consumables}
 end
 

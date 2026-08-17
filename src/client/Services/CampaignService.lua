@@ -92,8 +92,10 @@ function Service:StartContractNegotiation(cardInstanceId: string): any return re
 function Service:ContinueContractConversation(cardInstanceId: string, response: string): any return request("ContinueContractConversation", { CardInstanceId = cardInstanceId, Response = response }) end
 function Service:SubmitContractOffer(cardInstanceId: string, offer: any): any return request("SubmitContractOffer", { CardInstanceId = cardInstanceId, Offer = offer }) end
 function Service:SignContract(cardInstanceId: string): any return request("SignClubContract", { CardInstanceId = cardInstanceId, RequestId = HttpService:GenerateGUID(false) }) end
-function Service:HireCoach(coachId: string): any return request("HireClubCoach", { CoachId = coachId, RequestId = HttpService:GenerateGUID(false) }) end
-function Service:ScheduleTraining(coachId: string, focus: string, intensity: string, playerIds: any): any return request("ScheduleClubTraining", { CoachId = coachId, Focus = focus, Intensity = intensity, PlayerIds = playerIds }) end
+function Service:HireCoach(coachId: string, paymentMethod: string?): any return request("HireClubCoach", { CoachId = coachId, PaymentMethod = paymentMethod or "TrainingCredits", RequestId = HttpService:GenerateGUID(false) }) end
+function Service:ScheduleTraining(coachId: string, focus: string, intensity: string, playerIds: any, options: any?): any local payload=type(options)=="table"and table.clone(options)or{};payload.CoachId=coachId;payload.Focus=focus;payload.Intensity=intensity;payload.PlayerIds=playerIds;payload.RequestId=HttpService:GenerateGUID(false);return request("ScheduleClubTraining",payload) end
+function Service:UseClubUtility(utilityId: string, cardInstanceId: string?): any return request("UseClubUtility", {UtilityId=utilityId,CardInstanceId=cardInstanceId}) end
+function Service:UpvoteNews(stableId: string): any return request("UpvoteClubNews", {StableId=stableId}) end
 function Service:AssignScout(payload: any): any payload = table.clone(payload) return request("AssignClubScout", payload) end
 function Service:SelectPreseason(tournamentId: string): any return request("SelectPreseasonTournament", { TournamentId = tournamentId }) end
 function Service:ApplyIndividualBooster(cardInstanceId: string, boosterId: string): any return request("ApplyIndividualBooster", { CardInstanceId = cardInstanceId, BoosterId = boosterId, RequestId = HttpService:GenerateGUID(false) }) end

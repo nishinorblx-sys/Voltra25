@@ -343,11 +343,29 @@ end
 
 local function reporter(scope: string, day: number, salt: number): string local values = REPORTERS[scope] return values[((day + salt - 2) % #values) + 1] end
 
+local function articleSections(scope: string, topic: string, data: any): any
+	local headline = tostring(data.Headline or "FOOTBALL UPDATE")
+	local summary = tostring(data.Summary or "")
+	local detail = tostring(data.Detail or summary)
+	local scopeContext = scope == "Club" and "This report is limited to verified information from the current club save: registered players, scheduled work, completed actions, budgets and recorded results." or scope == "Nation" and "The national desk connects this event to the selected league, its simulated clubs and the results already recorded in the save." or "The global desk compares this event with the other leagues, transfers, interviews, fixtures and honours currently progressing in the world simulation."
+	local matchTopic = topic == "fixture" or topic == "result" or topic == "league_result"
+	local consequence = topic == "finance" and "The next meaningful movement will come from recorded match income, supporter and ticket revenue, staffing costs, contracts, facilities or competition rewards; projections are kept separate from completed transactions." or topic == "training" and "Coaching capacity, group size, session duration and player fitness determine how strongly this development work can affect the next selection decision." or matchTopic and "The result changes the competitive picture only when the simulated fixture is completed, keeping the table and future coverage aligned with the saved calendar." or topic == "transfer" and "The move is tracked through its recorded negotiation stage, participating clubs and valuation; no completion is reported before the simulation records one." or "The story will continue only when a related action, result or calendar event is recorded."
+	return {
+		{Heading = "THE REPORT", Body = summary .. (summary ~= detail and " " .. detail or "")},
+		{Heading = "VERIFIED CONTEXT", Body = scopeContext},
+		{Heading = "WHY IT MATTERS", Body = "“" .. headline .. "” matters because it can influence selection, planning, resources or the competitive picture shown elsewhere in Club Mode. The newsroom does not create an injury, transfer or result that is absent from the save."},
+		{Heading = "WHAT THE DATA SAYS", Body = detail .. " Reliability for this filed report is " .. tostring(data.Reliability or 100) .. " percent, and the underlying event remains linked to calendar day data."},
+		{Heading = "WHAT HAPPENS NEXT", Body = consequence},
+	}
+end
+
 local function makeStory(profile: any, scope: string, topic: string, key: string, day: number, salt: number, data: any): any
 	local typeId = Catalog.TypeId(scope, topic, day, salt)
 	local definition = Catalog.ById[typeId]
+	local stableId = string.lower(scope) .. ":" .. tostring(day) .. ":" .. key
+	local votes = profile.ClubMode.WorldNewsVotes or {}
 	return {
-		StableId = string.lower(scope) .. ":" .. tostring(day) .. ":" .. key, TypeId = typeId, Scope = scope,
+		StableId = stableId, TypeId = typeId, Scope = scope,
 		Format = definition and definition.FormatName or "Bulletin",
 		Category = data.Category or string.upper(topic:gsub("_", " ")), Reporter = data.Reporter or reporter(scope, day, salt),
 		Headline = string.upper(tostring(data.Headline or "FOOTBALL UPDATE")), CardTitle = string.upper(tostring(data.CardTitle or data.Headline or "FOOTBALL UPDATE")),
@@ -356,6 +374,7 @@ local function makeStory(profile: any, scope: string, topic: string, key: string
 		PreviewKind = data.PreviewKind or (definition and definition.PreviewKind) or "Data",
 		Player = copy(data.Player), SecondaryPlayer = copy(data.SecondaryPlayer), PlayerStats = copy(data.PlayerStats), Team = copy(data.Team), Opponent = copy(data.Opponent), Score = copy(data.Score), GraphicData = copy(data.GraphicData),
 		Accent = data.Accent, Priority = tonumber(data.Priority) or (scope == "Global" and 3 or scope == "Nation" and 2 or 1), Reliability = tonumber(data.Reliability) or 100,
+		ArticleSections = articleSections(scope, topic, data), Upvotes = tonumber(data.Upvotes) or 0, HasUpvoted = votes[stableId] == true,
 	}
 end
 
@@ -502,7 +521,31 @@ end
 
 function Service.Public(profile: any): any
 	Service.Generate(profile, profile.ClubMode.ClubCalendar.CurrentDay)
-	local result = {} for index = 1, math.min(120, #profile.ClubMode.WorldNews) do table.insert(result, copy(profile.ClubMode.WorldNews[index])) end return result
+	local votes = profile.ClubMode.WorldNewsVotes or {}
+	local result = {}
+	for index = 1, math.min(120, #profile.ClubMode.WorldNews) do
+		local story = profile.ClubMode.WorldNews[index]
+		if type(story.ArticleSections) ~= "table" or #story.ArticleSections == 0 then story.ArticleSections = articleSections(tostring(story.Scope or "Global"), string.lower(tostring(story.Category or "news")), story) end
+		story.Upvotes = math.max(0, math.floor(tonumber(story.Upvotes) or 0))
+		story.HasUpvoted = votes[tostring(story.StableId)] == true
+		table.insert(result, copy(story))
+	end
+	return result
+end
+
+function Service.Upvote(profile: any, stableId: string): (boolean, string)
+	if stableId == "" or #stableId > 180 then return false, "Choose a valid article." end
+	profile.ClubMode.WorldNewsVotes = type(profile.ClubMode.WorldNewsVotes) == "table" and profile.ClubMode.WorldNewsVotes or {}
+	if profile.ClubMode.WorldNewsVotes[stableId] then return true, "You already upvoted this report." end
+	for _, story in profile.ClubMode.WorldNews or {} do
+		if tostring(story.StableId) == stableId then
+			profile.ClubMode.WorldNewsVotes[stableId] = true
+			story.HasUpvoted = true
+			story.Upvotes = math.max(0, math.floor(tonumber(story.Upvotes) or 0)) + 1
+			return true, "Report upvoted."
+		end
+	end
+	return false, "That report is no longer available."
 end
 
 function Service.CatalogSummary(): any return { Count = Catalog.Count, ScopeCounts = copy(Catalog.ScopeCounts) } end

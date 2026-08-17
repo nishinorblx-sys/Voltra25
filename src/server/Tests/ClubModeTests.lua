@@ -5,6 +5,7 @@ local OfficialSquad = require(script.Parent.Parent.Services.OfficialSquadService
 local Relationships = require(script.Parent.Parent.Services.PlayerRelationshipService)
 local Contracts = require(script.Parent.Parent.Services.ContractNegotiationService)
 local Coaches = require(script.Parent.Parent.Services.CoachingStaffService)
+local Management = require(script.Parent.Parent.Services.ClubManagementService)
 local Boosters = require(script.Parent.Parent.Services.IndividualBoosterService)
 local Scouts = require(script.Parent.Parent.Services.ScoutAssignmentService)
 local Academy = require(script.Parent.Parent.Services.AcademyService)
@@ -77,6 +78,7 @@ function Tests.Run(): any
 		local academyCards = {}
 		for _, card in value.PlayerCardInventory do if card.AcademyGenerated == true then table.insert(academyCards, card) end end
 		expect(#academyCards == 3, "Registration did not sign exactly three academy players")
+		local publicSquad=OfficialSquad.Public(value);expect(publicSquad.Count==22 and #publicSquad.Players==22 and publicSquad.RosterRevision>0,"Academy signing hid existing first-team players or failed to refresh the roster")
 		for _, card in academyCards do
 			local cardId = tostring(card.cardInstanceId or card.Id)
 			local meta = value.PlayerCardMeta[cardId]
@@ -182,15 +184,35 @@ function Tests.Run(): any
 
 	test("coach hiring deducts Training Credits once and training processes once", function()
 		local value = profile()
+		local publicCoaches = Coaches.Public(value)
+		expect(#publicCoaches.Shortlist == 30, "Coach market does not expose all 30 candidates")
+		for _, coach in publicCoaches.Shortlist do expect(coach.StarRating >= 1 and coach.StarRating <= 5 and tostring(coach.Nationality) ~= "" and coach.PortraitSeed ~= nil, "Coach is missing stars, nationality, or face data") end
 		local before = value.ClubMode.TrainingCredits
 		expect(Coaches.Hire(value, "finishing_varga", "coach:1"), "Coach hiring failed")
 		local after = value.ClubMode.TrainingCredits
 		expect(Coaches.Hire(value, "finishing_varga", "coach:1") and value.ClubMode.TrainingCredits == after and after < before, "Coach transaction duplicated")
-		expect(Coaches.Schedule(value, { CoachId = "finishing_varga", Intensity = "Normal", PlayerIds = { "official:1" } }), "Training scheduling failed")
+		expect(Coaches.Schedule(value, { CoachId = "finishing_varga", Intensity = "High", DurationHours = 8, AssignmentMode = "Single", PlayerIds = { "official:1" } }), "Training scheduling failed")
 		local day = value.ClubMode.ClubCalendar.CurrentDay + 1
+		local scheduled = value.ClubMode.TrainingSchedule[tostring(day)]
+		expect(scheduled.Intensity == "High" and scheduled.DurationHours == 8 and scheduled.AssignmentMode == "Single", "Training controls did not reach the persisted session")
 		Coaches.ProcessDay(value, day)
 		Coaches.ProcessDay(value, day)
 		expect(value.ClubMode.TrainingProcessingLedger[tostring(day)] == true, "Training did not record its processing ledger")
+		local session = value.ClubMode.TrainingSchedule[tostring(day)]
+		expect(session.Processed == true and #session.Results == 1 and #value.ClubMode.TrainingResults == 1, "Training did not persist player improvement results")
+	end)
+
+	test("expectations and finance analytics scale from live club data", function()
+		local value = profile()
+		expect(OfficialSquad.AutoRegister(value), "Could not register squad for board model")
+		local public = Management.Public(value, nil, 20, nil)
+		expect(public.Expectations.SquadOverall > 0 and public.Expectations.LeagueOverall > 0 and tostring(public.Expectations.Tier) ~= "", "Board expectations are not calculated from squad and league OVR")
+		expect(#public.Expectations.Objectives == 4 and public.Finance.Income.Sponsors ~= nil and public.Finance.Income.StadiumTickets ~= nil and public.Finance.Income.FansAndMerchandise ~= nil and public.Finance.Income.Competitions ~= nil and public.Finance.Income.Trophies ~= nil, "Finance workspace is missing requested revenue channels")
+		expect(type(public.Finance.History) == "table" and #public.Finance.History >= 1 and public.Finance.ExpectedBalance ~= nil and public.Finance.NetBalance ~= nil, "Finance analytics do not expose actual-versus-expected history")
+		Management.ApplyPostMatch(value, "Win", { OpponentTeamName = "Ledger Test" }, { GrantedCoins = 1000 }, "finance:1")
+		Management.ApplyPostMatch(value, "Draw", { OpponentTeamName = "Ledger Test Two" }, { GrantedCoins = 500 }, "finance:2")
+		local updated = Management.Public(value, nil, 20, nil).Finance
+		expect(updated.TotalIncome == 1500, "Match revenue categories duplicate or overwrite the actual cumulative payout")
 	end)
 
 	test("individual booster capacity and idempotency are enforced", function()
@@ -225,11 +247,13 @@ function Tests.Run(): any
 		for _, story in stories do
 			expect(not ids[story.StableId], "World News duplicated a stable event") ids[story.StableId] = true
 			expect(story.Headline ~= "" and story.CardTitle ~= "" and story.Summary ~= "" and story.Detail ~= "" and story.TypeId ~= "", "World News story is missing editorial content")
+			expect(type(story.ArticleSections) == "table" and #story.ArticleSections >= 5, "Opened article does not contain a full editorial treatment")
 			expect(WorldNewsCatalog.ById[story.TypeId] ~= nil, "World News used an unregistered story type")
 			counts[story.Scope] += 1
 			if story.Scope == "Club" then expect(not string.find(string.upper(story.Headline .. " " .. story.Detail), "INJUR", 1, true), "Club News fabricated an injury") end
 		end
 		expect(#stories >= 10, "World News contains fewer than ten stories")
+		local voteId=stories[1].StableId;expect(News.Upvote(value,voteId),"Article upvote failed");local upvoted=News.Public(value)[1];expect(upvoted.StableId==voteId and upvoted.HasUpvoted==true and upvoted.Upvotes==1,"Article upvote did not persist");expect(News.Upvote(value,voteId)and News.Public(value)[1].Upvotes==1,"Article upvote was counted twice")
 		expect(counts.Club >= 5 and counts.Club <= 15 and counts.Nation > 0 and counts.Global > 0, "World News desks did not publish the required daily mix")
 		local secondRead = News.Public(value)
 		expect(#secondRead == #stories and secondRead[1].StableId == stories[1].StableId, "Repeated World News reads duplicated or reordered reports")

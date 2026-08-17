@@ -82,6 +82,8 @@ function Service.Sign(profile: any, cardId: string, requestId: string): (boolean
 	local roleAccepted, roleMessage = OfficialSquadService.SetRole(profile, cardId, offer.PromisedRole)
 	if not roleAccepted then return false, roleMessage, negotiation end
 	profile.Currency.Coins -= payment
+	local management=profile.CampaignProgress and profile.CampaignProgress.Management
+	if management then management.Finance=type(management.Finance)=="table"and management.Finance or{};management.Finance.ContractSpend=(tonumber(management.Finance.ContractSpend)or 0)+payment end
 	local contract = profile.ClubMode.PlayerContracts[cardId]
 	for key, value in offer do contract[key] = value end
 	contract.MatchesRemaining = offer.LengthMatches

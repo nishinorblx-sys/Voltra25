@@ -98,6 +98,7 @@ function Service.AutoRegister(profile: any): (boolean, string, any?)
 	table.sort(cards, function(a, b) if rating(a) ~= rating(b) then return rating(a) > rating(b) end return id(a) < id(b) end)
 	state.Registered = {}
 	for index = 1, math.min(22, #cards) do table.insert(state.Registered, id(cards[index])) end
+	state.RosterRevision = (tonumber(state.RosterRevision) or 0) + 1
 	if tostring(state.CaptainId or "") ~= "" and not table.find(state.Registered, state.CaptainId) then state.CaptainId = "" end
 	state.RegistrationComplete = #state.Registered == 22
 	if state.RegistrationComplete then
@@ -165,6 +166,12 @@ end
 function Service.Public(profile: any): any
 	local state = profile.ClubMode.OfficialSquad
 	AcademyService.Ensure(profile)
+	local reconciled, seen = {}, {}
+	for _, registeredId in state.Registered or {} do
+		registeredId = tostring(registeredId)
+		if registeredId ~= "" and not seen[registeredId] and owned(profile, registeredId) then seen[registeredId] = true table.insert(reconciled, registeredId) end
+	end
+	if #reconciled ~= #(state.Registered or {}) then state.Registered = reconciled state.RegistrationComplete = #reconciled == 22 state.RosterRevision = (tonumber(state.RosterRevision) or 0) + 1 end
 	local captainId = table.find(state.Registered or {}, state.CaptainId) and state.CaptainId or ""
 	local lookup = {}
 	for _, card in profile.PlayerCardInventory or {} do lookup[id(card)] = card end
@@ -197,7 +204,7 @@ function Service.Public(profile: any): any
 		CaptainId = captainId, RegistrationWindowOpen = state.RegistrationWindowOpen, IncomingTransfers = state.IncomingTransfers,
 		OwnedPlayerCount = eligibleCount, AcademyAvailable = academyAvailable, NeededFor22 = needed,
 		CanCompleteWithAcademy = needed > 0 and academyAvailable >= needed, RequiresPack = needed > academyAvailable,
-		RoleAssignmentCount = roleAssignmentCount, RoleAssignmentRequired = 3,
+		RoleAssignmentCount = roleAssignmentCount, RoleAssignmentRequired = 3, RosterRevision = tonumber(state.RosterRevision) or 0,
 	}
 end
 

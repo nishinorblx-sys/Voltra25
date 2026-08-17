@@ -12,6 +12,9 @@ local PlayerManagementWorkspace=require(script.Parent.Parent.Components.PlayerMa
 local WorldNewsWorkspace=require(script.Parent.Parent.Components.WorldNewsWorkspace)
 local ClubArchiveWorkspace=require(script.Parent.Parent.Components.ClubArchiveWorkspace)
 local TrainingGroundWorkspace=require(script.Parent.Parent.Components.TrainingGroundWorkspace)
+local CoachMarketWorkspace=require(script.Parent.Parent.Components.CoachMarketWorkspace)
+local ClubExpectationsWorkspace=require(script.Parent.Parent.Components.ClubExpectationsWorkspace)
+local ClubFinanceWorkspace=require(script.Parent.Parent.Components.ClubFinanceWorkspace)
 local NexusSurface=require(script.Parent.Parent.Components.NexusSurface)
 local ContextActionRail=require(script.Parent.Parent.Components.ContextActionRail)
 local LiveTicker=require(script.Parent.Parent.Components.LiveTicker)
@@ -19,7 +22,7 @@ local ResponsiveLayoutService=require(script.Parent.Parent.Services.ResponsiveLa
 local WorkspaceLifecycle=require(script.Parent.Parent.Services.WorkspaceLifecycle)
 local DefaultService:any?=nil
 local Shell={}
-local TABS={"HQ","SQUAD","MARKET","COMPETITIONS","CLUB"}
+local TABS={"HOME","SQUAD","EXPECTATIONS","FINANCES","TRAINING","MARKET","COMPETITIONS","CLUB"}
 
 function Shell.new(context:any):Frame
 	local service=context.CampaignService
@@ -28,8 +31,8 @@ function Shell.new(context:any):Frame
 	PageBase.intentional(group,true)
 	group:SetAttribute("VTRWorkspaceComposition","ClubOperations")
 	local state:any?=nil
-	local requestedTab=string.upper(tostring(context.InitialTab or"HQ"))
-	local tab=table.find(TABS,requestedTab)and requestedTab or"HQ"
+	local requestedTab=string.upper(tostring(context.InitialTab or"HOME"));if requestedTab=="HQ"then requestedTab="HOME"end
+	local tab=table.find(TABS,requestedTab)and requestedTab or"HOME"
 	local selectedId:string?=nil
 	local playerData:any?=nil
 	local busy=false
@@ -54,10 +57,10 @@ function Shell.new(context:any):Frame
 		local anchorName=focusAnchor
 		if not anchorName then return end
 		task.defer(function()
-			task.wait()
+			for _=1,3 do task.wait() end
 			if not alive then return end
 			local anchor=content:FindFirstChild(anchorName,true)
-			if anchor and anchor:IsA("GuiObject")then scroll.CanvasPosition=Vector2.new(0,math.max(0,scroll.CanvasPosition.Y+anchor.AbsolutePosition.Y-scroll.AbsolutePosition.Y-12))end
+			if anchor and anchor:IsA("GuiObject")then local relative=anchor.AbsolutePosition.Y-content.AbsolutePosition.Y;local maximum=math.max(0,scroll.AbsoluteCanvasSize.Y-scroll.AbsoluteWindowSize.Y);scroll.CanvasPosition=Vector2.new(0,math.clamp(relative-12,0,maximum));anchor:SetAttribute("VTRTaskFocusReached",true)end
 			if focusAnchor==anchorName then focusAnchor=nil end
 		end)
 	end
@@ -75,7 +78,7 @@ function Shell.new(context:any):Frame
 		local taskInfo=resolveFocusedTask()
 		if not taskInfo or taskInfo.IsTask~=true then return end
 		local height=mobile()and 154 or 130
-		local card=Visual.TicketSurface(parent,UDim2.new(1,0,0,height),taskInfo.Completed and Theme.Colors.Electric or Theme.Colors.Warning);card.Name="CalendarTaskBriefing"
+		local card=Visual.TicketSurface(parent,UDim2.new(1,0,0,height),taskInfo.Completed and Theme.Colors.Electric or Theme.Colors.Warning);card.Name="CalendarTaskBriefing";card.LayoutOrder=-800
 		local progress=taskInfo.TaskKind~="Acknowledge"and("  •  "..tostring(taskInfo.ProgressCurrent or 0).."/"..tostring(taskInfo.ProgressRequired or 1).." COMPLETE")or""
 		local destination=string.upper(tostring(taskInfo.DestinationLabel or(taskInfo.Navigate or"CLUB").." WORKSPACE"))
 		local status=taskInfo.Completed and"✓ CHECKLIST COMPLETE"or taskInfo.TaskKind=="Acknowledge"and(taskInfo.CanAcknowledge and("INFORMATION REVIEW  •  OPEN "..destination.."  •  CHECKS ON OPEN")or("BLOCKED  •  "..string.upper(tostring(taskInfo.BlockedReason or"AVAILABLE ON ITS SCHEDULED DAY"))))or"ACTION REQUIRED"..progress.."  •  OPEN "..destination
@@ -86,10 +89,10 @@ function Shell.new(context:any):Frame
 		local briefing=Visual.Label(card,detail,UDim2.fromOffset(20,64),UDim2.new(1,-40,0,height-76),mobile()and 8 or 9,Theme.Colors.Silver,Theme.Fonts.Body);briefing.TextWrapped=true;briefing.TextYAlignment=Enum.TextYAlignment.Top
 	end
 	local function openCalendarEvent(event:any)
-		local target=string.upper(tostring(event.Navigate or"HQ"))
-		if not table.find(TABS,target)then target="HQ"end
+		local target=string.upper(tostring(event.Navigate or"HOME"));if target=="HQ"then target="HOME"end
+		if not table.find(TABS,target)then target="HOME"end
 		focusedTask=event
-		tab=target;selectedId=nil;playerData=nil;focusAnchor=event.FocusDestination and tostring(event.Anchor or"")or event.CanAcknowledge and"CalendarTaskBriefing"or tostring(event.Anchor or"");render()
+		tab=target;selectedId=nil;playerData=nil;focusAnchor=tostring(event.Anchor or"");render()
 		if event.IsTask and event.CanAcknowledge and not event.Completed then perform(function()return service:AcknowledgeCalendarTask(tostring(event.TaskId or""),tonumber(event.Day))end)end
 	end
 	local function loadPlayer(cardId:string)
@@ -98,6 +101,7 @@ function Shell.new(context:any):Frame
 	end
 	local function heading()
 		local root=NexusSurface.CutCornerSurface({Name="ClubModeHeading",Size=UDim2.new(1,0,0,138),Accent=Theme.Colors.Electric,Transparency=.16});root.Parent=content
+		root.LayoutOrder=-1000
 		Visual.Label(root,"RUN THE CLUB  //  OPERATIONS DESK",UDim2.fromOffset(18,8),UDim2.new(1,-36,0,16),10,Theme.Colors.Electric,Theme.Fonts.Strong)
 		Visual.Label(root,"FIRST-TEAM OPERATIONS",UDim2.fromOffset(18,27),UDim2.new(1,-36,0,36),mobile()and 23 or 30,Theme.Colors.White,Theme.Fonts.Display)
 		local month=state and state.Management and state.Management.CalendarMonth
@@ -108,13 +112,13 @@ function Shell.new(context:any):Frame
 	end
 	local function actionRail()
 		local rail=ContextActionRail.new(tab.." WORKSPACE",{
-			{Label="HQ",Primary=tab=="HQ",OnActivated=function()tab="HQ";selectedId=nil;focusedTask=nil;render()end},
+			{Label="Home",Primary=tab=="HOME",OnActivated=function()tab="HOME";selectedId=nil;focusedTask=nil;render()end},
 			{Label="Squad",Primary=tab=="SQUAD",OnActivated=function()tab="SQUAD";selectedId=nil;focusedTask=nil;render()end},
-			{Label="Refresh Data",OnActivated=refresh},
+			{Label="Training",Primary=tab=="TRAINING",OnActivated=function()tab="TRAINING";selectedId=nil;focusedTask=nil;render()end},
 		})
-		rail.Parent=content
+		rail.LayoutOrder=-900;rail.Parent=content
 		local ticker=LiveTicker.new({"BOARD CHANNEL ACTIVE","SCOUT NETWORK LIVE","SQUAD REGISTRATION LINKED"})
-		ticker.Parent=content
+		ticker.LayoutOrder=-899;ticker.Parent=content
 	end
 	local function setupStrip(parent:Instance)
 		local day=state.Management.CalendarMonth.CurrentDay or 1
@@ -124,7 +128,7 @@ function Shell.new(context:any):Frame
 		local detail=Visual.Label(ticket,text,UDim2.fromOffset(22,43),UDim2.new(1,-44,0,44),mobile()and 8 or 10,Theme.Colors.White,Theme.Fonts.Display);detail.TextWrapped=true
 		for index=1,7 do local node=Instance.new("Frame");node.BackgroundColor3=index<=day and Theme.Colors.Electric or Color3.fromRGB(52,59,55);node.BorderSizePixel=0;node.Position=UDim2.new((index-1)/7,22+(index-1)*2,0,98);node.Size=UDim2.new(1/7,-26,0,9);node.Parent=ticket end
 	end
-	local function renderHQ(parent:Instance)
+	local function renderHome(parent:Instance)
 		setupStrip(parent)
 		local management=state.Management
 		local matchday=state.Matchday
@@ -133,7 +137,14 @@ function Shell.new(context:any):Frame
 			local revealKey=tostring(matchday.RevealKey or matchday.FixtureId or matchday.Day or"matchday")
 			if not context.DisableMatchdayReveal and not revealedMatchdays[revealKey]then revealedMatchdays[revealKey]=true;task.defer(function()if alive and group.Parent then MatchdayTakeover.Reveal(group,matchday)end end)end
 		else CalendarView.new(parent,{Month=management.CalendarMonth,Mobile=mobile(),OnAdvance=function()perform(function()return service:AdvanceDay()end)end,OnSelectDay=function(day:number)perform(function()return service:SelectCalendarDay(day)end)end,OnEvent=openCalendarEvent})end
-		WorldNewsWorkspace.new(parent,{Stories=management.WorldNews,Mobile=mobile()})
+		WorldNewsWorkspace.new(parent,{Stories=management.WorldNews,Mobile=mobile(),OnUpvote=function(story:any)perform(function()return service:UpvoteNews(tostring(story.StableId or""))end)end})
+	end
+	local function renderExpectations(parent:Instance)ClubExpectationsWorkspace.new(parent,{Expectations=state.Management.Expectations,Mobile=mobile()})end
+	local function renderFinances(parent:Instance)ClubFinanceWorkspace.new(parent,{Finance=state.Management.Finance,Mobile=mobile()})end
+	local function renderTraining(parent:Instance)
+		local management=state.Management;local coaching=management.Coaching or{}
+		CoachMarketWorkspace.new(parent,{Coaching=coaching,Mobile=mobile(),OnHire=function(coach:any,payment:string)perform(function()return service:HireCoach(coach.CoachId,payment)end)end})
+		TrainingGroundWorkspace.new(parent,{Staff=coaching.Staff,Players=management.OfficialSquad.Players,Sessions=coaching.Sessions,Mobile=mobile(),FitnessRecoveryCount=management.UtilityInventory and management.UtilityInventory.fitness_recovery or 0,OnSchedule=function(coach:any,ids:any,options:any)perform(function()return service:ScheduleTraining(coach.CoachId,coach.Specialisation,tostring(options.Intensity or"Normal"),ids,options)end)end,OnRest=function(cardId:string)perform(function()return service:UseClubUtility("fitness_recovery",cardId)end)end})
 	end
 	local function renderSquad(parent:Instance)
 		if selectedId and playerData then
@@ -179,21 +190,12 @@ function Shell.new(context:any):Frame
 	end
 	local function renderClub(parent:Instance)
 		local management=state.Management
-		local briefing=Visual.TicketSurface(parent,UDim2.new(1,0,0,126),Theme.Colors.Warning);briefing.Name="BoardBriefingSection"
-		Visual.Label(briefing,"BOARD EXPECTATIONS  •  BUILD A REGISTERED, MATCH-READY FIRST TEAM",UDim2.fromOffset(18,14),UDim2.new(1,-36,0,24),13,Theme.Colors.White,Theme.Fonts.Display)
-		local finance=management.Finance or{};local briefingText="CLUB BALANCE  "..tostring(finance.ClubBalance or 0).."  •  TRANSFER BUDGET  "..tostring(finance.TransferBudget or 0).."  •  CURRENT WAGES  "..tostring(finance.WageCost or 0).."\nComplete each preparation checklist before advancing to the next day."
-		local briefingDetail=Visual.Label(briefing,briefingText,UDim2.fromOffset(18,48),UDim2.new(1,-36,0,58),8,Theme.Colors.Silver,Theme.Fonts.Strong);briefingDetail.TextWrapped=true
 		local league=Visual.TicketSurface(parent,UDim2.new(1,0,0,280),Theme.Colors.Electric);league.Name="LeagueSelectionSection"
 		Visual.Label(league,"SEASON LEAGUE SELECTION",UDim2.fromOffset(18,14),UDim2.new(1,-36,0,26),17,Theme.Colors.White,Theme.Fonts.Display)
 		local x,y=18,56
 		for index,item in management.Leagues or{}do local choose=Button.new({Text=item.Country,Variant=management.LeagueSelection.LeagueId==item.Id and"Primary"or"Secondary",Size=UDim2.fromOffset(145,36),OnActivated=function()perform(function()return service:SelectWorldLeague(item.Id)end)end});choose.Position=UDim2.fromOffset(x,y);choose.Parent=league;x+=154;if index==4 then x=18;y+=46 end end
 		local selectedLeague=management.League;local leagueDetail=Visual.Label(league,tostring(selectedLeague.FixtureCount or"--").." FIXTURES  •  "..tostring(selectedLeague.Difficulty or"--").." DIFFICULTY  •  AVG "..tostring(selectedLeague.AverageOverall or"--").." OVR  •  "..tostring(selectedLeague.ContinentalPlaces or"--").." CONTINENTAL PLACES  •  "..tostring(selectedLeague.DomesticCups or"--").." DOMESTIC CUP(S)\n"..tostring(selectedLeague.TransferWindows or"").."  •  "..tostring(selectedLeague.RegistrationRules or""),UDim2.fromOffset(18,190),UDim2.new(1,-230,0,62),8,Theme.Colors.Silver,Theme.Fonts.Strong);leagueDetail.TextWrapped=true
 		if not state.ActiveSeason and management.LeagueSelection.LeagueId~=""then local start=Button.new({Text="OPEN SEASON",Variant="Primary",Size=UDim2.fromOffset(180,40),OnActivated=function()perform(function()return service:StartSeason()end)end});start.Position=UDim2.new(1,-198,0,205);start.Parent=league end
-		local coaching=management.Coaching
-		local staff=Visual.CutCornerSurface(parent,UDim2.new(1,0,0,272),Theme.Colors.Warning);staff.Name="CoachingStaffSection"
-		Visual.Label(staff,"COACHING STAFF",UDim2.fromOffset(18,14),UDim2.new(1,-210,0,26),17,Theme.Colors.White,Theme.Fonts.Display);Visual.Label(staff,tostring(coaching.TrainingCredits).." TRAINING CREDITS  •  "..tostring(#(coaching.Staff or{})).."/4 COACHES",UDim2.fromOffset(18,47),UDim2.new(1,-36,0,18),8,Theme.Colors.Electric,Theme.Fonts.Strong)
-		for index,coach in coaching.Shortlist or{}do if index<=4 then local card=Visual.CoachCard(staff,UDim2.new(.24,-8,0,150),Theme.Colors.Warning);card.Position=UDim2.new((index-1)*.25,18,0,84);Visual.Label(card,coach.Name,UDim2.fromOffset(12,10),UDim2.new(1,-24,0,20),10,Theme.Colors.White,Theme.Fonts.Display);local description=Visual.Label(card,coach.Specialisation.."  •  "..tostring(coach.Rating).."\n"..tostring(coach.Cost).." CREDITS  •  CAP "..tostring(coach.Capacity).."\n+ "..coach.PositiveTrait.."\n− "..coach.Limitation,UDim2.fromOffset(12,36),UDim2.new(1,-24,0,68),7,Theme.Colors.Silver,Theme.Fonts.Strong);description.TextWrapped=true;local hire=Button.new({Text="HIRE",Variant="Primary",Size=UDim2.new(1,-24,0,30),OnActivated=function()perform(function()return service:HireCoach(coach.CoachId)end)end});hire.Position=UDim2.fromOffset(12,111);hire.Parent=card end end
-		TrainingGroundWorkspace.new(parent,{Staff=coaching.Staff,OnSchedule=function(coach:any)local ids={};for index,player in management.OfficialSquad.Players or{}do if index<=coach.Capacity then table.insert(ids,player.CardInstanceId)end end;perform(function()return service:ScheduleTraining(coach.CoachId,coach.Specialisation,"Normal",ids)end)end})
 		local academy=management.Academy.LatestReport
 		if academy then local report=Visual.AcademyReportPage(parent,UDim2.new(1,0,0,160),Color3.fromRGB(80,153,210));report.Name="AcademyReportSection";Visual.Label(report,"MONTHLY ACADEMY REPORT  •  MONTH "..tostring(academy.Month),UDim2.fromOffset(18,14),UDim2.new(1,-36,0,24),15,Theme.Colors.White,Theme.Fonts.Display);local page=academy.Pages and academy.Pages[1];if page then Visual.Label(report,page.Name.."  •  AGE "..tostring(page.Age).."  •  "..page.Position.."  •  "..tostring(page.Overall).." OVR  ↑"..tostring(page.MonthlyOverallChange),UDim2.fromOffset(18,50),UDim2.new(1,-36,0,24),10,Theme.Colors.Electric,Theme.Fonts.Strong);local comparison=Visual.Label(report,page.StyleComparisonDisclaimer.."\n"..page.StyleComparison.."  •  POTENTIAL "..page.PotentialEstimate.."  •  "..page.PromotionRecommendation,UDim2.fromOffset(18,82),UDim2.new(1,-36,0,58),8,Theme.Colors.Silver,Theme.Fonts.Strong);comparison.TextWrapped=true end end
 		ClubArchiveWorkspace.new(parent,{Seasons=state.History,Alumni=management.ClubAlumni,Recruitment=management.RecruitmentArchive,Trophies=management.TrophyHistory})
@@ -202,7 +204,7 @@ function Shell.new(context:any):Frame
 		for _,child in content:GetChildren()do if child~=layout then child:Destroy()end end;heading();actionRail()
 		if not state then local loading=Visual.CutCornerSurface(content,UDim2.new(1,0,0,160),Theme.Colors.Electric);Visual.Label(loading,busy and"LOADING CLUB OPERATIONS"or"CLUB DATA UNAVAILABLE",UDim2.fromOffset(18,24),UDim2.new(1,-36,0,30),18,Theme.Colors.White,Theme.Fonts.Display);if not busy then local retry=Button.new({Text="RETRY",Variant="Primary",Size=UDim2.fromOffset(130,38),OnActivated=refresh});retry.Position=UDim2.fromOffset(18,82);retry.Parent=loading end;return end
 		renderTaskBriefing(content)
-		if tab=="HQ"then renderHQ(content)elseif tab=="SQUAD"then renderSquad(content)elseif tab=="MARKET"then renderMarket(content)elseif tab=="COMPETITIONS"then renderCompetitions(content)else renderClub(content)end;focusTaskSection()
+		if tab=="HOME"then renderHome(content)elseif tab=="SQUAD"then renderSquad(content)elseif tab=="EXPECTATIONS"then renderExpectations(content)elseif tab=="FINANCES"then renderFinances(content)elseif tab=="TRAINING"then renderTraining(content)elseif tab=="MARKET"then renderMarket(content)elseif tab=="COMPETITIONS"then renderCompetitions(content)else renderClub(content)end;focusTaskSection()
 	end
 	ResponsiveLayoutService.BindToRootAttributes(group,function(profile)context.ViewportWidth=profile.UsableSize.X;if alive and state then render()end end)
 	WorkspaceLifecycle.Bind(group,{Shown=function()group:SetAttribute("VTRWorkspaceActive",true)end,Hidden=function()group:SetAttribute("VTRWorkspaceActive",false)end,Destroyed=function()alive=false end})

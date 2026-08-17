@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local PackOpening = require(ReplicatedStorage.VTR.Shared.PackOpeningConfig)
 local WalkoutPresentation = require(ReplicatedStorage.VTR.Shared.WalkoutPresentationConfig)
+local Catalog = require(ReplicatedStorage.VTR.Shared.Catalog)
 
 local Tests = {}
 
@@ -130,6 +131,12 @@ function Tests.Run(): any
 		expect(selection.OpenAll == true and selection.OneHeroCinematic == true, "Open All presentation contract changed")
 		expectEqual(#selection.Reveals, #reveals, "Open All dropped reveals")
 		expectEqual(reveals[1].Rating, 86, "Presentation mutated authoritative card data")
+	end)
+
+	test("store packs expose club support items", function()
+		local types = {} for _, item in Catalog.Consumables do types[item.Type] = true end
+		expect(types.Training and types.Stamina and types.Boost and types.Contract, "Club item catalog is missing a requested support category")
+		for packId, definition in Catalog.Packs do if packId ~= "starter_launch" then expect((tonumber(definition.BonusItemCount) or 0) >= 1, packId .. " has no club item slot") end end
 	end)
 
 	return results
