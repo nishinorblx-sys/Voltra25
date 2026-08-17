@@ -205,6 +205,18 @@ function Tests.Run():any
 		expect(packAction~=nil and packAction:IsA("TextButton") and packAction.Text=="OPEN PLAYER PACKS" and packAction:GetAttribute("VTRRegistrationAction")=="Packs","Pack recovery action is missing from an underfilled squad")
 		screen:Destroy()
 	end)
+	test("coach shortlist renders every card and tolerates legacy portrait data",function()
+		local screen=Instance.new("ScreenGui");screen.Name="CoachShortlistUITest";screen.IgnoreGuiInset=true;screen.Parent=CoreGui
+		local host=Instance.new("Frame");host.BackgroundTransparency=1;host.Size=UDim2.fromOffset(1200,760);host.Parent=screen
+		local shortlist={}
+		for index=1,30 do table.insert(shortlist,{CoachId="ui-coach:"..index,Name="COACH "..index,Nationality="ENGLAND",Rating=70+index%20,StarRating=math.clamp(math.ceil(index/6),1,5),Specialisation="Passing",Capacity=5,DevelopmentStyle="Pattern play",Cost=20,FinanceCost=4500,PositiveTrait="Combination play",Limitation="Small groups preferred",PortraitSeed=9000+index,Face=index==1 and{SkinTone=2,HairStyle=3,Expression="Focused"}or{skinTone="Brown",faceShape="Oval",eyeType="Focused",eyebrowType="Straight",noseType="Straight",mouthType="Focused",hairStyle="BuzzCut",hairColor="Black",facialHair="None",facialHairColor="Black",bodyBuild="Balanced",heightClass="Average",portraitExpression="Focused",specialPortrait=false,accessoryType="None",accessoryColor="Black",avatarVersion="R6",cardPose="CalmPortrait",celebrationStyle="Calm",walkStyle="Balanced"}})end
+		local section=require(StarterPlayer.StarterPlayerScripts.VTRClient.Components.CoachMarketWorkspace).new(host,{Coaching={TrainingCredits=120,MaximumStaff=6,Staff={},Shortlist=shortlist},Mobile=false,OnHire=function()end});task.wait()
+		local cards={};for _,item in section:GetDescendants()do if string.find(item.Name,"CoachCard",1,true)==1 then table.insert(cards,item);expect(item:GetAttribute("VTRCoachCardReady")==true,"Coach card construction stopped before its controls rendered");expect(item:FindFirstChild("CoachPortrait",true)~=nil or item:FindFirstChild("CoachPortraitFallback",true)~=nil,"Coach card has no portrait or safe fallback")end end
+		expect(#cards==30,"Coach shortlist did not render all 30 candidates")
+		local first=section:FindFirstChild("CoachCard1",true);local second=section:FindFirstChild("CoachCard2",true)
+		expect(first~=nil and second~=nil and first.AbsoluteSize.X>0 and first.AbsoluteSize.Y>0 and second.AbsolutePosition.X>first.AbsolutePosition.X,"Desktop coach shortlist grid collapsed or overlapped")
+		screen:Destroy()
+	end)
 	test("player messages use chat bubbles avatars and spaced quick replies",function()
 		local screen=Instance.new("ScreenGui");screen.Name="PlayerMessagesUITest";screen.IgnoreGuiInset=true;screen.Parent=CoreGui
 		local host=Instance.new("Frame");host.BackgroundTransparency=1;host.Size=UDim2.fromOffset(1100,1400);host.Parent=screen

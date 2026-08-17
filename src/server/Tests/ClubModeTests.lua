@@ -186,7 +186,10 @@ function Tests.Run(): any
 		local value = profile()
 		local publicCoaches = Coaches.Public(value)
 		expect(#publicCoaches.Shortlist == 30, "Coach market does not expose all 30 candidates")
-		for _, coach in publicCoaches.Shortlist do expect(coach.StarRating >= 1 and coach.StarRating <= 5 and tostring(coach.Nationality) ~= "" and coach.PortraitSeed ~= nil, "Coach is missing stars, nationality, or face data") end
+		for _, coach in publicCoaches.Shortlist do
+			expect(coach.StarRating >= 1 and coach.StarRating <= 5 and tostring(coach.Nationality) ~= "" and coach.PortraitSeed ~= nil, "Coach is missing stars, nationality, or face data")
+			expect(type(coach.Face) == "table" and type(coach.Face.skinTone) == "string" and type(coach.Face.hairStyle) == "string" and type(coach.Face.hairColor) == "string" and coach.Face.avatarVersion == "R6", "Coach face does not satisfy the portrait appearance contract")
+		end
 		local before = value.ClubMode.TrainingCredits
 		expect(Coaches.Hire(value, "finishing_varga", "coach:1"), "Coach hiring failed")
 		local after = value.ClubMode.TrainingCredits

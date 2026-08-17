@@ -15,13 +15,48 @@ local STYLES = {"Technical repetition","Pattern play","Unit coaching","Load mana
 local TRAITS = {"Elite detail","Combination play","Defensive awareness","Fitness protection","Keeper growth","Mood improvement","Acceleration gains","Close control","Strength gains","Tactical clarity"}
 local LIMITS = {"Higher fatigue","Lower physical gain","Slower attacking gain","No technical gain","Goalkeepers only","Small stat gain","Higher workload","Small groups preferred","Recovery required","Longer sessions"}
 local LEGACY_IDS = {"finishing_varga","passing_santos","defending_okafor","recovery_ito","goalkeeping_rossi","mentality_morgan"}
+local SKIN_TONES = {"Brown","DeepBrown","Ebony","Fair","Golden","LightWarm","MediumBrown","OliveLight","Sand","Tan","WarmTan"}
+local HAIR_STYLES = {"BuzzCut","CurlyShort","Fade","SidePart","ShortMessy","Afro","Braids","CrewCut","SlickBack","WavyShort"}
+local HAIR_COLORS = {"Black","DarkBrown","Brown","Black","LightBrown","Red"}
+local FACE_SHAPES = {"Oval","Square","Wide","Narrow"}
+local EYE_TYPES = {"Focused","Calm","Narrow","Bright"}
+local EYEBROW_TYPES = {"Straight","Serious","Angled","Thick"}
+local NOSE_TYPES = {"Straight","Rounded","Wide","Small"}
+local FACIAL_HAIR = {"None","None","ShortBeard","Mustache","Goatee"}
+local CARD_POSES = {"CalmPortrait","ThreeQuarterBust","ArmsFolded","FrontBust","PowerStance"}
+
+local function coachAppearance(index: number, stars: number): any
+	local hairColor = HAIR_COLORS[(index - 1) % #HAIR_COLORS + 1]
+	return {
+		skinTone = SKIN_TONES[(index * 3 - 1) % #SKIN_TONES + 1],
+		faceShape = FACE_SHAPES[(index - 1) % #FACE_SHAPES + 1],
+		eyeType = EYE_TYPES[(index * 2 - 1) % #EYE_TYPES + 1],
+		eyebrowType = EYEBROW_TYPES[(index * 3 - 1) % #EYEBROW_TYPES + 1],
+		noseType = NOSE_TYPES[(index * 5 - 1) % #NOSE_TYPES + 1],
+		mouthType = index % 3 == 0 and "Confident" or "Focused",
+		hairStyle = HAIR_STYLES[(index * 2 - 1) % #HAIR_STYLES + 1],
+		hairColor = hairColor,
+		facialHair = FACIAL_HAIR[(index - 1) % #FACIAL_HAIR + 1],
+		facialHairColor = hairColor,
+		bodyBuild = stars >= 4 and "Athletic" or "Balanced",
+		heightClass = "Average",
+		portraitExpression = "Focused",
+		specialPortrait = stars == 5,
+		accessoryType = "None",
+		accessoryColor = "Black",
+		avatarVersion = "R6",
+		cardPose = CARD_POSES[stars],
+		celebrationStyle = "Calm",
+		walkStyle = "Balanced",
+	}
+end
 
 local COACHES = {}
 for index, identity in NAMES do
 	local specialIndex = (index - 1) % #SPECIALISATIONS + 1
 	local stars = math.clamp(math.floor((index - 1) / 6) + 1, 1, 5)
 	local rating = 61 + stars * 6 + (index * 3) % 6
-	table.insert(COACHES, {CoachId = LEGACY_IDS[index] or string.lower((identity[1] :: string):gsub("[^%w]+", "_")), Name = identity[1], Nationality = identity[2], Rating = rating, StarRating = stars, Specialisation = SPECIALISATIONS[specialIndex], Capacity = 3 + stars * 2, DevelopmentStyle = STYLES[specialIndex], Personality = ({"CALM","DEMANDING","COLLABORATIVE","ANALYTICAL","INSPIRATIONAL"})[stars], Cost = 12 + stars * 12 + (index % 4) * 2, FinanceCost = 1800 + stars * 2600 + index * 125, PositiveTrait = TRAITS[specialIndex], Limitation = LIMITS[specialIndex], ContractLength = 1, TacticalCompatibility = specialIndex == 2 and "Possession" or specialIndex == 1 and "Direct" or "Any", PortraitSeed = 8800 + index * 97, Face = {SkinTone = (index % 5) + 1, HairStyle = (index % 8) + 1, Expression = "Focused"}})
+	table.insert(COACHES, {CoachId = LEGACY_IDS[index] or string.lower((identity[1] :: string):gsub("[^%w]+", "_")), Name = identity[1], Nationality = identity[2], Rating = rating, StarRating = stars, Specialisation = SPECIALISATIONS[specialIndex], Capacity = 3 + stars * 2, DevelopmentStyle = STYLES[specialIndex], Personality = ({"CALM","DEMANDING","COLLABORATIVE","ANALYTICAL","INSPIRATIONAL"})[stars], Cost = 12 + stars * 12 + (index % 4) * 2, FinanceCost = 1800 + stars * 2600 + index * 125, PositiveTrait = TRAITS[specialIndex], Limitation = LIMITS[specialIndex], ContractLength = 1, TacticalCompatibility = specialIndex == 2 and "Possession" or specialIndex == 1 and "Direct" or "Any", PortraitSeed = 8800 + index * 97, Face = coachAppearance(index, stars)})
 end
 
 local function cardId(card: any): string return tostring(card and (card.cardInstanceId or card.Id) or "") end
