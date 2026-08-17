@@ -77,7 +77,14 @@ local function ensureLeagues(profile: any): any
 			local teams = {}
 			for index, team in TeamDatabase.GetSummaries(country.Country) do
 				if index > 12 then break end
-				table.insert(teams, { TeamId = team.teamId, Name = team.teamName, Abbreviation = team.logo, Overall = team.overall, Colors = copy(team.colors), Played = 0, Won = 0, Drawn = 0, Lost = 0, GF = 0, GA = 0, Points = 0 })
+				table.insert(teams, {
+					TeamId = team.teamId, Name = team.teamName, Abbreviation = team.logo, Overall = team.overall,
+					Colors = copy(team.colors), BadgeIdentity = copy(team.BadgeIdentity or team.badgeIdentity),
+					BadgePreset = team.badgePreset, Generated = team.generated,
+					BadgeImage = team.BadgeImage or team.badgeImage or team.LogoImage or team.logoImage,
+					FlagImage = team.FlagImage or team.flagImage,
+					Played = 0, Won = 0, Drawn = 0, Lost = 0, GF = 0, GA = 0, Points = 0,
+				})
 			end
 			simulation.Leagues[country.Country] = { Country = country.Country, Season = 1, Matchday = 0, Teams = teams }
 		end
@@ -102,15 +109,27 @@ local function leagueOrder(league: any): any
 	return ordered
 end
 
+local GENERATED_LOGO_SYMBOLS = { "Lightning Bolt", "Football", "Crown", "Star", "Wings", "Flame", "Falcon", "Lion Head", "Phoenix", "Shield Sword", "Mountain", "Tornado", "Eagle", "Meteor", "Knight Helmet", "Volt V" }
+local GENERATED_LOGO_SHAPES = { "Shield", "Circle", "Hex", "Crest", "Diamond", "V Badge" }
+
 local function graphicTeam(team: any): any
 	team = type(team) == "table" and team or {}
 	local colors = type(team.Colors) == "table" and team.Colors or type(team.colors) == "table" and team.colors or {}
 	local identity = type(team.BadgeIdentity) == "table" and team.BadgeIdentity or type(team.badgeIdentity) == "table" and team.badgeIdentity or {}
+	local logoSeed = tostring(team.TeamId or team.teamId or team.Name or team.teamName or team.Abbreviation or team.logo or "VTR")
+	local logoIndex = hash("news-logo:" .. logoSeed)
+	local badgePreset = identity.BadgePreset or team.BadgePreset or team.badgePreset
+	local generatedShape = (badgePreset == "GeneratedHex" and "Hex") or GENERATED_LOGO_SHAPES[((logoIndex - 1) % #GENERATED_LOGO_SHAPES) + 1]
 	return {
 		Name = tostring(team.Name or team.teamName or "CLUB"), Abbreviation = tostring(team.Abbreviation or team.logo or "VTR"),
+		BadgeImage = team.BadgeImage or team.badgeImage or team.LogoImage or team.logoImage,
+		FlagImage = team.FlagImage or team.flagImage,
 		BadgeIdentity = {
 			PrimaryColor = identity.PrimaryColor or colors.Primary or "B7FF1A", SecondaryColor = identity.SecondaryColor or colors.Secondary or "050505", AccentColor = identity.AccentColor or colors.Accent or "D9D9D9",
-			BadgePreset = identity.BadgePreset or team.badgePreset or "Modern", BadgeShape = identity.BadgeShape or (team.badgePreset == "GeneratedHex" and "Hex" or "Shield"), BadgeSymbol = identity.BadgeSymbol or "Football", BadgeColorBehavior = identity.BadgeColorBehavior or "Tri Color",
+			BadgePreset = badgePreset == "GeneratedHex" and "Electric" or badgePreset or "Modern",
+			BadgeShape = identity.BadgeShape or generatedShape,
+			BadgeSymbol = identity.BadgeSymbol or GENERATED_LOGO_SYMBOLS[((math.floor(logoIndex / #GENERATED_LOGO_SHAPES)) % #GENERATED_LOGO_SYMBOLS) + 1],
+			BadgeColorBehavior = identity.BadgeColorBehavior or "Tri Color",
 		},
 	}
 end
@@ -126,7 +145,11 @@ end
 
 local function userClubGraphic(profile: any): any
 	local identity = type(profile.ClubMembership) == "table" and profile.ClubMembership or {}
-	return { Name = clubName(profile), Abbreviation = tostring(identity.Abbreviation or "VTR"), BadgeIdentity = copy(identity) }
+	return {
+		Name = clubName(profile), Abbreviation = tostring(identity.Abbreviation or "VTR"), BadgeIdentity = copy(identity),
+		BadgeImage = identity.BadgeImage or identity.badgeImage or identity.LogoImage or identity.logoImage,
+		FlagImage = identity.FlagImage or identity.flagImage,
+	}
 end
 
 local function opponentGraphic(teamId: any, name: any): any

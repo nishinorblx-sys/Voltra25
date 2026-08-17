@@ -256,6 +256,7 @@ function Tests.Run(): any
 				local graphic=story.GraphicData;local validVariant=graphic and(graphic.DesignVariant=="CrestClash"or graphic.DesignVariant=="SquadSplit"or graphic.DesignVariant=="StarDuel")
 				expect(story.PreviewKind=="Match"and type(graphic)=="table"and type(graphic.Home)=="table"and type(graphic.Away)=="table","A fixture report still uses a player Viewport instead of a designed matchup graphic")
 				expect(validVariant and type(graphic.HomePlayers)=="table"and #graphic.HomePlayers>0 and type(graphic.AwayPlayers)=="table"and #graphic.AwayPlayers>0 and tostring(graphic.HomeStar)~=""and tostring(graphic.AwayStar)~="","A fixture poster is missing its deterministic design family or real featured-player data")
+				expect(type(graphic.Home.BadgeIdentity)=="table"and tostring(graphic.Home.BadgeIdentity.BadgeSymbol)~=""and tostring(graphic.Home.BadgeIdentity.BadgeShape)~=""and type(graphic.Away.BadgeIdentity)=="table"and tostring(graphic.Away.BadgeIdentity.BadgeSymbol)~=""and tostring(graphic.Away.BadgeIdentity.BadgeShape)~="","Fixture news did not preserve or generate both teams' logo identities")
 			end
 			if story.Day == 3 and story.PreviewKind=="Transfer"then expect(type(story.GraphicData)=="table"and story.GraphicData.From and story.GraphicData.To and story.GraphicData.FeeLabel,"Transfer report is missing its designed club-to-club graphic data")end
 		end

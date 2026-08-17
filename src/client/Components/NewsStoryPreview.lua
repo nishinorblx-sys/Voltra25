@@ -34,7 +34,34 @@ local function label(parent: Instance, name: string, text: string, position: UDi
 end
 
 local function teamName(team: any, fallback: string): string return string.upper(tostring(type(team) == "table" and (team.Name or team.TeamName) or fallback)) end
-local function teamIdentity(team: any): any return type(team) == "table" and (team.BadgeIdentity or team.Identity) or {} end
+
+local function teamIdentity(team: any): any
+	if type(team) ~= "table" then return {} end
+	local source = type(team.BadgeIdentity) == "table" and team.BadgeIdentity or type(team.Identity) == "table" and team.Identity or {}
+	local colors = type(team.Colors) == "table" and team.Colors or type(team.colors) == "table" and team.colors or {}
+	return {
+		PrimaryColor = source.PrimaryColor or colors.Primary or "B7FF1A",
+		SecondaryColor = source.SecondaryColor or colors.Secondary or "050505",
+		AccentColor = source.AccentColor or colors.Accent or "D9D9D9",
+		BadgePreset = source.BadgePreset or team.BadgePreset or team.badgePreset or "Modern",
+		BadgeShape = source.BadgeShape or source.Shape or team.BadgeShape or "Shield",
+		BadgeSymbol = source.BadgeSymbol or source.Symbol or team.BadgeSymbol or "Football",
+		BadgeColorBehavior = source.BadgeColorBehavior or team.BadgeColorBehavior or "Tri Color",
+	}
+end
+
+local function assetImage(value: any): string?
+	local textValue = tostring(value or "")
+	if textValue == "" then return nil end
+	if string.match(textValue, "^rbxassetid://") then return textValue end
+	if tonumber(textValue) then return "rbxassetid://" .. textValue end
+	return nil
+end
+
+local function teamLogoImage(team: any): string?
+	if type(team) ~= "table" then return nil end
+	return assetImage(team.BadgeImage or team.badgeImage or team.LogoImage or team.logoImage or team.FlagImage or team.flagImage)
+end
 
 local function background(root: Frame, accent: Color3)
 	local gradient = Instance.new("UIGradient")
@@ -56,11 +83,35 @@ local function background(root: Frame, accent: Color3)
 end
 
 local function badge(parent: Instance, team: any, position: UDim2, size: UDim2): Frame
-	local value = BadgePreview.new(parent, teamIdentity(team), size)
-	value.Name = "NewsTeamBadge"
-	value.AnchorPoint = Vector2.new(.5, .5)
-	value.Position = position
-	return value
+	local root = Instance.new("Frame")
+	root.Name = "NewsTeamBadge"
+	root:SetAttribute("VTRTeamLogo", true)
+	root.AnchorPoint = Vector2.new(.5, .5)
+	root.BackgroundTransparency = 1
+	root.Position = position
+	root.Size = size
+	root.Parent = parent
+	local aspect = Instance.new("UIAspectRatioConstraint")
+	aspect.AspectRatio = 1
+	aspect.DominantAxis = Enum.DominantAxis.Height
+	aspect.Parent = root
+	local imageId = teamLogoImage(team)
+	if imageId then
+		root:SetAttribute("VTRTeamLogoSource", "Image")
+		local image = Instance.new("ImageLabel")
+		image.Name = "NewsTeamLogoImage"
+		image.BackgroundTransparency = 1
+		image.BorderSizePixel = 0
+		image.Image = imageId
+		image.ScaleType = Enum.ScaleType.Fit
+		image.Size = UDim2.fromScale(1, 1)
+		image.Parent = root
+	else
+		root:SetAttribute("VTRTeamLogoSource", "Generated")
+		local generated = BadgePreview.new(root, teamIdentity(team), UDim2.fromScale(1, 1))
+		generated.Position = UDim2.fromScale(0, 0)
+	end
+	return root
 end
 
 local FIXTURE_VARIANTS = { "CrestClash", "SquadSplit", "StarDuel" }
