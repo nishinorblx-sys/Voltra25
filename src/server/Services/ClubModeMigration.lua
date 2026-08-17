@@ -49,13 +49,13 @@ end
 local function defaults(now: number): any
 	local start = now - now % 86400
 	return {
-		Version = 2,
+		Version = 3,
 		Migration = { Version = 0, ProjectConverted = false, ConvertedAt = 0 },
 		ClubCalendar = { StartTimestamp = start, CurrentDay = 1, CurrentTimestamp = start, ProcessedDays = {}, SelectedDay = 1, SeasonYear = tonumber(os.date("!%Y", start)) or 2026 },
 		OfficialSquad = { Registered = {}, CaptainId = "", RoleAssignments = {}, RegistrationComplete = false, RegistrationWindowOpen = true, IncomingTransfers = {} },
 		PlayerRelationships = {}, PlayerContracts = {}, RolePromises = {}, PlayerMood = {}, ConversationHistory = {}, AgentProfiles = {}, ContractNegotiations = {},
 		TrainingCredits = 120, CoachingStaff = {}, TrainingSchedule = {}, TrainingProcessingLedger = {}, TrainingResults = {}, CoachTransactionLedger = {},
-		ScoutAssignments = {}, ScoutingReports = {}, AcademyRoster = {}, AcademyMonthlyReports = {},
+		ScoutAssignments = {}, ScoutingReports = {}, ScoutSigningLedger = {}, AcademyRoster = {}, AcademyMonthlyReports = {},
 		WorldSimulation = { Seed = 77125, Day = 1, LastProcessedDay = 0, CalendarVersion = 0, ScheduledSeasons = {}, Fixtures = {}, Leagues = {}, Results = {}, Transfers = {}, Trophies = {}, TopScorers = {} }, WorldNews = {}, WorldNewsVotes = {},
 		LeagueSelection = { LeagueId = "", Locked = false, SelectedAt = 0 },
 		Preseason = { TournamentId = "", Selected = false, Fixtures = {}, Completed = false, RewardLedger = {} },
@@ -103,7 +103,7 @@ function Migration.Normalize(profile: any, timestamp: number?): (any, boolean)
 	profile.ClubMode = type(profile.ClubMode) == "table" and profile.ClubMode or {}
 	merge(profile.ClubMode, defaults(now))
 	local clubMode = profile.ClubMode
-	if (tonumber(clubMode.Version) or 0) < 2 then changed = true end
+	if (tonumber(clubMode.Version) or 0) < 3 then changed = true end
 	if (tonumber(clubMode.Migration.Version) or 0) < 1 then
 		migrateProject(profile, clubMode, now)
 		clubMode.Migration.Version = 1
@@ -140,7 +140,7 @@ function Migration.Normalize(profile: any, timestamp: number?): (any, boolean)
 			meta.IndividualBoosters = type(meta.IndividualBoosters) == "table" and meta.IndividualBoosters or { Active = {}, PermanentCapacityUsed = 0 }
 		end
 	end
-	clubMode.Version = 2
+	clubMode.Version = 3
 	return clubMode, changed
 end
 

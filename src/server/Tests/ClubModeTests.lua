@@ -13,6 +13,7 @@ local News = require(script.Parent.Parent.Services.WorldNewsService)
 local Calendar = require(script.Parent.Parent.Services.ClubCalendarService)
 local Preseason = require(script.Parent.Parent.Services.PreseasonService)
 local Matchday = require(script.Parent.Parent.Services.ClubMatchdayService)
+local TransferWindow = require(script.Parent.Parent.Services.TransferWindowService)
 local Ascension = require(script.Parent.Parent.Services.CampaignAscensionService)
 local TeamDatabase = require(script.Parent.Parent.Data.TeamDatabase)
 local TeamLogoGenerator = require(script.Parent.Parent.Data.TeamLogoGenerator)
@@ -284,13 +285,30 @@ function Tests.Run(): any
 		expect(Boosters.Apply(value, "official:1", "pace", "boost:1") and value.ClubMode.IndividualBoosters.Inventory.pace == quantity, "Booster application duplicated")
 	end)
 
-	test("scout timers joining likelihood academy ranges and monthly reports are valid", function()
+	test("scout assignment board returns negotiable players and gates signings by the transfer window", function()
 		local value = profile()
-		local ok, _, assignment = Scouts.Assign(value, { ScoutId = "amara_diallo", Region = "Africa", Position = "ST", Duration = 3 })
-		expect(ok and assignment.ReturnDay == value.ClubMode.ClubCalendar.CurrentDay + 3, "Scout timer is incorrect")
+		local ok, _, assignment = Scouts.Assign(value, { ScoutId = "amara_diallo", Region = "Africa", Position = "ST", AgeRange = "22-25", Duration = 3 })
+		expect(ok and assignment.ReturnDay == value.ClubMode.ClubCalendar.CurrentDay + 3 and assignment.Region == "Africa" and assignment.AgeRange == "22-25" and assignment.Position == "ST", "Configured scout assignment was not persisted")
 		Scouts.ProcessDay(value, assignment.ReturnDay)
 		local candidate = value.ClubMode.ScoutingReports[1].Candidates[1]
-		expect(candidate.JoiningLikelihood >= 5 and candidate.JoiningLikelihood <= 95, "Joining likelihood is outside limits")
+		expect(candidate.JoiningLikelihood >= 5 and candidate.JoiningLikelihood <= 95 and candidate.Age >= 22 and candidate.Age <= 25 and candidate.Position == "ST", "Returned player list ignored the configured search filters")
+		local scoutingBoard = Scouts.Public(value)
+		expect(#scoutingBoard.Scouts == 3 and #scoutingBoard.Regions >= 5 and #scoutingBoard.Durations >= 5 and #scoutingBoard.AgeRanges >= 4 and #scoutingBoard.Positions >= 10 and scoutingBoard.Reports[1].Candidates[1].SigningOverall == nil, "Scouting board options are incomplete or expose the hidden exact rating")
+		expect(Scouts.Meet(value, candidate.CandidateId), "Returned player could not be met")
+		expect(candidate.Negotiation.Status == "Offer" and candidate.Negotiation.Desired.WeeklyWage > 0 and candidate.Negotiation.Desired.TransferFee > 0, "Player meeting did not open contract and transfer terms")
+		expect(Scouts.Offer(value, candidate.CandidateId, candidate.Negotiation.Desired), "Requested terms did not reach agreement")
+		expect(candidate.Status == "Agreement", "Accepted scouted-player contract did not become a transfer agreement")
+		value.ClubMode.ClubCalendar.CurrentDay = 29
+		local inventoryBefore = #value.PlayerCardInventory
+		expect(not Scouts.Sign(value, candidate.CandidateId, "scout:closed") and #value.PlayerCardInventory == inventoryBefore, "Player joined while the transfer window was closed")
+		value.ClubMode.ClubCalendar.CurrentDay = 150
+		Management.Normalize(value)
+		local wallet, clubFunds = value.Currency.Coins, value.CampaignProgress.Management.Finance.ClubBalance
+		expect(Scouts.Sign(value, candidate.CandidateId, "scout:open"), "Agreed player could not sign during an open transfer window")
+		local paidBalance = value.CampaignProgress.Management.Finance.ClubBalance
+		local signedCard = value.PlayerCardInventory[#value.PlayerCardInventory]
+		expect(#value.PlayerCardInventory == inventoryBefore + 1 and candidate.Status == "Signed" and signedCard.ScoutedSigning == true and signedCard.AcademyGenerated ~= true and value.PlayerCardMeta[signedCard.cardInstanceId].ClubManagement.Wage == candidate.Negotiation.AgreedOffer.WeeklyWage and paidBalance < clubFunds and value.Currency.Coins == wallet, "Scouted signing did not create the real player, apply its contract, or charge club-only finances")
+		expect(Scouts.Sign(value, candidate.CandidateId, "scout:open") and #value.PlayerCardInventory == inventoryBefore + 1 and value.CampaignProgress.Management.Finance.ClubBalance == paidBalance, "Repeated scouted signing duplicated the player or payment")
 		Academy.Ensure(value)
 		local youth = value.ClubMode.AcademyRoster[1]
 		expect(youth.Age >= 15 and youth.Age <= 18 and youth.Overall < 75, "Academy age or OVR range is invalid")
@@ -438,7 +456,12 @@ function Tests.Run(): any
 		local value = profile()
 		local month = Calendar.Month(value)
 		expect(#month.Cells >= 28 and month.Cells[1].Date >= 1, "Calendar month did not generate real dates")
-		expect(month.TransferWindowOpen == true, "Opening registration window is not highlighted")
+		expect(month.TransferWindowOpen == true and month.TransferWindow.Open == true and month.TransferWindow.CloseDay == 28 and tostring(month.TransferWindow.BoundaryDateLabel) ~= "", "Opening transfer window does not expose its exact closing date")
+		expect(month.SelectedEvents[1] and month.SelectedEvents[1].Kind == "TransferWindow" and string.find(month.SelectedEvents[1].Title, "OPENS", 1, true) ~= nil, "Transfer-window opening is not a visible calendar event")
+		local closedWindow = TransferWindow.Status(29)
+		local secondWindow = TransferWindow.Status(150)
+		local deadline = TransferWindow.BoundaryEvent(28)
+		expect(closedWindow.Open == false and closedWindow.NextOpenDay == 150 and secondWindow.Open == true and secondWindow.CloseDay == 178 and deadline and deadline.Kind == "TransferDeadline", "Transfer-window start and end boundaries are inaccurate")
 		expect(month.CanAdvance == false and #month.PendingTasks == 4, "Day one did not expose its required checklist")
 		expect(not Calendar.Advance(value, "blocked:tasks"), "Calendar advanced before required tasks were complete")
 		local function acknowledge(taskId: string) expect(Calendar.AcknowledgeTask(value, taskId), "Could not acknowledge " .. taskId) end

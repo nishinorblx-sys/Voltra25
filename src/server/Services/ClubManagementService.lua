@@ -13,6 +13,7 @@ local ClubCalendarService = require(script.Parent.ClubCalendarService)
 local PreseasonService = require(script.Parent.PreseasonService)
 local IndividualBoosterService = require(script.Parent.IndividualBoosterService)
 local ClubFinanceService = require(script.Parent.ClubFinanceService)
+local TransferWindowService = require(script.Parent.TransferWindowService)
 
 local Service = {}
 Service.OpeningClubCapital = ClubFinanceService.OpeningBalance
@@ -196,11 +197,11 @@ local function calendar(matchweek: number): any
 	}
 end
 
-local function transferWindow(matchweek: number): any
-	local cycle = (matchweek - 1) % 16 + 1
-	local open = cycle <= 4 or cycle >= 13
-	local remaining = cycle <= 4 and 5 - cycle or cycle >= 13 and 17 - cycle or 13 - cycle
-	return { Open = open, Name = cycle <= 8 and "SUMMER WINDOW" or "WINTER WINDOW", MatchweeksRemaining = remaining }
+local function transferWindow(day: number): any
+	local status = TransferWindowService.Status(day)
+	status.Name = status.OpenDay % 365 == 150 and "MID-SEASON WINDOW" or "OPENING WINDOW"
+	status.MatchweeksRemaining = math.max(0, math.ceil(status.DaysRemaining / 7))
+	return status
 end
 
 local function buildReadiness(profile: any, squad: any?, chemistry: number, management: any): any
@@ -230,7 +231,8 @@ local function buildReadiness(profile: any, squad: any?, chemistry: number, mana
 	if averageFitness < 72 then table.insert(recommended, { Id = "fitness", Title = "LOW TEAM FITNESS", Detail = tostring(averageFitness) .. " average fitness", Action = "Recovery" }) end
 	if warnings > 0 then table.insert(recommended, { Id = "contract_warning", Title = "CONTRACT WARNING", Detail = tostring(warnings) .. " starter(s) have 3 matches or fewer", Navigate = "Squad" }) end
 	if management.TrainingActions > 0 then table.insert(opportunities, { Id = "training", Title = "TRAINING AVAILABLE", Detail = tostring(management.TrainingActions) .. " session(s) remaining", Navigate = "Squad" }) end
-	table.insert(opportunities, { Id = "market", Title = "TRANSFER MARKET", Detail = transferWindow(management.Matchweek).Open and "Window is open" or "Scout and build your watchlist", Navigate = "Market" })
+	local clubDay = profile.ClubMode and profile.ClubMode.ClubCalendar and profile.ClubMode.ClubCalendar.CurrentDay or 1
+	table.insert(opportunities, { Id = "market", Title = "TRANSFER MARKET", Detail = transferWindow(clubDay).Open and "Window is open" or "Scout and build your watchlist", Navigate = "Market" })
 	return {
 		Score = score, StartingXI = count, Fitness = averageFitness, Sharpness = averageSharpness, Chemistry = effectiveChemistry,
 		ContractsWarning = warnings, ContractsExpired = expired, Injuries = injured, Suspensions = suspended,
@@ -292,7 +294,7 @@ function Service.Public(profile: any, roster: any?, chemistry: number, fixture: 
 	local financeData = financeSnapshot(profile, management, totalWages)
 	return {
 		Version = management.Version, League = copy(league), Leagues = copy(LEAGUES), Matchweek = management.Matchweek,
-		Calendar = calendar(management.Matchweek), TransferWindow = transferWindow(management.Matchweek), Readiness = readiness,
+		Calendar = calendar(management.Matchweek), TransferWindow = transferWindow(clubMode.ClubCalendar.CurrentDay), Readiness = readiness,
 		TrainingActions = management.TrainingActions, MaximumTrainingActions = management.MaximumTrainingActions,
 		Training = copy(TRAINING), Utilities = copy(UTILITIES), UtilityInventory = copy(management.Utilities),
 		Boosters = copy(BOOSTERS), BoosterInventory = copy(management.Boosters), Players = players,
@@ -518,6 +520,9 @@ function Service.Handle(profile: any, action: string, payload: any, season: any?
 	elseif action == "HireClubCoach" then return CoachingStaffService.Hire(profile, tostring(payload.CoachId or ""), tostring(payload.RequestId or ""), tostring(payload.PaymentMethod or "TrainingCredits"))
 	elseif action == "ScheduleClubTraining" then return CoachingStaffService.Schedule(profile, payload)
 	elseif action == "AssignClubScout" then local ok, message = ScoutAssignmentService.Assign(profile, payload) return ok, message
+	elseif action == "MeetScoutedCandidate" then local ok, message = ScoutAssignmentService.Meet(profile, tostring(payload.CandidateId or "")) return ok, message
+	elseif action == "SubmitScoutedCandidateOffer" then local ok, message = ScoutAssignmentService.Offer(profile, tostring(payload.CandidateId or ""), payload.Offer) return ok, message
+	elseif action == "SignScoutedCandidate" then local ok, message = ScoutAssignmentService.Sign(profile, tostring(payload.CandidateId or ""), tostring(payload.RequestId or "")) return ok, message
 	elseif action == "SelectPreseasonTournament" then return PreseasonService.Select(profile, tostring(payload.TournamentId or ""))
 	elseif action == "ApplyIndividualBooster" then local ok, message = IndividualBoosterService.Apply(profile, tostring(payload.CardInstanceId or ""), tostring(payload.BoosterId or ""), tostring(payload.RequestId or "")) return ok, message
 	elseif action == "AdvanceClubDay" then local ok, message = ClubCalendarService.Advance(profile, tostring(payload.RequestId or "")) return ok, message

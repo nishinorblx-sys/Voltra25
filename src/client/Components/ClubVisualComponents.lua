@@ -79,9 +79,11 @@ end
 
 function Components.CalendarCell(parent: Instance, cell: any, position: UDim2, size: UDim2, callback: () -> ()): TextButton
 	local button = Instance.new("TextButton") button.Name = "CalendarCell" button.AutoButtonColor = false button.Text = "" button.BackgroundColor3 = cell.Current and Theme.Colors.Electric or cell.TransferWindow and Color3.fromRGB(31, 46, 20) or Color3.fromRGB(22, 26, 24) button.BorderSizePixel = 0 button.Position = position button.Size = size button.Parent = parent corner(button, 7)
+	button:SetAttribute("VTRTransferWindowOpen", cell.TransferWindow == true) button:SetAttribute("VTRTransferWindowBoundary", cell.TransferWindowBoundary == true)
+	if cell.TransferWindowBoundary then local stroke = Instance.new("UIStroke") stroke.Color = Theme.Colors.Warning stroke.Thickness = 2 stroke.Transparency = 0 stroke.Parent = button end
 	Components.Label(button, tostring(cell.Date), UDim2.fromOffset(7, 4), UDim2.fromOffset(28, 18), 10, cell.Current and Theme.Colors.Black or Theme.Colors.White, Theme.Fonts.Display)
 	local y = 24
-	for index, event in cell.Events or {} do if index <= 2 then local chip = Components.Label(button, string.upper(tostring(event.Title)), UDim2.fromOffset(6, y), UDim2.new(1, -12, 0, 15), 6, cell.Current and Theme.Colors.Black or event.Kind == "Fixture" and Theme.Colors.Warning or Theme.Colors.Silver, Theme.Fonts.Strong) chip.TextTruncate = Enum.TextTruncate.AtEnd y += 16 end end
+	for index, event in cell.Events or {} do if index <= 2 then local chip = Components.Label(button, string.upper(tostring(event.Title)), UDim2.fromOffset(6, y), UDim2.new(1, -12, 0, 15), 6, cell.Current and Theme.Colors.Black or (event.Kind == "Fixture" or event.Kind == "TransferDeadline") and Theme.Colors.Warning or event.Kind == "TransferWindow" and Theme.Colors.Electric or Theme.Colors.Silver, Theme.Fonts.Strong) chip.TextTruncate = Enum.TextTruncate.AtEnd y += 16 end end
 	button.Activated:Connect(callback)
 	return button
 end

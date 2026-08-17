@@ -103,8 +103,9 @@ function CardInstanceFactory.Create(playerDefinition: any): any
 		Nation = playerDefinition.nationality,
 		RoleTag = roleFor(playerDefinition.bestPosition),
 	}
-	if playerDefinition.academyGenerated == true then
-		instance.AcademyGenerated = true
+	if playerDefinition.academyGenerated == true or playerDefinition.scoutedGenerated == true then
+		if playerDefinition.academyGenerated == true then instance.AcademyGenerated = true end
+		if playerDefinition.scoutedGenerated == true then instance.ScoutedSigning = true end
 		instance.Potential = playerDefinition.potential
 		instance.Age = playerDefinition.age
 		instance.PreferredFoot = playerDefinition.preferredFoot
@@ -118,7 +119,7 @@ end
 
 function CardInstanceFactory.Hydrate(instance: any): boolean
 	local definition = PlayerDatabase.Get(instance.playerId or instance.PlayerId or "")
-	if not definition and instance.AcademyGenerated == true then
+	if not definition and (instance.AcademyGenerated == true or instance.ScoutedSigning == true) then
 		instance.cardInstanceId = instance.cardInstanceId or instance.Id or ("card_" .. HttpService:GenerateGUID(false))
 		instance.playerId = tostring(instance.playerId or instance.PlayerId or "")
 		instance.basePlayerId = instance.basePlayerId or instance.BasePlayerId or instance.playerId

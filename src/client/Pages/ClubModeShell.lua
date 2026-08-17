@@ -15,6 +15,7 @@ local TrainingGroundWorkspace=require(script.Parent.Parent.Components.TrainingGr
 local CoachMarketWorkspace=require(script.Parent.Parent.Components.CoachMarketWorkspace)
 local ClubExpectationsWorkspace=require(script.Parent.Parent.Components.ClubExpectationsWorkspace)
 local ClubFinanceWorkspace=require(script.Parent.Parent.Components.ClubFinanceWorkspace)
+local ScoutingBoardWorkspace=require(script.Parent.Parent.Components.ScoutingBoardWorkspace)
 local NexusSurface=require(script.Parent.Parent.Components.NexusSurface)
 local LiveTicker=require(script.Parent.Parent.Components.LiveTicker)
 local ResponsiveLayoutService=require(script.Parent.Parent.Services.ResponsiveLayoutService)
@@ -171,11 +172,7 @@ function Shell.new(context:any):Frame
 	end
 	local function renderMarket(parent:Instance)
 		local network=state.Management.ScoutingNetwork
-		local map=Visual.CutCornerSurface(parent,UDim2.new(1,0,0,310),Color3.fromRGB(48,164,220));map.Name="ScoutingNetworkSection"
-		Visual.Label(map,"WORLD SCOUTING NETWORK",UDim2.fromOffset(18,14),UDim2.new(1,-36,0,30),20,Theme.Colors.White,Theme.Fonts.Display)
-		Visual.Label(map,"TRAVEL PATHS  •  PASSPORT DOSSIERS  •  "..tostring(#(network.Assignments or{})).."/3 ASSIGNMENTS",UDim2.fromOffset(18,49),UDim2.new(1,-36,0,18),8,Theme.Colors.Electric,Theme.Fonts.Strong)
-		for index,scout in network.Scouts or{}do local card=Visual.DossierCard(map,UDim2.new(.31,-6,0,132),Color3.fromRGB(48,164,220));card.Position=UDim2.new((index-1)*.33,18,0,83);Visual.Label(card,scout.Name,UDim2.fromOffset(14,10),UDim2.new(1,-28,0,22),11,Theme.Colors.White,Theme.Fonts.Display);Visual.Label(card,scout.Region.."  •  QUALITY "..tostring(scout.Quality),UDim2.fromOffset(14,38),UDim2.new(1,-28,0,18),7,Theme.Colors.Electric,Theme.Fonts.Strong);local assign=Button.new({Text="ASSIGN 7 DAYS",Variant="Primary",Size=UDim2.new(1,-28,0,34),OnActivated=function()perform(function()return service:AssignScout({ScoutId=scout.ScoutId,Region=scout.Region,Position="Any",AgeRange="18-24",Duration=7,PriorityAttribute="Overall",BudgetRange="Flexible"})end)end});assign.Position=UDim2.fromOffset(14,79);assign.Parent=card end
-		for _,report in network.Reports or{}do local dossier=Visual.DossierCard(parent,UDim2.new(1,0,0,100+#(report.Candidates or{})*38),Theme.Colors.Warning);Visual.Label(dossier,"SCOUT REPORT  •  "..string.upper(report.Assignment.Region),UDim2.fromOffset(18,12),UDim2.new(1,-36,0,24),13,Theme.Colors.White,Theme.Fonts.Display);local y=48;for _,candidate in report.Candidates or{}do local rating=candidate.Overall and tostring(candidate.Overall)or tostring(candidate.OverallRange.Minimum).."-"..tostring(candidate.OverallRange.Maximum);Visual.Label(dossier,candidate.Name.."  "..candidate.Position.."  •  JOINING "..tostring(candidate.JoiningLikelihood).."%  •  "..rating.." OVR",UDim2.fromOffset(18,y),UDim2.new(1,-36,0,24),8,Theme.Colors.Silver,Theme.Fonts.Strong);y+=36 end end
+		ScoutingBoardWorkspace.new(parent,{Network=network,Mobile=mobile(),OnAssign=function(payload:any)perform(function()return service:AssignScout(payload)end)end,OnMeet=function(candidateId:string)perform(function()return service:MeetScoutedCandidate(candidateId)end)end,OnOffer=function(candidateId:string,offer:any)perform(function()return service:SubmitScoutedCandidateOffer(candidateId,offer)end)end,OnSign=function(candidateId:string)perform(function()return service:SignScoutedCandidate(candidateId)end)end})
 	end
 	local function renderCompetitions(parent:Instance)
 		local preseason=state.Management.Preseason

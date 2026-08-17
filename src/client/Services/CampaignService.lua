@@ -98,6 +98,9 @@ function Service:ScheduleTraining(coachId: string, focus: string, intensity: str
 function Service:UseClubUtility(utilityId: string, cardInstanceId: string?): any return request("UseClubUtility", {UtilityId=utilityId,CardInstanceId=cardInstanceId}) end
 function Service:UpvoteNews(stableId: string): any return request("UpvoteClubNews", {StableId=stableId}) end
 function Service:AssignScout(payload: any): any payload = table.clone(payload) return request("AssignClubScout", payload) end
+function Service:MeetScoutedCandidate(candidateId: string): any return request("MeetScoutedCandidate", { CandidateId = candidateId }) end
+function Service:SubmitScoutedCandidateOffer(candidateId: string, offer: any): any return request("SubmitScoutedCandidateOffer", { CandidateId = candidateId, Offer = offer }) end
+function Service:SignScoutedCandidate(candidateId: string): any return request("SignScoutedCandidate", { CandidateId = candidateId, RequestId = HttpService:GenerateGUID(false) }) end
 function Service:SelectPreseason(tournamentId: string): any return request("SelectPreseasonTournament", { TournamentId = tournamentId }) end
 function Service:ApplyIndividualBooster(cardInstanceId: string, boosterId: string): any return request("ApplyIndividualBooster", { CardInstanceId = cardInstanceId, BoosterId = boosterId, RequestId = HttpService:GenerateGUID(false) }) end
 function Service:AdvanceDay(): any return request("AdvanceClubDay", { RequestId = HttpService:GenerateGUID(false) }) end

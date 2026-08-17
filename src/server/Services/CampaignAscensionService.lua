@@ -1506,7 +1506,7 @@ function Service:_dispatchAction(player: Player, action: string, payload: any): 
 	elseif action == "GetClubPlayerWorkspace" then local profile = self.Profiles:GetProfile(player) local data = profile and ClubManagementService.PlayerWorkspace(profile, tostring(payload.CardInstanceId or "")) return data ~= nil, data and "Player workspace loaded." or "Player not found.", data
 	elseif action == "StartCampaignMastery" then return self:StartCampaignMastery(player, tostring(payload.ContractId or ""))
 	elseif action == "StartCampaignMasteryFixture" then return self:StartCampaignMasteryFixture(player, tostring(payload.Mode or ""))
-	elseif table.find({ "SelectClubWorldLeague", "AutoRegisterOfficialSquad", "RegisterOfficialSquad", "SetClubSquadRole", "SetClubCaptain", "StartPlayerConversation", "StartContractNegotiation", "ContinueContractConversation", "SubmitContractOffer", "CancelContractNegotiation", "SignClubContract", "HireClubCoach", "ScheduleClubTraining", "UseClubUtility", "UpvoteClubNews", "AssignClubScout", "SelectPreseasonTournament", "ApplyIndividualBooster", "AdvanceClubDay", "SelectClubCalendarDay", "AcknowledgeClubCalendarTask" }, action) then
+	elseif table.find({ "SelectClubWorldLeague", "AutoRegisterOfficialSquad", "RegisterOfficialSquad", "SetClubSquadRole", "SetClubCaptain", "StartPlayerConversation", "StartContractNegotiation", "ContinueContractConversation", "SubmitContractOffer", "CancelContractNegotiation", "SignClubContract", "HireClubCoach", "ScheduleClubTraining", "UseClubUtility", "UpvoteClubNews", "AssignClubScout", "MeetScoutedCandidate", "SubmitScoutedCandidateOffer", "SignScoutedCandidate", "SelectPreseasonTournament", "ApplyIndividualBooster", "AdvanceClubDay", "SelectClubCalendarDay", "AcknowledgeClubCalendarTask" }, action) then
 		local profile, progress = self:_profile(player)
 		if not profile then return false, "Profile unavailable.", nil end
 		local managementSnapshot = copy(progress.Management)
@@ -1514,6 +1514,7 @@ function Service:_dispatchAction(player: Player, action: string, payload: any): 
 		local metaSnapshot = copy(profile.PlayerCardMeta)
 		local currencySnapshot = copy(profile.Currency)
 		local inventorySnapshot = copy(profile.Inventory)
+		local playerCardInventorySnapshot = copy(profile.PlayerCardInventory)
 		local success, message = ClubManagementService.Handle(profile, action, payload, progress.ActiveSeason)
 		if not success then return false, message, self:GetCampaignState(player) end
 		if not self:_save(player, profile, true) then
@@ -1522,6 +1523,7 @@ function Service:_dispatchAction(player: Player, action: string, payload: any): 
 			profile.PlayerCardMeta = metaSnapshot
 			profile.Currency = currencySnapshot
 			profile.Inventory = inventorySnapshot
+			profile.PlayerCardInventory = playerCardInventorySnapshot
 			return false, "The club-management decision could not be saved.", nil
 		end
 		if action == "AdvanceClubDay" and profile.ClubMode.ClubCalendar.CurrentDay >= 7 and not progress.ActiveSeason then

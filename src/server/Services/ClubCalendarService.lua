@@ -5,6 +5,7 @@ local Coaching = require(script.Parent.CoachingStaffService)
 local Scouting = require(script.Parent.ScoutAssignmentService)
 local Academy = require(script.Parent.AcademyService)
 local WorldNews = require(script.Parent.WorldNewsService)
+local TransferWindow = require(script.Parent.TransferWindowService)
 local Service = {}
 
 local SETUP_TASKS = {
@@ -76,10 +77,6 @@ local LEGACY_SETUP_FLAGS = {
 local function dateAt(calendar: any, day: number): any
 	local timestamp = calendar.StartTimestamp + (day - 1) * 86400
 	return { Day = day, Timestamp = timestamp, Date = tonumber(os.date("!%d", timestamp)), Month = tonumber(os.date("!%m", timestamp)), Year = tonumber(os.date("!%Y", timestamp)), Weekday = tonumber(os.date("!%w", timestamp)) }
-end
-
-local function transferWindow(day: number): boolean
-	return day <= 28 or (day >= 150 and day <= 178)
 end
 
 local function squadCount(profile: any): number
@@ -165,6 +162,8 @@ end
 
 local function events(profile: any, day: number): any
 	local result = {}
+	local boundary = TransferWindow.BoundaryEvent(day)
+	if boundary then boundary.EventId = "transfer-window:" .. tostring(day) boundary.Day = day table.insert(result, boundary) end
 	for _, task in tasks(profile, day) do table.insert(result, task) end
 	local preseason = profile.ClubMode.Preseason
 	for _, fixture in preseason.Fixtures or {} do if fixture.Day == day then table.insert(result, { EventId = fixture.FixtureId, Kind = "Fixture", Title = preseason.TournamentId ~= "" and "PRESEASON MATCH" or "PRESEASON FIXTURE", Opponent = fixture.Opponent, Meaningful = true, Played = fixture.Played }) end end
@@ -228,13 +227,19 @@ function Service.Month(profile: any): any
 	for date = 1, days do
 		local timestamp = os.time({ year = current.Year, month = current.Month, day = date, hour = 12 })
 		local day = math.floor((timestamp - calendar.StartTimestamp) / 86400) + 1
-		table.insert(cells, { Day = day, Date = date, Weekday = tonumber(os.date("!%w", timestamp)), Timestamp = timestamp, Current = day == calendar.CurrentDay, TransferWindow = transferWindow(day), Events = day >= 1 and events(profile, day) or {} })
+		local playable = day >= 1
+		table.insert(cells, { Day = day, Date = date, Weekday = tonumber(os.date("!%w", timestamp)), Timestamp = timestamp, Current = day == calendar.CurrentDay, TransferWindow = playable and TransferWindow.IsOpen(day) or false, TransferWindowBoundary = playable and TransferWindow.BoundaryEvent(day) ~= nil or false, Events = playable and events(profile, day) or {} })
 	end
 	local currentTasks = tasks(profile, calendar.CurrentDay)
 	local pendingTasks = Service.PendingTasks(profile, calendar.CurrentDay)
 	local fixturePending = false
 	for _, event in events(profile, calendar.CurrentDay) do if event.Kind == "Fixture" and event.Played ~= true then fixturePending = true break end end
-	return { Month = current.Month, Year = current.Year, CurrentDay = calendar.CurrentDay, CurrentTimestamp = calendar.CurrentTimestamp, Cells = cells, SelectedDay = calendar.SelectedDay, SelectedEvents = events(profile, calendar.SelectedDay), TransferWindowOpen = transferWindow(calendar.CurrentDay), CurrentTasks = currentTasks, PendingTasks = pendingTasks, RequiredTaskCount = #currentTasks, CompletedTaskCount = #currentTasks - #pendingTasks, CanAdvance = #pendingTasks == 0 and not fixturePending, AdvanceBlockReason = fixturePending and "COMPLETE TODAY'S FIXTURE" or nil }
+	local window = TransferWindow.Status(calendar.CurrentDay)
+	window.NextBoundaryTimestamp = calendar.StartTimestamp + (window.NextBoundaryDay - 1) * 86400
+	window.NextOpenTimestamp = calendar.StartTimestamp + (window.NextOpenDay - 1) * 86400
+	window.BoundaryDateLabel = os.date("!%d %B %Y", window.NextBoundaryTimestamp):upper()
+	window.NextOpenDateLabel = os.date("!%d %B %Y", window.NextOpenTimestamp):upper()
+	return { Month = current.Month, Year = current.Year, CurrentDay = calendar.CurrentDay, CurrentTimestamp = calendar.CurrentTimestamp, Cells = cells, SelectedDay = calendar.SelectedDay, SelectedEvents = events(profile, calendar.SelectedDay), TransferWindowOpen = window.Open, TransferWindow = window, CurrentTasks = currentTasks, PendingTasks = pendingTasks, RequiredTaskCount = #currentTasks, CompletedTaskCount = #currentTasks - #pendingTasks, CanAdvance = #pendingTasks == 0 and not fixturePending, AdvanceBlockReason = fixturePending and "COMPLETE TODAY'S FIXTURE" or nil }
 end
 
 function Service.Advance(profile: any, requestId: string): (boolean, string, any?)
@@ -254,14 +259,15 @@ function Service.Advance(profile: any, requestId: string): (boolean, string, any
 	calendar.CurrentTimestamp = calendar.StartTimestamp + (nextDay - 1) * 86400
 	calendar.SelectedDay = nextDay
 	profile.ClubMode.WorldSimulation.Day = nextDay
-	profile.ClubMode.OfficialSquad.RegistrationWindowOpen = transferWindow(nextDay)
-	if transferWindow(nextDay) and #profile.ClubMode.IncomingTransfers > 0 then
+	profile.ClubMode.OfficialSquad.RegistrationWindowOpen = TransferWindow.IsOpen(nextDay)
+	if TransferWindow.IsOpen(nextDay) and #profile.ClubMode.IncomingTransfers > 0 then
 		for _, incoming in profile.ClubMode.IncomingTransfers do for _, card in profile.PlayerCardInventory or {} do if tostring(card.cardInstanceId or card.Id) == incoming.CardInstanceId then card.location = "club" card.Location = "club" break end end end
 		profile.ClubMode.IncomingTransfers = {}
 	end
 	local receipt = { RequestId = requestId, Day = nextDay, Timestamp = calendar.CurrentTimestamp }
 	calendar.ProcessedDays[requestId] = receipt
-	return true, "Advanced to " .. os.date("!%A %d %B", calendar.CurrentTimestamp) .. ".", receipt
+	local boundary = TransferWindow.BoundaryEvent(nextDay)
+	return true, "Advanced to " .. os.date("!%A %d %B", calendar.CurrentTimestamp) .. "." .. (boundary and " " .. boundary.Title .. "." or ""), receipt
 end
 
 function Service.SelectDay(profile: any, day: number): (boolean, string)

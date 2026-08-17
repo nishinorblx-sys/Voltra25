@@ -8,7 +8,7 @@ local function expect(condition:any,message:string)if not condition then error(m
 
 local function fakeState():any
 	local cells={}
-	for day=1,30 do table.insert(cells,{Day=day,Date=day,Weekday=(day-1)%7,Current=day==1,TransferWindow=true,Events=day==1 and{{Kind="Management",Title="Board welcome"}}or{}})end
+	for day=1,30 do table.insert(cells,{Day=day,Date=day,Weekday=(day-1)%7,Current=day==1,TransferWindow=true,TransferWindowBoundary=day==1 or day==28,Events=day==1 and{{Kind="TransferWindow",Title="TRANSFER WINDOW OPENS"},{Kind="Management",Title="Board welcome"}}or day==28 and{{Kind="TransferDeadline",Title="TRANSFER DEADLINE • CLOSES 23:59"}}or{}})end
 	local stories={}
 	for index=1,10 do table.insert(stories,{StableId="ui-news:"..index,Category=index==1 and"MAIN HEADLINE"or"SHORT REPORT",Reporter="REPORTER "..index,Headline="MEANINGFUL WORLD STORY "..index,Summary="World football summary for responsive layout verification.",Timestamp=os.time(),Kind="ShortReport"})end
 	local players={}
@@ -18,9 +18,9 @@ local function fakeState():any
 	return{
 		Placement={Completed=true},ActiveSeason=nil,CurrentFixture=nil,History={},
 		Management={
-			CalendarMonth={CurrentDay=1,CurrentTimestamp=os.time(),Year=2026,Month=8,Cells=cells,SelectedDay=1,SelectedEvents={{Title="Board welcome",Kind="Management",TaskKind="Acknowledge",Briefing="Read the board welcome.",Day=1,IsTask=true,TaskId="board_welcome",Completed=false,CanAcknowledge=true,Navigate="HQ",Anchor="SeasonPreparationStrip",ProgressCurrent=0,ProgressRequired=1},{Title="Choose league",Kind="Management",TaskKind="League",Briefing="Choose a league.",Day=1,IsTask=true,TaskId="choose_league",Completed=true,Navigate="CLUB",Anchor="LeagueSelectionSection",ProgressCurrent=1,ProgressRequired=1}},TransferWindowOpen=true,CanAdvance=false,RequiredTaskCount=4,CompletedTaskCount=1},
+			CalendarMonth={CurrentDay=1,CurrentTimestamp=os.time(),Year=2026,Month=8,Cells=cells,SelectedDay=1,SelectedEvents={{Title="TRANSFER WINDOW OPENS",Kind="TransferWindow",Day=1},{Title="Board welcome",Kind="Management",TaskKind="Acknowledge",Briefing="Read the board welcome.",Day=1,IsTask=true,TaskId="board_welcome",Completed=false,CanAcknowledge=true,Navigate="HQ",Anchor="SeasonPreparationStrip",ProgressCurrent=0,ProgressRequired=1},{Title="Choose league",Kind="Management",TaskKind="League",Briefing="Choose a league.",Day=1,IsTask=true,TaskId="choose_league",Completed=true,Navigate="CLUB",Anchor="LeagueSelectionSection",ProgressCurrent=1,ProgressRequired=1}},TransferWindowOpen=true,TransferWindow={Open=true,CloseDay=28,NextOpenDay=150,BoundaryDateLabel="28 AUGUST 2026",NextOpenDateLabel="28 DECEMBER 2026"},CanAdvance=false,RequiredTaskCount=4,CompletedTaskCount=1},
 			WorldNews=stories,OfficialSquad={Players=players,Count=22,Required=22,RegistrationComplete=true,RegistrationWindowOpen=true,OwnedPlayerCount=22,AcademyAvailable=8,NeededFor22=0,CanCompleteWithAcademy=false,RequiresPack=false,CaptainId="ui-player:1",RoleAssignmentCount=3,RoleAssignmentRequired=3},
-			ScoutingNetwork={Assignments={},Reports={},Scouts={{ScoutId="test",Name="TEST SCOUT",Region="Europe",Quality=3}}},
+			ScoutingNetwork={Assignments={},Reports={},MaximumAssignments=3,Regions={"Europe","South America","Africa","Asia","North America"},Durations={3,7,14,21,28},AgeRanges={"16-18","18-21","22-25","26-30"},Positions={"Any","GK","LB","CB","RB","CM","CAM","LW","RW","ST"},TransferWindow={Open=true,CloseDay=28,NextOpenDay=150},Scouts={{ScoutId="mina",Name="MINA KOVAC",Region="Europe",Quality=2},{ScoutId="joao",Name="JOAO LIMA",Region="South America",Quality=3},{ScoutId="amara",Name="AMARA DIALLO",Region="Africa",Quality=4}}},
 			Preseason={State={Selected=false},Options={regional={TournamentId="regional",Name="REGIONAL INVITATIONAL",Difficulty="Easy",TrainingCredits=18,Coins=900},continental={TournamentId="continental",Name="CONTINENTAL SERIES",Difficulty="Medium",TrainingCredits=24,Coins=1400},elite={TournamentId="elite",Name="ELITE CHAMPIONS TOUR",Difficulty="Hard",TrainingCredits=30,Coins=2000}}},
 			League=leagues[1],Leagues=leagues,LeagueSelection={LeagueId=""},Coaching={TrainingCredits=120,Staff={},Shortlist={}},
 			Academy={LatestReport={Month=1,Pages={{Name="YOUTH PLAYER",Age=16,Position="CM",Overall=58,MonthlyOverallChange=1,StyleComparisonDisclaimer="STYLE COMPARISON — NOT CURRENT ABILITY",StyleComparison="ELITE CREATOR ARCHETYPE",PotentialEstimate="78-88",PromotionRecommendation="Continue development"}}}},
@@ -87,6 +87,25 @@ function Tests.Run():any
 		for _,key in{"EXPECTATIONS","FINANCES","MARKET","OVERVIEW"}do expect(clubPage:FindFirstChild("ClubSubTab"..key,true)~=nil,"CLUB is missing the "..key.." subcategory")end
 		local heading=clubPage:FindFirstChild("ClubModeHeading",true);local expectations=clubPage:FindFirstChild("BoardExpectationsSection",true)
 		expect(heading~=nil and expectations~=nil and heading.AbsolutePosition.Y<expectations.AbsolutePosition.Y,"RUN THE CLUB does not remain above the selected Club section")
+		screen:Destroy()
+	end)
+	test("scouting board configures searches and gates returned-player signings",function()
+		local screen=Instance.new("ScreenGui");screen.Name="ScoutingBoardUITest";screen.IgnoreGuiInset=true;screen.Parent=CoreGui
+		local host=Instance.new("Frame");host.BackgroundTransparency=1;host.Size=UDim2.fromOffset(1100,1200);host.Parent=screen
+		local network=fakeState().Management.ScoutingNetwork
+		network.TransferWindow={Open=false,CloseDay=178,NextOpenDay=150}
+		network.Assignments={{AssignmentId="active:1",ScoutId="mina",ScoutName="MINA KOVAC",Quality=2,Region="Europe",AgeRange="18-21",Position="CM",Duration=7,StartedDay=29,ReturnDay=36,Status="Travelling"}}
+		network.Reports={{ReportId="report:1",Assignment={Region="Africa",AgeRange="22-25",Position="ST"},ReturnedDay=29,Candidates={{CandidateId="candidate:meet",Name="A. KONE",Position="ST",Region="Africa",Age=23,Overall=75,JoiningLikelihood=68,Status="Scouted"},{CandidateId="candidate:agreement",Name="S. DIALLO",Position="ST",Region="Africa",Age=24,Overall=78,JoiningLikelihood=64,Status="Agreement",Negotiation={Status="Agreement",AgreedOffer={WeeklyWage=2200,LengthMatches=36,PromisedRole="Important Player",SigningBonus=5500,TransferFee=42000,AgentFee=1800}}}}}}
+		local board=require(StarterPlayer.StarterPlayerScripts.VTRClient.Components.ScoutingBoardWorkspace).new(host,{Network=network,Mobile=false,OnAssign=function()end,OnMeet=function()end,OnOffer=function()end,OnSign=function()end});task.wait()
+		expect(board:FindFirstChild("ScoutingNetworkSection",true)~=nil,"Scouting assignment board is missing")
+		for index=1,3 do expect(board:FindFirstChild("ScoutOption"..index,true)~=nil,"The scouting board does not expose all three scout choices")end
+		for _,selector in{"ScoutingREGIONSelector","ScoutingDURATIONSelector","ScoutingAGERANGESelector","ScoutingPOSITIONOPTIONALSelector"}do expect(board:FindFirstChild(selector,true)~=nil,"Scouting search is missing selector "..selector)end
+		expect(board:FindFirstChild("DispatchScoutButton",true)~=nil and board:FindFirstChild("ReturnedScoutReport",true)~=nil and board:FindFirstChild("MeetScoutedCandidateButton",true)~=nil,"Scouting dispatch or returned-player meeting flow is missing")
+		local sign=board:FindFirstChild("SignScoutedCandidateButton",true)
+		expect(sign~=nil and sign:IsA("TextButton") and sign:GetAttribute("VTRDisabled")==true and sign.Text=="WINDOW CLOSED","A returned player can appear signable outside the transfer window")
+		local mobileHost=Instance.new("Frame");mobileHost.BackgroundTransparency=1;mobileHost.Size=UDim2.fromOffset(360,1500);mobileHost.Position=UDim2.fromOffset(1120,0);mobileHost.Parent=screen
+		local mobileBoard=require(StarterPlayer.StarterPlayerScripts.VTRClient.Components.ScoutingBoardWorkspace).new(mobileHost,{Network=network,Mobile=true,OnAssign=function()end,OnMeet=function()end,OnOffer=function()end,OnSign=function()end});task.wait()
+		for _,selector in{"ScoutingREGIONSelector","ScoutingDURATIONSelector","ScoutingAGERANGESelector","ScoutingPOSITIONOPTIONALSelector"}do local control=mobileBoard:FindFirstChild(selector,true);expect(control~=nil and control.AbsolutePosition.X+control.AbsoluteSize.X<=mobileHost.AbsolutePosition.X+mobileHost.AbsoluteSize.X,"Mobile scouting selector overflows: "..selector)end
 		screen:Destroy()
 	end)
 	test("newsroom uses editorial tiles desk filters article detail and player viewports",function()
@@ -159,9 +178,11 @@ function Tests.Run():any
 		month.SelectedEvents={{Title="Assign roles",Kind="Management",TaskKind="Roles",Day=3,IsTask=true,TaskId="assign_roles",Completed=false,CanAcknowledge=false,Navigate="SQUAD",Anchor="OfficialSquadWorkspace",ProgressCurrent=1,ProgressRequired=3},{Title="Choose captain",Kind="Management",TaskKind="Captain",Day=3,IsTask=true,TaskId="choose_captain",Completed=false,CanAcknowledge=false,Navigate="SQUAD",Anchor="OfficialSquadWorkspace",ProgressCurrent=0,ProgressRequired=1}}
 		local view=require(StarterPlayer.StarterPlayerScripts.VTRClient.Components.ClubCalendarView).new(host,{Month=month,Mobile=false,OnAdvance=function()end,OnSelectDay=function()end,OnEvent=function()end});task.wait()
 		local roles:any=nil;local captain:any=nil
-		for _,item in view:GetDescendants()do if item:IsA("TextButton")and item:GetAttribute("VTRTaskId")=="assign_roles"then roles=item elseif item:IsA("TextButton")and item:GetAttribute("VTRTaskId")=="choose_captain"then captain=item end end
+		local boundaryCells=0;local exactWindowDate=false
+		for _,item in view:GetDescendants()do if item:IsA("TextButton")and item:GetAttribute("VTRTaskId")=="assign_roles"then roles=item elseif item:IsA("TextButton")and item:GetAttribute("VTRTaskId")=="choose_captain"then captain=item end;if item:IsA("TextButton")and item:GetAttribute("VTRTransferWindowBoundary")==true then boundaryCells+=1 end;if item:IsA("TextLabel")and string.find(item.Text,"CLOSES 28 AUGUST 2026",1,true)then exactWindowDate=true end end
 		expect(roles~=nil and string.find(roles.Text,"1/3",1,true)~=nil and roles:GetAttribute("VTRProgressRequired")==3,"Role checklist does not render persisted progress")
 		expect(captain~=nil and string.find(captain.Text,"0/1",1,true)~=nil and captain:GetAttribute("VTRProgressRequired")==1,"Captain checklist does not render persisted progress")
+		expect(boundaryCells==2 and exactWindowDate,"Calendar does not visibly identify transfer-window boundaries and the exact closing date")
 		screen:Destroy()
 	end)
 	test("competition tasks render distinct accurate destinations",function()

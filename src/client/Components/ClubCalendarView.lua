@@ -26,7 +26,11 @@ function View.new(parent: Instance, props: any): Frame
 	local canAdvance = month.CanAdvance ~= false
 	local completedTasks = tonumber(month.CompletedTaskCount) or 0
 	local requiredTasks = tonumber(month.RequiredTaskCount) or 0
-	local status = canAdvance and (month.TransferWindowOpen and "REGISTRATION WINDOW OPEN" or "REGISTRATION WINDOW CLOSED") or requiredTasks > 0 and ("TODAY'S CHECKLIST  •  " .. tostring(completedTasks) .. "/" .. tostring(requiredTasks) .. " COMPLETE") or tostring(month.AdvanceBlockReason or "COMPLETE TODAY'S CLUB EVENT")
+	local window = month.TransferWindow or {}
+	local windowOpen = window.Open
+	if windowOpen == nil then windowOpen = month.TransferWindowOpen == true end
+	local windowStatus = windowOpen and ("TRANSFER WINDOW OPEN  •  CLOSES " .. tostring(window.BoundaryDateLabel or "SOON")) or ("TRANSFER WINDOW CLOSED  •  OPENS " .. tostring(window.NextOpenDateLabel or "SOON"))
+	local status = canAdvance and windowStatus or requiredTasks > 0 and ("TODAY'S CHECKLIST  •  " .. tostring(completedTasks) .. "/" .. tostring(requiredTasks) .. " COMPLETE  •  " .. windowStatus) or tostring(month.AdvanceBlockReason or "COMPLETE TODAY'S CLUB EVENT") .. "  •  " .. windowStatus
 	Visual.Label(header, status, UDim2.fromOffset(18, 43), UDim2.new(1, -210, 0, 18), 8, canAdvance and Theme.Colors.Electric or Theme.Colors.Warning, Theme.Fonts.Strong)
 	local advanceText = canAdvance and "ADVANCE DAY" or requiredTasks > 0 and ("TASKS " .. tostring(completedTasks) .. "/" .. tostring(requiredTasks)) or "DAY LOCKED"
 	local advance = Button.new({ Text = advanceText, Variant = "Primary", Disabled = not canAdvance, Size = UDim2.fromOffset(160, 40), OnActivated = props.OnAdvance }) advance.Name = "AdvanceDayButton" advance.Position = UDim2.new(1, -178, 0, 18) advance.Parent = header
@@ -50,7 +54,7 @@ function View.new(parent: Instance, props: any): Frame
 	if #selectedEvents == 0 then
 		local empty = Visual.Label(strip, "NO CLUB EVENTS SCHEDULED", UDim2.new(), UDim2.fromOffset(mobile and 190 or 230, 42), 8, Theme.Colors.Silver, Theme.Fonts.Strong) empty.BackgroundColor3 = Color3.fromRGB(29, 34, 31) empty.BackgroundTransparency = .08 empty.TextXAlignment = Enum.TextXAlignment.Center local rounded = Instance.new("UICorner") rounded.CornerRadius = UDim.new(0, 8) rounded.Parent = empty
 	else
-		for index, event in selectedEvents do if index <= 4 then
+		for index, event in selectedEvents do if index <= 6 then
 			local prefix = event.IsTask and (event.Completed and "✓  " or "○  ") or ""
 			local progress = event.IsTask and event.TaskKind ~= "Acknowledge" and tonumber(event.ProgressRequired) and ("  " .. tostring(event.ProgressCurrent or 0) .. "/" .. tostring(event.ProgressRequired)) or ""
 			local chip = Button.new({ Text = prefix .. tostring(event.Title) .. progress, Variant = event.Completed and "Primary" or "Secondary", Selected = event.IsTask == true, Size = UDim2.fromOffset(mobile and 170 or 225, 42), OnActivated = function() if props.OnEvent then props.OnEvent(event) end end })
