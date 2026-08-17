@@ -77,6 +77,32 @@ function Tests.Run():any
 		expect(captain~=nil and string.find(captain.Text,"0/1",1,true)~=nil and captain:GetAttribute("VTRProgressRequired")==1,"Captain checklist does not render persisted progress")
 		screen:Destroy()
 	end)
+	test("competition tasks render distinct accurate destinations",function()
+		local screen=Instance.new("ScreenGui");screen.Name="CompetitionTaskDestinationUITest";screen.IgnoreGuiInset=true;screen.Parent=CoreGui
+		local function renderTask(state:any,taskInfo:any):any
+			state.Management.CalendarMonth.CurrentDay=6;state.Management.CalendarMonth.SelectedDay=6;state.Management.CalendarMonth.CurrentTasks={taskInfo};state.Management.CalendarMonth.SelectedEvents={taskInfo}
+			local fake:any={};function fake:GetState():any return{Success=true,Message="Loaded",Data=state}end
+			local page=require(StarterPlayer.StarterPlayerScripts.VTRClient.Pages.CampaignPage).new({CampaignService=fake,ViewportWidth=1200,InitialTab="COMPETITIONS",InitialFocusedTask=taskInfo,Toast=function()end,Navigate=function()end})
+			page.Size=UDim2.fromOffset(1200,900);page.Visible=true;page.Parent=screen
+			for _=1,20 do if page:FindFirstChild("RivalRevealSection",true)then break end;task.wait()end
+			return page
+		end
+		local analysisState=fakeState();analysisState.Management.Preseason.State={Selected=true,TournamentId="regional",Fixtures={{FixtureId="preseason:regional:1",Day=7,Opponent="NOVA ATHLETIC",TacticLabel="Aggressive high press",StarPlayerName="L. MORENO",ScoutSummary="Attack the space behind both fullbacks.",Played=false}}}
+		local analysisTask={Title="Analyse opponent",Kind="Management",TaskKind="Acknowledge",Briefing="Review the opponent.",Day=6,IsTask=true,TaskId="analyse_opponent",Completed=false,CanAcknowledge=true,Navigate="COMPETITIONS",Anchor="RivalRevealSection",DestinationLabel="OPPONENT SCOUT REPORT",ProgressCurrent=0,ProgressRequired=1}
+		local analysisPage=renderTask(analysisState,analysisTask)
+		local reveal=analysisPage:FindFirstChild("RivalRevealSection",true);local tour=analysisPage:FindFirstChild("PreseasonTournamentSection",true)
+		expect(reveal~=nil and reveal:GetAttribute("VTRCompetitionTask")=="analyse_opponent","Opponent task did not reach its scout-report destination")
+		expect(tour~=nil,"Selected preseason destination disappeared after the tour was locked")
+		local analysisText="";for _,item in reveal:GetDescendants()do if item:IsA("TextLabel")then analysisText..=" "..item.Text end end
+		expect(string.find(analysisText,"NOVA ATHLETIC",1,true)~=nil and string.find(analysisText,"AGGRESSIVE HIGH PRESS",1,true)~=nil and string.find(analysisText,"L. MORENO",1,true)~=nil,"Opponent task repeats generic competition copy instead of fixture intelligence")
+		analysisPage:Destroy()
+		local tourState=fakeState();local tourTask={Title="Choose preseason tournament",Kind="Management",TaskKind="Preseason",Briefing="Choose a tour.",Day=6,IsTask=true,TaskId="choose_preseason",Completed=false,CanAcknowledge=false,Navigate="COMPETITIONS",Anchor="PreseasonTournamentSection",DestinationLabel="PRESEASON TOUR SELECTION",ProgressCurrent=0,ProgressRequired=1}
+		local tourPage=renderTask(tourState,tourTask);local selection=tourPage:FindFirstChild("PreseasonTournamentSection",true)
+		expect(selection~=nil and selection:GetAttribute("VTRCompetitionTask")=="choose_preseason","Preseason task did not reach tour selection")
+		local selectionText="";for _,item in selection:GetDescendants()do if item:IsA("TextLabel")then selectionText..=" "..item.Text end end
+		expect(string.find(selectionText,"CHOOSE YOUR PRESEASON TOURNAMENT",1,true)~=nil,"Preseason task does not describe its actual action")
+		screen:Destroy()
+	end)
 	test("official squad registration offers academy signings or player packs",function()
 		local screen=Instance.new("ScreenGui");screen.Name="OfficialSquadRegistrationUITest";screen.IgnoreGuiInset=true;screen.Parent=CoreGui
 		local host=Instance.new("Frame");host.BackgroundTransparency=1;host.Size=UDim2.fromOffset(1200,760);host.Parent=screen

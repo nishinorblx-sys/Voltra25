@@ -227,11 +227,18 @@ function Tests.Run(): any
 				expect(tostring(task.Navigate or "") ~= "" and tostring(task.Anchor or "") ~= "", "Task is missing a workspace destination: " .. task.Title)
 				expect(tostring(task.TaskKind or "") ~= "", "Task is missing its completion type: " .. task.Title)
 				expect(tonumber(task.ProgressCurrent) ~= nil and tonumber(task.ProgressRequired) ~= nil, "Task is missing progress data: " .. task.Title)
+				expect(tostring(task.DestinationLabel or "") ~= "", "Task is missing an accurate destination label: " .. task.Title)
+				if task.TaskId == "choose_preseason" then expect(task.DestinationLabel == "PRESEASON TOUR SELECTION", "Preseason task has a generic competition destination") end
+				if task.TaskId == "analyse_opponent" then expect(task.DestinationLabel == "OPPONENT SCOUT REPORT" and task.FocusDestination == true, "Opponent task does not target its scout report") end
 			end
 		end
 		value.ClubMode.ClubCalendar.CurrentDay = 3
 		expect(Calendar.AcknowledgeTask(value, "board_welcome", 1), "Past informational briefing could not be acknowledged")
 		expect(not Calendar.AcknowledgeTask(value, "analyse_opponent", 6), "Future informational briefing was acknowledged early")
+		value.ClubMode.ClubCalendar.CurrentDay = 6
+		expect(not Calendar.AcknowledgeTask(value, "analyse_opponent", 6), "Opponent analysis completed without an opponent")
+		expect(Preseason.Select(value, "regional"), "Could not generate opponent for analysis")
+		expect(Calendar.AcknowledgeTask(value, "analyse_opponent", 6), "Opponent analysis did not unlock after selecting a tour")
 	end)
 
 	test("calendar uses real dates transfer shading advance idempotency and fixture blocking", function()
@@ -277,6 +284,8 @@ function Tests.Run(): any
 		local value = profile()
 		expect(Preseason.Select(value, "elite"), "Preseason selection failed")
 		expect(#value.ClubMode.Preseason.Fixtures == 3 and value.ClubMode.Preseason.Fixtures[1].Day >= 7, "Preseason fixture structure is invalid")
+		local firstFixture = value.ClubMode.Preseason.Fixtures[1]
+		expect(tostring(firstFixture.Opponent or "") ~= "" and tostring(firstFixture.TacticLabel or "") ~= "" and tostring(firstFixture.StarPlayerName or "") ~= "" and tostring(firstFixture.ScoutSummary or "") ~= "", "Preseason opponent intelligence is incomplete")
 		for _, fixture in value.ClubMode.Preseason.Fixtures do fixture.Played = true end
 		local ok, _, reward = Preseason.Claim(value, "preseason:reward")
 		expect(ok and reward.Coins <= 2000 and reward.TrainingCredits <= 30, "Preseason reward exceeded caps")

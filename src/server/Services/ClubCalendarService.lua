@@ -36,9 +36,9 @@ local SETUP_TASKS = {
 		{ Id = "review_academy", Title = "Review academy", Kind = "Acknowledge", Navigate = "CLUB", Anchor = "AcademyReportSection" },
 	},
 	[6] = {
-		{ Id = "choose_preseason", Title = "Choose preseason tournament", Kind = "Preseason", Navigate = "COMPETITIONS", Anchor = "PreseasonTournamentSection" },
+		{ Id = "choose_preseason", Title = "Choose preseason tournament", Kind = "Preseason", Navigate = "COMPETITIONS", Anchor = "PreseasonTournamentSection", Destination = "PRESEASON TOUR SELECTION" },
 		{ Id = "confirm_matchday_squad", Title = "Confirm matchday squad", Kind = "MatchdaySquad", Navigate = "SQUAD", Anchor = "OfficialSquadWorkspace" },
-		{ Id = "analyse_opponent", Title = "Analyse opponent", Kind = "Acknowledge", Navigate = "COMPETITIONS", Anchor = "RivalRevealSection" },
+		{ Id = "analyse_opponent", Title = "Analyse opponent", Kind = "Acknowledge", Navigate = "COMPETITIONS", Anchor = "RivalRevealSection", Destination = "OPPONENT SCOUT REPORT", FocusDestination = true },
 		{ Id = "team_meeting", Title = "Team meeting", Kind = "Acknowledge", Navigate = "SQUAD", Anchor = "OfficialSquadWorkspace" },
 	},
 }
@@ -104,7 +104,9 @@ local function taskComplete(profile: any, definition: any, day: number): boolean
 		local setup = clubMode.ManagerSetup or {}
 		local completed = setup.CompletedTasks or {}
 		local legacyFlag = LEGACY_SETUP_FLAGS[definition.Id]
-		return completed[definition.Id] == true or legacyFlag ~= nil and setup[legacyFlag] == true
+		local acknowledged = completed[definition.Id] == true or legacyFlag ~= nil and setup[legacyFlag] == true
+		if definition.Id == "analyse_opponent" then return acknowledged and clubMode.Preseason.Selected == true and #(clubMode.Preseason.Fixtures or {}) > 0 end
+		return acknowledged
 	elseif definition.Kind == "League" then return tostring(clubMode.LeagueSelection.LeagueId or "") ~= ""
 	elseif definition.Kind == "Coach" then return #(clubMode.CoachingStaff or {}) > 0
 	elseif definition.Kind == "OfficialSquad" then return clubMode.OfficialSquad.RegistrationComplete == true and #(clubMode.OfficialSquad.Registered or {}) == 22
@@ -118,6 +120,16 @@ local function taskComplete(profile: any, definition: any, day: number): boolean
 	elseif definition.Kind == "Preseason" then return clubMode.Preseason.Selected == true
 	elseif definition.Kind == "MatchdaySquad" then return squadCount(profile) >= 11 and clubMode.OfficialSquad.RegistrationComplete == true end
 	return false
+end
+
+local function acknowledgementAvailable(profile: any, definition: any, day: number): (boolean, string?)
+	if definition.Kind ~= "Acknowledge" then return false, nil end
+	if day > profile.ClubMode.ClubCalendar.CurrentDay then return false, "Available on preparation day " .. tostring(day) .. "." end
+	if definition.Id == "analyse_opponent" then
+		local preseason = profile.ClubMode.Preseason
+		if preseason.Selected ~= true or #(preseason.Fixtures or {}) == 0 then return false, "Choose a preseason tournament before analysing an opponent." end
+	end
+	return true, nil
 end
 
 local function taskProgress(profile: any, definition: any, day: number): (number, number)
@@ -136,12 +148,15 @@ local function tasks(profile: any, day: number): any
 	local result = {}
 	for _, definition in SETUP_TASKS[day] or {} do
 		local progressCurrent, progressRequired = taskProgress(profile, definition, day)
+		local canAcknowledge, blockedReason = acknowledgementAvailable(profile, definition, day)
 		table.insert(result, {
 			EventId = "setup:" .. definition.Id, TaskId = definition.Id, Kind = "Management", Title = definition.Title,
 			Meaningful = true, IsTask = true, Required = true, Completed = taskComplete(profile, definition, day),
 			Day = day, TaskKind = definition.Kind, Briefing = TASK_BRIEFINGS[definition.Id],
-			CanAcknowledge = definition.Kind == "Acknowledge" and day <= profile.ClubMode.ClubCalendar.CurrentDay,
+			CanAcknowledge = canAcknowledge, BlockedReason = blockedReason,
 			Navigate = definition.Navigate, Anchor = definition.Anchor,
+			DestinationLabel = definition.Destination or (string.upper(tostring(definition.Navigate)) .. " WORKSPACE"),
+			FocusDestination = definition.FocusDestination == true,
 			ProgressCurrent = progressCurrent, ProgressRequired = progressRequired,
 		})
 	end
@@ -185,6 +200,8 @@ function Service.AcknowledgeTask(profile: any, taskId: string, taskDay: number?)
 	if not definition then return false, "That task is not part of today's checklist." end
 	if definitionDay > calendar.CurrentDay then return false, "That briefing is not available until preparation day " .. tostring(definitionDay) .. "." end
 	if definition.Kind ~= "Acknowledge" then return false, "Complete this task in its Club Mode workspace." end
+	local available, blockedReason = acknowledgementAvailable(profile, definition, definitionDay)
+	if not available then return false, blockedReason or "Complete the required preparation first." end
 	profile.ClubMode.ManagerSetup = type(profile.ClubMode.ManagerSetup) == "table" and profile.ClubMode.ManagerSetup or {}
 	local setup = profile.ClubMode.ManagerSetup
 	setup.CompletedTasks = type(setup.CompletedTasks) == "table" and setup.CompletedTasks or {}

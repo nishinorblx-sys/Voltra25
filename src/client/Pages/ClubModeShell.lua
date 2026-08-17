@@ -27,13 +27,14 @@ function Shell.new(context:any):Frame
 	PageBase.intentional(group,true)
 	group:SetAttribute("VTRWorkspaceComposition","ClubOperations")
 	local state:any?=nil
-	local tab="HQ"
+	local requestedTab=string.upper(tostring(context.InitialTab or"HQ"))
+	local tab=table.find(TABS,requestedTab)and requestedTab or"HQ"
 	local selectedId:string?=nil
 	local playerData:any?=nil
 	local busy=false
 	local alive=true
 	local focusAnchor:string?=nil
-	local focusedTask:any?=nil
+	local focusedTask:any?=context.InitialFocusedTask
 	local content=Instance.new("Frame");content.Name="ClubModeComposition";content.BackgroundTransparency=1;content.Size=UDim2.new(1,0,0,0);content.AutomaticSize=Enum.AutomaticSize.Y;content.Parent=scroll
 	local layout=Instance.new("UIListLayout");layout.Padding=UDim.new(0,12);layout.Parent=content
 	local render:()->()
@@ -74,7 +75,8 @@ function Shell.new(context:any):Frame
 		local height=mobile()and 154 or 130
 		local card=Visual.TicketSurface(parent,UDim2.new(1,0,0,height),taskInfo.Completed and Theme.Colors.Electric or Theme.Colors.Warning);card.Name="CalendarTaskBriefing"
 		local progress=taskInfo.TaskKind~="Acknowledge"and("  •  "..tostring(taskInfo.ProgressCurrent or 0).."/"..tostring(taskInfo.ProgressRequired or 1).." COMPLETE")or""
-		local status=taskInfo.Completed and"✓ CHECKLIST COMPLETE"or taskInfo.TaskKind=="Acknowledge"and(taskInfo.CanAcknowledge and"INFORMATION REVIEW  •  CHECKS ON OPEN"or"INFORMATION REVIEW  •  AVAILABLE ON ITS SCHEDULED DAY")or"ACTION REQUIRED"..progress.."  •  COMPLETE IN "..string.upper(tostring(taskInfo.Navigate or"CLUB"))
+		local destination=string.upper(tostring(taskInfo.DestinationLabel or(taskInfo.Navigate or"CLUB").." WORKSPACE"))
+		local status=taskInfo.Completed and"✓ CHECKLIST COMPLETE"or taskInfo.TaskKind=="Acknowledge"and(taskInfo.CanAcknowledge and("INFORMATION REVIEW  •  OPEN "..destination.."  •  CHECKS ON OPEN")or("BLOCKED  •  "..string.upper(tostring(taskInfo.BlockedReason or"AVAILABLE ON ITS SCHEDULED DAY"))))or"ACTION REQUIRED"..progress.."  •  OPEN "..destination
 		Visual.Label(card,"DAY "..tostring(taskInfo.Day or"–").."  //  "..string.upper(tostring(taskInfo.Title or"CLUB TASK")),UDim2.fromOffset(20,12),UDim2.new(1,-40,0,24),14,Theme.Colors.White,Theme.Fonts.Display)
 		Visual.Label(card,status,UDim2.fromOffset(20,40),UDim2.new(1,-40,0,18),8,taskInfo.Completed and Theme.Colors.Electric or Theme.Colors.Warning,Theme.Fonts.Strong)
 		local detail=tostring(taskInfo.Briefing or"Open the linked workspace and complete this club preparation task.")
@@ -85,7 +87,7 @@ function Shell.new(context:any):Frame
 		local target=string.upper(tostring(event.Navigate or"HQ"))
 		if not table.find(TABS,target)then target="HQ"end
 		focusedTask=event
-		tab=target;selectedId=nil;playerData=nil;focusAnchor=event.CanAcknowledge and"CalendarTaskBriefing"or tostring(event.Anchor or"");render()
+		tab=target;selectedId=nil;playerData=nil;focusAnchor=event.FocusDestination and tostring(event.Anchor or"")or event.CanAcknowledge and"CalendarTaskBriefing"or tostring(event.Anchor or"");render()
 		if event.IsTask and event.CanAcknowledge and not event.Completed then perform(function()return service:AcknowledgeCalendarTask(tostring(event.TaskId or""),tonumber(event.Day))end)end
 	end
 	local function loadPlayer(cardId:string)
@@ -147,12 +149,31 @@ function Shell.new(context:any):Frame
 	end
 	local function renderCompetitions(parent:Instance)
 		local preseason=state.Management.Preseason
-		local reveal=Visual.TicketSurface(parent,UDim2.new(1,0,0,200),Theme.Colors.Warning);reveal.Name="RivalRevealSection"
-		Visual.Label(reveal,"RIVAL REVEAL",UDim2.fromOffset(22,14),UDim2.new(1,-44,0,18),8,Theme.Colors.Electric,Theme.Fonts.Strong)
-		Visual.Label(reveal,state.CurrentFixture and string.upper(state.CurrentFixture.OpponentTeamName)or"FIRST FIXTURE NOT BEFORE DAY 7",UDim2.fromOffset(22,43),UDim2.new(1,-44,0,42),24,Theme.Colors.White,Theme.Fonts.Display)
-		Visual.Label(reveal,state.CurrentFixture and("EXPECTED TACTIC  "..string.upper(tostring(state.CurrentFixture.TacticLabel or"BALANCED")).."  •  KEY OPPONENT  "..string.upper(tostring(state.CurrentFixture.StarPlayerName or"UNKNOWN")))or"Complete the six preparation days before matchday.",UDim2.fromOffset(22,92),UDim2.new(1,-44,0,38),8,Theme.Colors.Silver,Theme.Fonts.Strong).TextWrapped=true
-		if state.CurrentFixture and state.Management.CalendarMonth.CurrentDay>=7 then for index,option in{{"PLAY","Manual"},{"MANAGE","Manage"},{"SPECTATE","Spectate"},{"QUICK SIM","QuickSim"}}do local button=Button.new({Text=option[1],Variant=index==1 and"Primary"or"Secondary",Size=UDim2.fromOffset(126,38),OnActivated=function()perform(function()return service:StartFixture(option[2])end)end});button.Position=UDim2.fromOffset(22+(index-1)*136,145);button.Parent=reveal end end
-		if not preseason.State.Selected then for index,option in{preseason.Options.regional,preseason.Options.continental,preseason.Options.elite}do local card=Visual.TicketSurface(parent,UDim2.new(1,0,0,106),Theme.Colors.Electric);if index==1 then card.Name="PreseasonTournamentSection"end;Visual.Label(card,option.Name,UDim2.fromOffset(18,12),UDim2.new(1,-190,0,26),15,Theme.Colors.White,Theme.Fonts.Display);Visual.Label(card,option.Difficulty.."  •  EXACTLY 3 MATCHES  •  "..tostring(option.TrainingCredits).." TRAINING CREDITS  •  "..tostring(option.Coins).." COINS",UDim2.fromOffset(18,47),UDim2.new(1,-190,0,22),8,Theme.Colors.Silver,Theme.Fonts.Strong);local choose=Button.new({Text="CHOOSE TOUR",Variant="Primary",Size=UDim2.fromOffset(150,38),OnActivated=function()perform(function()return service:SelectPreseason(option.TournamentId)end)end});choose.Position=UDim2.new(1,-168,0,33);choose.Parent=card end end
+		local taskInfo=resolveFocusedTask()
+		local taskId=tostring(taskInfo and taskInfo.TaskId or"")
+		local preseasonState=preseason.State or{}
+		local selectedOption=preseason.Options and preseason.Options[tostring(preseasonState.TournamentId or"")]or nil
+		local tour=Visual.TicketSurface(parent,UDim2.new(1,0,0,preseasonState.Selected and 136 or 128),taskId=="choose_preseason"and Theme.Colors.Electric or Theme.Colors.Warning);tour.Name="PreseasonTournamentSection"
+		tour:SetAttribute("VTRCompetitionTask",taskId=="choose_preseason"and"choose_preseason"or"")
+		Visual.Label(tour,taskId=="choose_preseason"and"TASK DESTINATION  •  PRESEASON TOUR SELECTION"or"PRESEASON PROGRAMME",UDim2.fromOffset(20,12),UDim2.new(1,-40,0,18),8,Theme.Colors.Electric,Theme.Fonts.Strong)
+		Visual.Label(tour,preseasonState.Selected and string.upper(tostring(selectedOption and selectedOption.Name or preseasonState.TournamentId or"TOUR CONFIRMED"))or"CHOOSE YOUR PRESEASON TOURNAMENT",UDim2.fromOffset(20,39),UDim2.new(1,-40,0,32),20,Theme.Colors.White,Theme.Fonts.Display)
+		local tourDetail=preseasonState.Selected and("LOCKED  •  "..tostring(#(preseasonState.Fixtures or{})).." FIXTURES  •  "..tostring(selectedOption and selectedOption.Difficulty or"--").." DIFFICULTY  •  "..tostring(selectedOption and selectedOption.TrainingCredits or 0).." TRAINING CREDITS  •  "..tostring(selectedOption and selectedOption.Coins or 0).." COINS")or"Compare difficulty, three-match schedule, training-credit reward, and coin reward below. Your choice locks the programme."
+		Visual.Label(tour,tourDetail,UDim2.fromOffset(20,78),UDim2.new(1,-40,0,40),8,Theme.Colors.Silver,Theme.Fonts.Strong).TextWrapped=true
+		if not preseasonState.Selected then for _,option in{preseason.Options.regional,preseason.Options.continental,preseason.Options.elite}do local card=Visual.TicketSurface(parent,UDim2.new(1,0,0,106),Theme.Colors.Electric);card.Name="PreseasonOption"..tostring(option.TournamentId);Visual.Label(card,option.Name,UDim2.fromOffset(18,12),UDim2.new(1,-190,0,26),15,Theme.Colors.White,Theme.Fonts.Display);Visual.Label(card,option.Difficulty.."  •  EXACTLY 3 MATCHES  •  "..tostring(option.TrainingCredits).." TRAINING CREDITS  •  "..tostring(option.Coins).." COINS",UDim2.fromOffset(18,47),UDim2.new(1,-190,0,22),8,Theme.Colors.Silver,Theme.Fonts.Strong);local choose=Button.new({Text="CHOOSE TOUR",Variant="Primary",Size=UDim2.fromOffset(150,38),OnActivated=function()perform(function()return service:SelectPreseason(option.TournamentId)end)end});choose.Position=UDim2.new(1,-168,0,33);choose.Parent=card end end
+		local nextFixture=state.CurrentFixture
+		if not nextFixture then for _,fixture in preseasonState.Fixtures or{}do if fixture.Played~=true then nextFixture=fixture break end end end
+		local opponent=nextFixture and(nextFixture.OpponentTeamName or nextFixture.Opponent)or(preseasonState.Selected and"PRESEASON COMPLETE"or"TOUR NOT SELECTED")
+		local tactic=nextFixture and tostring(nextFixture.TacticLabel or"Balanced")or"Awaiting fixture"
+		local star=nextFixture and tostring(nextFixture.StarPlayerName or"Scout report pending")or"No opponent assigned"
+		local kickoff=nextFixture and tonumber(nextFixture.Day)and("DAY "..tostring(nextFixture.Day))or state.CurrentFixture and"CURRENT MATCHDAY"or"NOT SCHEDULED"
+		local reveal=Visual.TicketSurface(parent,UDim2.new(1,0,0,214),taskId=="analyse_opponent"and Theme.Colors.Electric or Theme.Colors.Warning);reveal.Name="RivalRevealSection"
+		reveal:SetAttribute("VTRCompetitionTask",taskId=="analyse_opponent"and"analyse_opponent"or"")
+		Visual.Label(reveal,taskId=="analyse_opponent"and"TASK DESTINATION  •  OPPONENT SCOUT REPORT"or"NEXT FIXTURE INTELLIGENCE",UDim2.fromOffset(22,12),UDim2.new(1,-44,0,18),8,Theme.Colors.Electric,Theme.Fonts.Strong)
+		Visual.Label(reveal,string.upper(tostring(opponent)),UDim2.fromOffset(22,38),UDim2.new(1,-44,0,36),22,Theme.Colors.White,Theme.Fonts.Display)
+		Visual.Label(reveal,"KICKOFF  "..kickoff.."  •  EXPECTED TACTIC  "..string.upper(tactic).."  •  KEY OPPONENT  "..string.upper(star),UDim2.fromOffset(22,79),UDim2.new(1,-44,0,36),8,Theme.Colors.Silver,Theme.Fonts.Strong).TextWrapped=true
+		local scoutSummary=nextFixture and tostring(nextFixture.ScoutSummary or"Review the opponent identity, protect against their primary threat, and prepare a match plan before kickoff.")or(preseasonState.Selected and"All scheduled preseason fixtures have been completed."or"Choose a preseason tournament first. The selected tour will generate the opponent and scout report required for analysis.")
+		Visual.Label(reveal,scoutSummary,UDim2.fromOffset(22,119),UDim2.new(1,-44,0,42),8,Theme.Colors.Silver,Theme.Fonts.Body).TextWrapped=true
+		if state.CurrentFixture and state.Management.CalendarMonth.CurrentDay>=7 then for index,option in{{"PLAY","Manual"},{"MANAGE","Manage"},{"SPECTATE","Spectate"},{"QUICK SIM","QuickSim"}}do local button=Button.new({Text=option[1],Variant=index==1 and"Primary"or"Secondary",Size=UDim2.fromOffset(126,34),OnActivated=function()perform(function()return service:StartFixture(option[2])end)end});button.Position=UDim2.fromOffset(22+(index-1)*136,168);button.Parent=reveal end end
 	end
 	local function renderClub(parent:Instance)
 		local management=state.Management
