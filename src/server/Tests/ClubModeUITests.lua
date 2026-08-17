@@ -18,7 +18,7 @@ local function fakeState():any
 	return{
 		Placement={Completed=true},ActiveSeason=nil,CurrentFixture=nil,History={},
 		Management={
-			CalendarMonth={CurrentDay=1,CurrentTimestamp=os.time(),Year=2026,Month=8,Cells=cells,SelectedDay=1,SelectedEvents={{Title="Board welcome",Kind="Management",IsTask=true,TaskId="board_welcome",Completed=false,CanAcknowledge=true,Navigate="HQ",Anchor="SeasonPreparationStrip"},{Title="Choose league",Kind="Management",IsTask=true,TaskId="choose_league",Completed=true,Navigate="CLUB",Anchor="LeagueSelectionSection"}},TransferWindowOpen=true,CanAdvance=false,RequiredTaskCount=4,CompletedTaskCount=1},
+			CalendarMonth={CurrentDay=1,CurrentTimestamp=os.time(),Year=2026,Month=8,Cells=cells,SelectedDay=1,SelectedEvents={{Title="Board welcome",Kind="Management",TaskKind="Acknowledge",Briefing="Read the board welcome.",Day=1,IsTask=true,TaskId="board_welcome",Completed=false,CanAcknowledge=true,Navigate="HQ",Anchor="SeasonPreparationStrip"},{Title="Choose league",Kind="Management",TaskKind="League",Briefing="Choose a league.",Day=1,IsTask=true,TaskId="choose_league",Completed=true,Navigate="CLUB",Anchor="LeagueSelectionSection"}},TransferWindowOpen=true,CanAdvance=false,RequiredTaskCount=4,CompletedTaskCount=1},
 			WorldNews=stories,OfficialSquad={Players=players,Count=22,Required=22,RegistrationComplete=true,RegistrationWindowOpen=true},
 			ScoutingNetwork={Assignments={},Reports={},Scouts={{ScoutId="test",Name="TEST SCOUT",Region="Europe",Quality=3}}},
 			Preseason={State={Selected=false},Options={regional={TournamentId="regional",Name="REGIONAL INVITATIONAL",Difficulty="Easy",TrainingCredits=18,Coins=900},continental={TournamentId="continental",Name="CONTINENTAL SERIES",Difficulty="Medium",TrainingCredits=24,Coins=1400},elite={TournamentId="elite",Name="ELITE CHAMPIONS TOUR",Difficulty="Hard",TrainingCredits=30,Coins=2000}}},
@@ -44,7 +44,7 @@ function Tests.Run():any
 			local selectedDateEvents=page:FindFirstChild("SelectedDateEvents",true)
 			expect(selectedDateEvents~=nil,"Selected-date event panel is missing")
 			local taskButton=page:FindFirstChild("ClubCalendarTaskButton",true)
-			expect(taskButton~=nil and taskButton:IsA("TextButton") and taskButton:GetAttribute("VTRTaskId")~="","Calendar checklist task button is missing")
+			expect(taskButton~=nil and taskButton:IsA("TextButton") and taskButton:GetAttribute("VTRTaskId")~=""and taskButton:GetAttribute("VTRTaskDay")==1,"Calendar checklist task button is missing its task contract")
 			local advanceButton=page:FindFirstChild("AdvanceDayButton",true)
 			expect(advanceButton~=nil and advanceButton:GetAttribute("VTRDisabled")==true,"Advance Day is not visibly locked by pending tasks")
 			local lastCalendarBottom=0

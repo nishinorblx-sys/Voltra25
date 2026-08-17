@@ -14,6 +14,14 @@ local Config = {
 		Tablet = 1100,
 		Wide = 1500,
 	},
+	Tactics = {
+		Tabs = {"LINEUP", "FORMATION", "IDENTITY", "BEHAVIOR"},
+		PreferredWidth = 1120,
+		PreferredHeight = 700,
+		NarrowBreakpoint = 760,
+		BehaviorRowHeight = 96,
+		MinimumControlHeight = 40,
+	},
 	RouteMotifs = {
 		Campaign = {Code = "CLUB//OPS", Accent = "Electric", Density = 0.78},
 		Club = {Code = "CLUB//OPS", Accent = "Electric", Density = 0.78},

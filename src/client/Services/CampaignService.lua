@@ -98,7 +98,7 @@ function Service:SelectPreseason(tournamentId: string): any return request("Sele
 function Service:ApplyIndividualBooster(cardInstanceId: string, boosterId: string): any return request("ApplyIndividualBooster", { CardInstanceId = cardInstanceId, BoosterId = boosterId, RequestId = HttpService:GenerateGUID(false) }) end
 function Service:AdvanceDay(): any return request("AdvanceClubDay", { RequestId = HttpService:GenerateGUID(false) }) end
 function Service:SelectCalendarDay(day: number): any return request("SelectClubCalendarDay", { Day = day }) end
-function Service:AcknowledgeCalendarTask(taskId: string): any return request("AcknowledgeClubCalendarTask", { TaskId = taskId }) end
+function Service:AcknowledgeCalendarTask(taskId: string, day: number?): any return request("AcknowledgeClubCalendarTask", { TaskId = taskId, Day = day }) end
 function Service:StartMasteryFixture(mode: string): any return launch("Club League Mastery", "StartCampaignMasteryFixture", { Mode = mode }) end
 
 return Service

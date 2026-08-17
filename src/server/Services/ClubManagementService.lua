@@ -450,7 +450,7 @@ function Service.Handle(profile: any, action: string, payload: any, season: any?
 	elseif action == "ApplyIndividualBooster" then local ok, message = IndividualBoosterService.Apply(profile, tostring(payload.CardInstanceId or ""), tostring(payload.BoosterId or ""), tostring(payload.RequestId or "")) return ok, message
 	elseif action == "AdvanceClubDay" then local ok, message = ClubCalendarService.Advance(profile, tostring(payload.RequestId or "")) return ok, message
 	elseif action == "SelectClubCalendarDay" then return ClubCalendarService.SelectDay(profile, tonumber(payload.Day) or 0)
-	elseif action == "AcknowledgeClubCalendarTask" then return ClubCalendarService.AcknowledgeTask(profile, tostring(payload.TaskId or ""))
+	elseif action == "AcknowledgeClubCalendarTask" then return ClubCalendarService.AcknowledgeTask(profile, tostring(payload.TaskId or ""), tonumber(payload.Day))
 	elseif action == "RunClubTraining" then return Service.RunTraining(profile, tostring(payload.TrainingId or ""), payload.CardInstanceId and tostring(payload.CardInstanceId) or nil)
 	end
 	return false, "Unsupported club-management action."

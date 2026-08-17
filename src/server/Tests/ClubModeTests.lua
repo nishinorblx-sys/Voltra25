@@ -153,6 +153,23 @@ function Tests.Run(): any
 		expect(#stories >= 10, "World News contains fewer than ten stories")
 	end)
 
+	test("every preparation task has a briefing and valid destination", function()
+		local value = profile()
+		for day = 1, 6 do
+			local dayTasks = Calendar.Tasks(value, day)
+			expect(#dayTasks > 0, "Preparation day has no tasks: " .. tostring(day))
+			for _, task in dayTasks do
+				expect(task.Day == day, "Task is missing its scheduled day: " .. task.Title)
+				expect(tostring(task.Briefing or "") ~= "", "Task is missing a briefing: " .. task.Title)
+				expect(tostring(task.Navigate or "") ~= "" and tostring(task.Anchor or "") ~= "", "Task is missing a workspace destination: " .. task.Title)
+				expect(tostring(task.TaskKind or "") ~= "", "Task is missing its completion type: " .. task.Title)
+			end
+		end
+		value.ClubMode.ClubCalendar.CurrentDay = 3
+		expect(Calendar.AcknowledgeTask(value, "board_welcome", 1), "Past informational briefing could not be acknowledged")
+		expect(not Calendar.AcknowledgeTask(value, "analyse_opponent", 6), "Future informational briefing was acknowledged early")
+	end)
+
 	test("calendar uses real dates transfer shading advance idempotency and fixture blocking", function()
 		local value = profile()
 		local month = Calendar.Month(value)

@@ -43,6 +43,30 @@ local SETUP_TASKS = {
 	},
 }
 
+local TASK_BRIEFINGS = {
+	board_welcome = "Read the board's opening message, the seven-day preparation plan, and the club's immediate operating priorities.",
+	choose_league = "Choose the domestic league the club will enter, then review its fixture count, registration rules, and transfer windows.",
+	review_expectations = "Review the board's first-season expectation: establish a registered, match-ready first team before competitive play begins.",
+	review_budget = "Review the live club balance, transfer budget, wage cost, and the resources available for recruitment and staffing.",
+	coach_shortlist = "Inspect every available coach, including specialisation, rating, capacity, cost, positive trait, and limitation.",
+	hire_coach = "Hire at least one coach from the shortlist so training sessions can be scheduled.",
+	training_identity = "Review the training workspace and decide which coaching specialisation will define the first preparation block.",
+	register_official_squad = "Register exactly 22 eligible owned players in the official first-team squad.",
+	assign_roles = "Open a player dossier and review the promised squad roles that determine expected start rates.",
+	choose_captain = "Review the registered squad and identify the senior player who will lead the first team.",
+	review_contracts = "Inspect player contract length, wage expectations, agent profile, and any negotiation that requires attention.",
+	assign_scout = "Choose a scout and launch a regional assignment with a position, age range, duration, and recruitment priority.",
+	create_watchlist = "Review the scouting network and identify the profiles or positions that belong on the recruitment watchlist.",
+	review_transfer_needs = "Compare the registered squad by position and note where recruitment depth is still required.",
+	set_training = "Schedule a coach-led training session for the next day and select the players who will attend.",
+	message_players = "Open a player dossier and complete a manager conversation about form, confidence, role, or expectations.",
+	review_academy = "Read the latest academy report, including development change, potential estimate, and promotion recommendation.",
+	choose_preseason = "Choose one of the three preseason tours after comparing difficulty, fixtures, credits, and coin rewards.",
+	confirm_matchday_squad = "Confirm that a complete starting eleven is available from the registered official squad.",
+	analyse_opponent = "Review the rival reveal, expected tactical identity, and the opponent's key player before matchday.",
+	team_meeting = "Review first-team mood, role promises, and readiness before delivering the final matchday briefing.",
+}
+
 local LEGACY_SETUP_FLAGS = {
 	board_welcome = "BoardWelcomeSeen", review_expectations = "ExpectationsReviewed", review_budget = "BudgetReviewed",
 	coach_shortlist = "CoachesReviewed", training_identity = "TrainingReviewed", assign_roles = "RolesReviewed",
@@ -90,7 +114,9 @@ local function tasks(profile: any, day: number): any
 		table.insert(result, {
 			EventId = "setup:" .. definition.Id, TaskId = definition.Id, Kind = "Management", Title = definition.Title,
 			Meaningful = true, IsTask = true, Required = true, Completed = taskComplete(profile, definition, day),
-			CanAcknowledge = definition.Kind == "Acknowledge", Navigate = definition.Navigate, Anchor = definition.Anchor,
+			Day = day, TaskKind = definition.Kind, Briefing = TASK_BRIEFINGS[definition.Id],
+			CanAcknowledge = definition.Kind == "Acknowledge" and day <= profile.ClubMode.ClubCalendar.CurrentDay,
+			Navigate = definition.Navigate, Anchor = definition.Anchor,
 		})
 	end
 	return result
@@ -117,11 +143,21 @@ function Service.PendingTasks(profile: any, day: number): any
 	return pending
 end
 
-function Service.AcknowledgeTask(profile: any, taskId: string): (boolean, string)
+function Service.AcknowledgeTask(profile: any, taskId: string, taskDay: number?): (boolean, string)
 	local calendar = profile.ClubMode.ClubCalendar
 	local definition
-	for _, candidate in SETUP_TASKS[calendar.CurrentDay] or {} do if candidate.Id == taskId then definition = candidate break end end
+	local definitionDay = math.floor(tonumber(taskDay) or calendar.CurrentDay)
+	for _, candidate in SETUP_TASKS[definitionDay] or {} do if candidate.Id == taskId then definition = candidate break end end
+	if not definition then
+		for scheduledDay, candidates in SETUP_TASKS do
+			for _, candidate in candidates do
+				if candidate.Id == taskId then definition = candidate;definitionDay = scheduledDay;break end
+			end
+			if definition then break end
+		end
+	end
 	if not definition then return false, "That task is not part of today's checklist." end
+	if definitionDay > calendar.CurrentDay then return false, "That briefing is not available until preparation day " .. tostring(definitionDay) .. "." end
 	if definition.Kind ~= "Acknowledge" then return false, "Complete this task in its Club Mode workspace." end
 	profile.ClubMode.ManagerSetup = type(profile.ClubMode.ManagerSetup) == "table" and profile.ClubMode.ManagerSetup or {}
 	local setup = profile.ClubMode.ManagerSetup

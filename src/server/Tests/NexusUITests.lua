@@ -4,6 +4,7 @@ local StarterPlayer = game:GetService("StarterPlayer")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Theme = require(ReplicatedStorage.VTR.Shared.Theme)
+local NexusUIConfig = require(ReplicatedStorage.VTR.Shared.NexusUIConfig)
 local ResponsiveLayoutService = require(StarterPlayer.StarterPlayerScripts.VTRClient.Services.ResponsiveLayoutService)
 local Surface = require(StarterPlayer.StarterPlayerScripts.VTRClient.Components.NexusSurface)
 local Telemetry = require(StarterPlayer.StarterPlayerScripts.VTRClient.Components.NexusTelemetry)
@@ -31,6 +32,7 @@ function Tests.Run(): any
 		expect(Theme.Type.Body >= 14, "body typography is below the readable floor")
 		expect(Theme.Nexus.MaxAmbientNodes <= 8, "ambient node budget is unbounded")
 		expect(Theme.Nexus.MaxConcurrentTweens <= 32, "central tween budget is unbounded")
+		expect(#NexusUIConfig.Tactics.Tabs == 4 and NexusUIConfig.Tactics.BehaviorRowHeight >= 90, "tactics workspace is not separated into accessible sections")
 	end)
 
 	test("Nexus primitives build without route dependencies", function()

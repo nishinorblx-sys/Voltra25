@@ -35,6 +35,7 @@ local AIBehaviorTuningConfig=require(ReplicatedStorage.VTR.Shared.AIBehaviorTuni
 local QuickSellValueConfig=require(ReplicatedStorage.VTR.Shared.QuickSellValueConfig)
 local PlayabilityUnlockConfig=require(ReplicatedStorage.VTR.Shared.PlayabilityUnlockConfig)
 local AIPlayerInstructionConfig=require(ReplicatedStorage.VTR.Shared.AIPlayerInstructionConfig)
+local NexusUIConfig=require(ReplicatedStorage.VTR.Shared.NexusUIConfig)
 local NexusSurface=require(script.Parent.Parent.Components.NexusSurface)
 local NexusMetrics=require(script.Parent.Parent.Components.NexusMetrics)
 local ContextActionRail=require(script.Parent.Parent.Components.ContextActionRail)
@@ -906,73 +907,123 @@ function UltimateTeamPage.new(context:any):Frame
 		clearShortcutOverlays("TacticsHubOverlay")
 		local existing=group:FindFirstChild("TacticsHubOverlay")
 		if existing then existing:Destroy() end
+		local tacticsUi=NexusUIConfig.Tactics
+		local selectedTacticsTab="LINEUP"
 		local overlay=Instance.new("TextButton");overlay.Name="TacticsHubOverlay";overlay.AutoButtonColor=false;overlay.BackgroundColor3=Theme.Colors.Black;overlay.BackgroundTransparency=.1;overlay.BorderSizePixel=0;overlay.Size=UDim2.fromScale(1,1);overlay.Text="";overlay.ZIndex=70;overlay.Parent=group
-		local hub=Panel.new({Name="TacticsHub",Size=UDim2.fromOffset(960,560),ClipsDescendants=true});hub.AnchorPoint=Vector2.new(.5,.5);hub.Position=UDim2.fromScale(.5,.5);hub.ZIndex=71;hub.Parent=overlay
+		local hub=Panel.new({Name="TacticsHub",Size=ResponsiveLayoutService.ModalSize(group,tacticsUi.PreferredWidth,tacticsUi.PreferredHeight),ClipsDescendants=true});hub.AnchorPoint=Vector2.new(.5,.5);hub.Position=UDim2.fromScale(.5,.5);hub.ZIndex=71;hub:SetAttribute("VTRTacticsTabbed",true);hub.Parent=overlay
 		text(hub,"TACTICS",UDim2.fromOffset(22,14),UDim2.new(1,-140,0,28),18,Theme.Colors.White,Theme.Fonts.Display).ZIndex=73
-		text(hub,"SQUAD FORMATION  /  AI IDENTITY  /  MATCH BEHAVIOR",UDim2.fromOffset(22,42),UDim2.new(1,-48,0,16),7,Theme.Colors.Electric,Theme.Fonts.Strong).ZIndex=73
+		text(hub,"LINEUP  /  FORMATION  /  AI IDENTITY  /  MATCH BEHAVIOR",UDim2.fromOffset(22,42),UDim2.new(1,-48,0,16),7,Theme.Colors.Electric,Theme.Fonts.Strong).ZIndex=73
 		local close=Button.new({Text="CLOSE",Variant="Secondary",Size=UDim2.fromOffset(82,30),OnActivated=function()overlay:Destroy()end});close.Position=UDim2.new(1,-104,0,16);close.ZIndex=74;close.Parent=hub
-		local body=Instance.new("Frame");body.BackgroundTransparency=1;body.Position=UDim2.fromOffset(22,72);body.Size=UDim2.new(1,-44,1,-92);body.ZIndex=72;body.Parent=hub
-		local pitch=Panel.new({Name="TacticsPitch",Position=UDim2.fromOffset(0,0),Size=UDim2.new(.29,-7,1,0),Color=Theme.Colors.Pitch,ClipsDescendants=true});pitch.ZIndex=73;pitch.Parent=body
-		local controls=Panel.new({Name="TacticsControls",Position=UDim2.new(.29,7,0,0),Size=UDim2.new(.71,-7,1,0),ClipsDescendants=true});controls.ZIndex=73;controls.Parent=body
+		local tabBar=Instance.new("ScrollingFrame");tabBar.Name="TacticsTabBar";tabBar.BackgroundTransparency=1;tabBar.BorderSizePixel=0;tabBar.Position=UDim2.fromOffset(22,66);tabBar.Size=UDim2.new(1,-44,0,42);tabBar.AutomaticCanvasSize=Enum.AutomaticSize.X;tabBar.CanvasSize=UDim2.new();tabBar.ScrollingDirection=Enum.ScrollingDirection.X;tabBar.ScrollBarThickness=0;tabBar.ZIndex=73;tabBar.Parent=hub
+		local tabLayout=Instance.new("UIListLayout");tabLayout.FillDirection=Enum.FillDirection.Horizontal;tabLayout.Padding=UDim.new(0,8);tabLayout.Parent=tabBar
+		local body=Instance.new("Frame");body.Name="TacticsWorkspace";body.BackgroundTransparency=1;body.Position=UDim2.fromOffset(22,118);body.Size=UDim2.new(1,-44,1,-180);body.ClipsDescendants=true;body.ZIndex=72;body.Parent=hub
+		local footer=Panel.new({Name="TacticsFooter",Position=UDim2.new(0,22,1,-54),Size=UDim2.new(1,-44,0,42)});footer.ZIndex=73;footer.Parent=hub
+		local saveStatus=text(footer,"FORMATION SAVES INSTANTLY  •  IDENTITY AND BEHAVIOR READY",UDim2.fromOffset(14,0),UDim2.new(1,-174,1,0),7,Theme.Colors.Muted,Theme.Fonts.Strong);saveStatus.ZIndex=74
+		local tabButtons:any={}
+		local renderHub:()->()
+		local function isNarrow():boolean local profile=ResponsiveLayoutService.GetProfile(group);return profile.UsableSize.X<tacticsUi.NarrowBreakpoint or profile.UsableSize.Y<600 end
+		local function setDirty()
+			saveStatus.Text="UNSAVED IDENTITY OR BEHAVIOR CHANGES";saveStatus.TextColor3=Theme.Colors.Warning
+		end
 		local function saveTactics():boolean
 			local result=LaunchService:Request("SaveTeamTactics",tactics)
 			if not result.Success then toast(result.Message or"Could not save AI tactics.","Error");return false end
 			if result.Data and result.Data.TeamTactics then tactics=result.Data.TeamTactics end
+			saveStatus.Text="TACTICS SAVED  •  MATCH PLAN READY";saveStatus.TextColor3=Theme.Colors.Electric
 			toast(result.Message or"AI tactics saved.","Reward")
 			return true
 		end
-		local function renderHub()
-			for _,child in pitch:GetChildren()do if child:IsA("GuiObject")then child:Destroy()end end
-			for _,child in controls:GetChildren()do if child:IsA("GuiObject")then child:Destroy()end end
-			text(pitch,string.upper(snapshot.Formation or"4-3-3"),UDim2.fromOffset(18,14),UDim2.new(1,-36,0,28),20,Theme.Colors.White,Theme.Fonts.Display).ZIndex=75
-			text(pitch,"CLICK A PLAYER TO SET INSTRUCTIONS",UDim2.fromOffset(18,46),UDim2.new(1,-36,0,16),7,Theme.Colors.Electric,Theme.Fonts.Strong).ZIndex=75
-			local field=Instance.new("Frame");field.BackgroundTransparency=1;field.Position=UDim2.fromOffset(34,76);field.Size=UDim2.new(1,-68,1,-108);field.ZIndex=74;field.Parent=pitch
+		local save=Button.new({Text="SAVE TACTICS",Variant="Primary",Size=UDim2.fromOffset(146,40),OnActivated=saveTactics});save.Position=UDim2.new(1,-154,0,1);save.ZIndex=75;save.Parent=footer
+		local function page(name:string):Frame
+			local result=Instance.new("Frame");result.Name="Tactics"..name.."Page";result.BackgroundTransparency=1;result.Size=UDim2.fromScale(1,1);result.ZIndex=73;result.Parent=body;return result
+		end
+		local function lineupPage(parent:Frame,narrow:boolean)
+			local short=ResponsiveLayoutService.GetProfile(group).UsableSize.Y<600
+			local container:Instance=parent
+			if short then
+				local scroller=Instance.new("ScrollingFrame");scroller.Name="LineupScroller";scroller.BackgroundTransparency=1;scroller.BorderSizePixel=0;scroller.Size=UDim2.fromScale(1,1);scroller.CanvasSize=UDim2.fromOffset(0,570);scroller.ScrollBarThickness=3;scroller.ScrollBarImageColor3=Theme.Colors.Electric;scroller.ZIndex=73;scroller.Parent=parent
+				local canvas=Instance.new("Frame");canvas.BackgroundTransparency=1;canvas.Size=UDim2.new(1,-8,0,560);canvas.ZIndex=73;canvas.Parent=scroller;container=canvas
+			end
+			text(container,"MATCHDAY LINEUP",UDim2.fromOffset(0,0),UDim2.new(1,0,0,26),16,Theme.Colors.White,Theme.Fonts.Display).ZIndex=74
+			text(container,"SELECT A PLAYER NODE TO OPEN INDIVIDUAL INSTRUCTIONS",UDim2.fromOffset(0,29),UDim2.new(1,0,0,16),7,Theme.Colors.Electric,Theme.Fonts.Strong).ZIndex=74
+			local pitchHost=Panel.new({Name="TacticsPitch",Position=UDim2.fromOffset(0,52),Size=short and UDim2.new(1,0,0,508)or narrow and UDim2.new(1,0,1,-52)or UDim2.new(.62,-8,1,-52),Color=Theme.Colors.Pitch,ClipsDescendants=true});pitchHost.ZIndex=74;pitchHost.Parent=container
+			local field=Instance.new("Frame");field.AnchorPoint=Vector2.new(.5,0);field.BackgroundTransparency=1;field.Position=UDim2.new(.5,0,0,18);field.Size=UDim2.new(narrow and 1 or .72,-36,1,-36);field.ZIndex=75;field.Parent=pitchHost
+			local aspect=Instance.new("UIAspectRatioConstraint");aspect.AspectRatio=.68;aspect.DominantAxis=narrow and not short and Enum.DominantAxis.Width or Enum.DominantAxis.Height;aspect.Parent=field
 			local stroke=Instance.new("UIStroke");stroke.Color=Theme.Colors.Border;stroke.Thickness=2;stroke.Transparency=.18;stroke.Parent=field
 			local half=Instance.new("Frame");half.BackgroundColor3=Theme.Colors.Border;half.BackgroundTransparency=.28;half.BorderSizePixel=0;half.Position=UDim2.fromScale(0,.5);half.Size=UDim2.new(1,0,0,2);half.ZIndex=75;half.Parent=field
 			local dots=FORMATION_DOTS[snapshot.Formation or"4-3-3"] or FORMATION_DOTS["4-3-3"]
 			for index,dot in dots do
 				local slot=snapshot.SlotOrder and snapshot.SlotOrder[index]
-				local slotData=slot and snapshot.Slots[slot]
+				local slotData=slot and snapshot.Slots and snapshot.Slots[slot]
 				local card=slotData and slotData.Card
-				local node=Instance.new("TextButton");node.AnchorPoint=Vector2.new(.5,.5);node.Position=UDim2.fromScale(dot[1],dot[2]);node.Size=UDim2.fromOffset(index==1 and 24 or 21,index==1 and 24 or 21);node.BackgroundColor3=index==1 and Theme.Colors.Electric or card and Theme.Colors.White or Theme.Colors.Gunmetal;node.BorderSizePixel=0;node.AutoButtonColor=false;node.Text=slotData and tostring(slotData.Label or slot)or"";node.TextColor3=index==1 and Theme.Colors.Black or card and Theme.Colors.Black or Theme.Colors.Muted;node.TextSize=5;node.Font=Theme.Fonts.Strong;node.ZIndex=76;node.Parent=field
+				local node=Instance.new("TextButton");node.AnchorPoint=Vector2.new(.5,.5);node.Position=UDim2.fromScale(dot[1],dot[2]);node.Size=UDim2.fromOffset(index==1 and 34 or 30,index==1 and 34 or 30);node.BackgroundColor3=index==1 and Theme.Colors.Electric or card and Theme.Colors.White or Theme.Colors.Gunmetal;node.BorderSizePixel=0;node.AutoButtonColor=false;node.Text=slotData and tostring(slotData.Label or slot)or"";node.TextColor3=index==1 and Theme.Colors.Black or card and Theme.Colors.Black or Theme.Colors.Muted;node.TextSize=7;node.Font=Theme.Fonts.Strong;node.ZIndex=76;node.Parent=field
 				local round=Instance.new("UICorner");round.CornerRadius=UDim.new(1,0);round.Parent=node
 				if card and slot then node.Activated:Connect(function()playerInstructionsMenu(card,slot)end)end
 			end
-			text(controls,"FORMATION",UDim2.fromOffset(18,14),UDim2.new(1,-36,0,16),7,Theme.Colors.Muted,Theme.Fonts.Strong).ZIndex=75
-			local formationRow=Instance.new("Frame");formationRow.BackgroundTransparency=1;formationRow.Position=UDim2.fromOffset(18,34);formationRow.Size=UDim2.new(1,-36,0,92);formationRow.ZIndex=74;formationRow.Parent=controls
-			local formationGrid=Instance.new("UIGridLayout");formationGrid.CellSize=UDim2.new(1/3,-6,0,26);formationGrid.CellPadding=UDim2.fromOffset(8,7);formationGrid.Parent=formationRow
+			if not narrow then
+				local summary=Panel.new({Name="TacticsLineupSummary",Position=UDim2.new(.62,8,0,52),Size=UDim2.new(.38,-8,1,-52)});summary.ZIndex=74;summary.Parent=parent
+				text(summary,"ACTIVE SYSTEM",UDim2.fromOffset(18,18),UDim2.new(1,-36,0,16),7,Theme.Colors.Muted,Theme.Fonts.Strong).ZIndex=75
+				text(summary,string.upper(snapshot.Formation or"4-3-3"),UDim2.fromOffset(18,42),UDim2.new(1,-36,0,38),25,Theme.Colors.White,Theme.Fonts.Display).ZIndex=75
+				local active=TACTIC_IDENTITIES[currentTacticIdentityIndex(tactics)]
+				text(summary,"AI IDENTITY",UDim2.fromOffset(18,102),UDim2.new(1,-36,0,16),7,Theme.Colors.Muted,Theme.Fonts.Strong).ZIndex=75
+				text(summary,active and string.upper(active.Label)or"CUSTOM",UDim2.fromOffset(18,126),UDim2.new(1,-36,0,28),13,Theme.Colors.Electric,Theme.Fonts.Display).ZIndex=75
+				local guide=text(summary,"Use Formation to change the shape. Use Identity to set the team model. Behavior fine-tunes how the plan is executed.",UDim2.fromOffset(18,178),UDim2.new(1,-36,0,100),9,Theme.Colors.Silver,Theme.Fonts.Body);guide.TextWrapped=true;guide.TextYAlignment=Enum.TextYAlignment.Top;guide.ZIndex=75
+			end
+		end
+		local function formationPage(parent:Frame,narrow:boolean)
+			text(parent,"FORMATION",UDim2.fromOffset(0,0),UDim2.new(1,0,0,28),17,Theme.Colors.White,Theme.Fonts.Display).ZIndex=74
+			text(parent,"CHOOSE THE BASE SHAPE  •  CHANGES APPLY TO THE LINEUP IMMEDIATELY",UDim2.fromOffset(0,31),UDim2.new(1,0,0,18),7,Theme.Colors.Electric,Theme.Fonts.Strong).ZIndex=74
+			local formationRow=Instance.new("ScrollingFrame");formationRow.Name="FormationOptions";formationRow.BackgroundTransparency=1;formationRow.BorderSizePixel=0;formationRow.Position=UDim2.fromOffset(0,62);formationRow.Size=UDim2.new(1,0,1,-62);formationRow.AutomaticCanvasSize=Enum.AutomaticSize.Y;formationRow.CanvasSize=UDim2.new();formationRow.ScrollBarThickness=3;formationRow.ScrollBarImageColor3=Theme.Colors.Electric;formationRow.ZIndex=74;formationRow.Parent=parent
+			local columns=narrow and 2 or 3
+			local formationGrid=Instance.new("UIGridLayout");formationGrid.CellSize=UDim2.new(1/columns,-8,0,64);formationGrid.CellPadding=UDim2.fromOffset(10,10);formationGrid.Parent=formationRow
 			for _,name in snapshot.FormationOptions or TACTIC_FORMATIONS do
-				local option=Button.new({Text=name,Variant=name==snapshot.Formation and"Primary"or"Secondary",Size=UDim2.new(1,0,1,0),OnActivated=function()setFormationInstant(name);task.defer(renderHub)end});option.ZIndex=76;option.Parent=formationRow
+				local option=Button.new({Text=name,Variant=name==snapshot.Formation and"Primary"or"Secondary",Size=UDim2.new(1,0,1,0),OnActivated=function()setFormationInstant(name);task.defer(renderHub)end});option.Name="Formation"..name:gsub("%W","");option.ZIndex=76;option.Parent=formationRow
 			end
-			text(controls,"AI IDENTITY",UDim2.fromOffset(18,138),UDim2.new(1,-36,0,16),7,Theme.Colors.Muted,Theme.Fonts.Strong).ZIndex=75
-			local identityRow=Instance.new("Frame");identityRow.BackgroundTransparency=1;identityRow.Position=UDim2.fromOffset(18,158);identityRow.Size=UDim2.new(1,-36,0,102);identityRow.ZIndex=74;identityRow.Parent=controls
-			local identityGrid=Instance.new("UIGridLayout");identityGrid.CellSize=UDim2.new(.25,-7,0,44);identityGrid.CellPadding=UDim2.fromOffset(8,7);identityGrid.Parent=identityRow
+		end
+		local function identityPage(parent:Frame,narrow:boolean)
 			local activeIdentity=currentTacticIdentityIndex(tactics)
+			local current=TACTIC_IDENTITIES[activeIdentity]
+			text(parent,"AI IDENTITY",UDim2.fromOffset(0,0),UDim2.new(1,0,0,28),17,Theme.Colors.White,Theme.Fonts.Display).ZIndex=74
+			text(parent,"ACTIVE  //  "..string.upper(current and current.Label or"CUSTOM"),UDim2.fromOffset(0,31),UDim2.new(1,0,0,18),8,Theme.Colors.Electric,Theme.Fonts.Strong).ZIndex=74
+			local identityRow=Instance.new("ScrollingFrame");identityRow.Name="IdentityOptions";identityRow.BackgroundTransparency=1;identityRow.BorderSizePixel=0;identityRow.Position=UDim2.fromOffset(0,62);identityRow.Size=UDim2.new(1,0,1,-62);identityRow.AutomaticCanvasSize=Enum.AutomaticSize.Y;identityRow.CanvasSize=UDim2.new();identityRow.ScrollBarThickness=3;identityRow.ScrollBarImageColor3=Theme.Colors.Electric;identityRow.ZIndex=74;identityRow.Parent=parent
+			local columns=narrow and 1 or 2
+			local identityGrid=Instance.new("UIGridLayout");identityGrid.CellSize=UDim2.new(1/columns,-8,0,60);identityGrid.CellPadding=UDim2.fromOffset(10,10);identityGrid.Parent=identityRow
 			for index,identity in TACTIC_IDENTITIES do
-				local option=Button.new({Text=identity.Label,Variant=index==activeIdentity and"Primary"or"Secondary",Size=UDim2.new(1,0,1,0),OnActivated=function()applyTacticIdentity(tactics,index);renderHub()end});option.ZIndex=76;option.Parent=identityRow
+				local option=Button.new({Text=identity.Label,Variant=index==activeIdentity and"Primary"or"Secondary",Size=UDim2.new(1,0,1,0),OnActivated=function()applyTacticIdentity(tactics,index);setDirty();renderHub()end});option.Name="Identity"..identity.Id:gsub("%W","");option.ZIndex=76;option.Parent=identityRow
 			end
-			text(controls,"BEHAVIOUR SETTINGS",UDim2.fromOffset(18,276),UDim2.new(1,-36,0,16),7,Theme.Colors.Muted,Theme.Fonts.Strong).ZIndex=75
-			local settings=Instance.new("Frame");settings.BackgroundTransparency=1;settings.Position=UDim2.fromOffset(18,298);settings.Size=UDim2.new(1,-36,0,150);settings.ZIndex=74;settings.Parent=controls
-			local function drawControl(spec:any,row:number,column:number)
+		end
+		local function behaviorPage(parent:Frame,narrow:boolean)
+			text(parent,"MATCH BEHAVIOR",UDim2.fromOffset(0,0),UDim2.new(1,0,0,28),17,Theme.Colors.White,Theme.Fonts.Display).ZIndex=74
+			text(parent,"FINE-TUNE SIX OPERATIONAL SETTINGS  •  VALUES CHANGE IN STEPS OF 10",UDim2.fromOffset(0,31),UDim2.new(1,0,0,18),7,Theme.Colors.Electric,Theme.Fonts.Strong).ZIndex=74
+			local settings=Instance.new("ScrollingFrame");settings.Name="BehaviorSettings";settings.BackgroundTransparency=1;settings.BorderSizePixel=0;settings.Position=UDim2.fromOffset(0,62);settings.Size=UDim2.new(1,0,1,-62);settings.AutomaticCanvasSize=Enum.AutomaticSize.Y;settings.CanvasSize=UDim2.new();settings.ScrollBarThickness=3;settings.ScrollBarImageColor3=Theme.Colors.Electric;settings.ZIndex=74;settings.Parent=parent
+			local columns=narrow and 1 or 2
+			local grid=Instance.new("UIGridLayout");grid.CellSize=UDim2.new(1/columns,-8,0,tacticsUi.BehaviorRowHeight);grid.CellPadding=UDim2.fromOffset(10,10);grid.Parent=settings
+			local function drawControl(spec:any)
 				local value=simpleTacticValue(tactics,spec.Key)
-				local xScale=column==1 and 0 or .5
-				local xPad=column==1 and 0 or 12
-				local frame=Instance.new("Frame");frame.BackgroundTransparency=1;frame.Position=UDim2.new(xScale,xPad,0,row);frame.Size=UDim2.new(.5,-12,0,45);frame.ZIndex=75;frame.Parent=settings
-				text(frame,spec.Label,UDim2.fromOffset(0,0),UDim2.new(1,-76,0,14),7,Theme.Colors.Silver,Theme.Fonts.Strong).ZIndex=76
-				text(frame,string.upper(spec.Low),UDim2.fromOffset(0,30),UDim2.new(.45,0,0,12),5,Theme.Colors.Muted,Theme.Fonts.Strong).ZIndex=76
-				local high=text(frame,string.upper(spec.High),UDim2.new(.55,0,0,30),UDim2.new(.45,0,0,12),5,Theme.Colors.Muted,Theme.Fonts.Strong);high.TextXAlignment=Enum.TextXAlignment.Right;high.ZIndex=76
-				local bar=Instance.new("Frame");bar.BackgroundColor3=Theme.Colors.Gunmetal;bar.BorderSizePixel=0;bar.Position=UDim2.fromOffset(0,20);bar.Size=UDim2.new(1,-82,0,7);bar.ZIndex=76;bar.Parent=frame
+				local frame=Panel.new({Name=spec.Key,Size=UDim2.new(1,0,1,0)});frame.ZIndex=75;frame.Parent=settings
+				text(frame,spec.Label,UDim2.fromOffset(14,10),UDim2.new(1,-156,0,16),8,Theme.Colors.White,Theme.Fonts.Strong).ZIndex=76
+				local bar=Instance.new("Frame");bar.BackgroundColor3=Theme.Colors.Gunmetal;bar.BorderSizePixel=0;bar.Position=UDim2.fromOffset(14,39);bar.Size=UDim2.new(1,-158,0,9);bar.ZIndex=76;bar.Parent=frame
 				local fill=Instance.new("Frame");fill.BackgroundColor3=Theme.Colors.Electric;fill.BorderSizePixel=0;fill.Size=UDim2.fromScale(math.clamp(value/100,0,1),1);fill.ZIndex=77;fill.Parent=bar
-				local minus=Button.new({Text="-",Variant="Secondary",Size=UDim2.fromOffset(22,24),OnActivated=function()setSimpleTacticControl(tactics,spec.Key,value-10);renderHub()end});minus.Position=UDim2.new(1,-80,0,10);minus.ZIndex=77;minus.Parent=frame
-				local valueText=text(frame,tostring(math.floor(value+.5)),UDim2.new(1,-55,0,11),UDim2.fromOffset(28,20),8,Theme.Colors.Electric,Theme.Fonts.Display);valueText.TextXAlignment=Enum.TextXAlignment.Center;valueText.ZIndex=77
-				local plus=Button.new({Text="+",Variant="Secondary",Size=UDim2.fromOffset(22,24),OnActivated=function()setSimpleTacticControl(tactics,spec.Key,value+10);renderHub()end});plus.Position=UDim2.new(1,-22,0,10);plus.ZIndex=77;plus.Parent=frame
+				text(frame,string.upper(spec.Low),UDim2.fromOffset(14,56),UDim2.new(.5,-82,0,13),6,Theme.Colors.Muted,Theme.Fonts.Strong).ZIndex=76
+				local high=text(frame,string.upper(spec.High),UDim2.new(.5,0,0,56),UDim2.new(.5,-144,0,13),6,Theme.Colors.Muted,Theme.Fonts.Strong);high.TextXAlignment=Enum.TextXAlignment.Right;high.ZIndex=76
+				local minus=Button.new({Text="−",Variant="Compact",Size=UDim2.fromOffset(tacticsUi.MinimumControlHeight,tacticsUi.MinimumControlHeight),OnActivated=function()setSimpleTacticControl(tactics,spec.Key,value-10);setDirty();renderHub()end});minus.Position=UDim2.new(1,-134,0,30);minus.ZIndex=77;minus.Parent=frame
+				local valueText=text(frame,tostring(math.floor(value+.5)),UDim2.new(1,-90,0,38),UDim2.fromOffset(40,28),10,Theme.Colors.Electric,Theme.Fonts.Display);valueText.TextXAlignment=Enum.TextXAlignment.Center;valueText.ZIndex=77
+				local plus=Button.new({Text="+",Variant="Compact",Size=UDim2.fromOffset(tacticsUi.MinimumControlHeight,tacticsUi.MinimumControlHeight),OnActivated=function()setSimpleTacticControl(tactics,spec.Key,value+10);setDirty();renderHub()end});plus.Position=UDim2.new(1,-44,0,30);plus.ZIndex=77;plus.Parent=frame
 			end
-			for index,spec in TACTIC_BEHAVIOR_CONTROLS do
-				drawControl(spec,math.floor((index-1)/2)*50,((index-1)%2)+1)
-			end
-			local save=Button.new({Text="SAVE",Variant="Primary",Size=UDim2.fromOffset(112,34),OnActivated=saveTactics});save.Position=UDim2.new(1,-130,1,-46);save.ZIndex=76;save.Parent=controls
+			for _,spec in TACTIC_BEHAVIOR_CONTROLS do drawControl(spec)end
+		end
+		renderHub=function()
+			for _,child in body:GetChildren()do child:Destroy()end
+			for name,button in tabButtons do Button.setPrimary(button,name==selectedTacticsTab)end
+			local narrow=isNarrow()
+			local activePage=page(selectedTacticsTab)
+			if selectedTacticsTab=="LINEUP"then lineupPage(activePage,narrow)elseif selectedTacticsTab=="FORMATION"then formationPage(activePage,narrow)elseif selectedTacticsTab=="IDENTITY"then identityPage(activePage,narrow)else behaviorPage(activePage,narrow)end
+		end
+		for _,name in tacticsUi.Tabs do
+			local tabButton=Button.new({Text=name,Variant=name==selectedTacticsTab and"Primary"or"Secondary",Size=UDim2.fromOffset(146,40),OnActivated=function()selectedTacticsTab=name;renderHub()end});tabButton.Name="Tactics"..name.."Tab";tabButton.ZIndex=74;tabButton.Parent=tabBar;tabButtons[name]=tabButton
 		end
 		renderHub()
+		ResponsiveLayoutService.BindToRootAttributes(overlay,function()if overlay.Parent then hub.Size=ResponsiveLayoutService.ModalSize(group,tacticsUi.PreferredWidth,tacticsUi.PreferredHeight);renderHub()end end)
 	end
 
 	openCustomizeHub=function()

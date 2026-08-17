@@ -33,6 +33,7 @@ function Shell.new(context:any):Frame
 	local busy=false
 	local alive=true
 	local focusAnchor:string?=nil
+	local focusedTask:any?=nil
 	local content=Instance.new("Frame");content.Name="ClubModeComposition";content.BackgroundTransparency=1;content.Size=UDim2.new(1,0,0,0);content.AutomaticSize=Enum.AutomaticSize.Y;content.Parent=scroll
 	local layout=Instance.new("UIListLayout");layout.Padding=UDim.new(0,12);layout.Parent=content
 	local render:()->()
@@ -57,11 +58,34 @@ function Shell.new(context:any):Frame
 			if focusAnchor==anchorName then focusAnchor=nil end
 		end)
 	end
+	local function resolveFocusedTask():any?
+		if not focusedTask or not state or not state.Management then return focusedTask end
+		local month=state.Management.CalendarMonth or{}
+		for _,collection in{month.CurrentTasks or{},month.SelectedEvents or{}}do
+			for _,candidate in collection do
+				if tostring(candidate.TaskId or"")==tostring(focusedTask.TaskId or"")and tonumber(candidate.Day)==tonumber(focusedTask.Day)then focusedTask=candidate;return candidate end
+			end
+		end
+		return focusedTask
+	end
+	local function renderTaskBriefing(parent:Instance)
+		local taskInfo=resolveFocusedTask()
+		if not taskInfo or taskInfo.IsTask~=true then return end
+		local height=mobile()and 154 or 130
+		local card=Visual.TicketSurface(parent,UDim2.new(1,0,0,height),taskInfo.Completed and Theme.Colors.Electric or Theme.Colors.Warning);card.Name="CalendarTaskBriefing"
+		local status=taskInfo.Completed and"✓ CHECKLIST COMPLETE"or taskInfo.CanAcknowledge and"INFORMATION REVIEW  •  CHECKS ON OPEN"or"ACTION REQUIRED  •  COMPLETE IN "..string.upper(tostring(taskInfo.Navigate or"CLUB"))
+		Visual.Label(card,"DAY "..tostring(taskInfo.Day or"–").."  //  "..string.upper(tostring(taskInfo.Title or"CLUB TASK")),UDim2.fromOffset(20,12),UDim2.new(1,-40,0,24),14,Theme.Colors.White,Theme.Fonts.Display)
+		Visual.Label(card,status,UDim2.fromOffset(20,40),UDim2.new(1,-40,0,18),8,taskInfo.Completed and Theme.Colors.Electric or Theme.Colors.Warning,Theme.Fonts.Strong)
+		local detail=tostring(taskInfo.Briefing or"Open the linked workspace and complete this club preparation task.")
+		if taskInfo.TaskId=="review_budget"and state.Management.Finance then local finance=state.Management.Finance;detail=detail.."  CURRENT SNAPSHOT: BALANCE "..tostring(finance.ClubBalance or 0)..", TRANSFER BUDGET "..tostring(finance.TransferBudget or 0)..", WAGES "..tostring(finance.WageCost or 0).."."end
+		local briefing=Visual.Label(card,detail,UDim2.fromOffset(20,64),UDim2.new(1,-40,0,height-76),mobile()and 8 or 9,Theme.Colors.Silver,Theme.Fonts.Body);briefing.TextWrapped=true;briefing.TextYAlignment=Enum.TextYAlignment.Top
+	end
 	local function openCalendarEvent(event:any)
 		local target=string.upper(tostring(event.Navigate or"HQ"))
 		if not table.find(TABS,target)then target="HQ"end
-		tab=target;selectedId=nil;playerData=nil;focusAnchor=tostring(event.Anchor or"");render()
-		if event.IsTask and event.CanAcknowledge and not event.Completed then perform(function()return service:AcknowledgeCalendarTask(tostring(event.TaskId or""))end)end
+		focusedTask=event
+		tab=target;selectedId=nil;playerData=nil;focusAnchor=event.CanAcknowledge and"CalendarTaskBriefing"or tostring(event.Anchor or"");render()
+		if event.IsTask and event.CanAcknowledge and not event.Completed then perform(function()return service:AcknowledgeCalendarTask(tostring(event.TaskId or""),tonumber(event.Day))end)end
 	end
 	local function loadPlayer(cardId:string)
 		selectedId=cardId;busy=true;render()
@@ -75,12 +99,12 @@ function Shell.new(context:any):Frame
 		Visual.Label(root,month and os.date("!%A  %d  %B  %Y",month.CurrentTimestamp):upper()or"LOADING CLUB CALENDAR",UDim2.fromOffset(18,67),UDim2.new(1,-36,0,20),10,Theme.Colors.Silver,Theme.Fonts.Strong)
 		local tabs=Instance.new("ScrollingFrame");tabs.BackgroundTransparency=1;tabs.BorderSizePixel=0;tabs.Position=UDim2.fromOffset(18,94);tabs.Size=UDim2.new(1,-36,0,36);tabs.AutomaticCanvasSize=Enum.AutomaticSize.X;tabs.CanvasSize=UDim2.new();tabs.ScrollBarThickness=0;tabs.Parent=root
 		local list=Instance.new("UIListLayout");list.FillDirection=Enum.FillDirection.Horizontal;list.Padding=UDim.new(0,7);list.Parent=tabs
-		for _,name in TABS do local button=Button.new({Text=name,Variant=tab==name and"Primary"or"Secondary",Size=UDim2.fromOffset(mobile()and 94 or 132,36),OnActivated=function()tab=name;selectedId=nil;playerData=nil;render()end});button.Parent=tabs end
+		for _,name in TABS do local button=Button.new({Text=name,Variant=tab==name and"Primary"or"Secondary",Size=UDim2.fromOffset(mobile()and 94 or 132,36),OnActivated=function()tab=name;selectedId=nil;playerData=nil;focusedTask=nil;render()end});button.Parent=tabs end
 	end
 	local function actionRail()
 		local rail=ContextActionRail.new(tab.." WORKSPACE",{
-			{Label="HQ",Primary=tab=="HQ",OnActivated=function()tab="HQ";selectedId=nil;render()end},
-			{Label="Squad",Primary=tab=="SQUAD",OnActivated=function()tab="SQUAD";selectedId=nil;render()end},
+			{Label="HQ",Primary=tab=="HQ",OnActivated=function()tab="HQ";selectedId=nil;focusedTask=nil;render()end},
+			{Label="Squad",Primary=tab=="SQUAD",OnActivated=function()tab="SQUAD";selectedId=nil;focusedTask=nil;render()end},
 			{Label="Refresh Data",OnActivated=refresh},
 		})
 		rail.Parent=content
@@ -153,6 +177,7 @@ function Shell.new(context:any):Frame
 	render=function()
 		for _,child in content:GetChildren()do if child~=layout then child:Destroy()end end;heading();actionRail()
 		if not state then local loading=Visual.CutCornerSurface(content,UDim2.new(1,0,0,160),Theme.Colors.Electric);Visual.Label(loading,busy and"LOADING CLUB OPERATIONS"or"CLUB DATA UNAVAILABLE",UDim2.fromOffset(18,24),UDim2.new(1,-36,0,30),18,Theme.Colors.White,Theme.Fonts.Display);if not busy then local retry=Button.new({Text="RETRY",Variant="Primary",Size=UDim2.fromOffset(130,38),OnActivated=refresh});retry.Position=UDim2.fromOffset(18,82);retry.Parent=loading end;return end
+		renderTaskBriefing(content)
 		if tab=="HQ"then renderHQ(content)elseif tab=="SQUAD"then renderSquad(content)elseif tab=="MARKET"then renderMarket(content)elseif tab=="COMPETITIONS"then renderCompetitions(content)else renderClub(content)end;focusTaskSection()
 	end
 	ResponsiveLayoutService.BindToRootAttributes(group,function(profile)context.ViewportWidth=profile.UsableSize.X;if alive and state then render()end end)
