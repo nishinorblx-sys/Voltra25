@@ -203,6 +203,16 @@ function Tests.Run():any
 		local packs=component.new(host,{Squad=packState,OnAutoRegister=function()end,OnGetPacks=function()end,OnPlayer=function()end});task.wait()
 		local packAction=packs:FindFirstChild("OfficialSquadRegistrationAction",true)
 		expect(packAction~=nil and packAction:IsA("TextButton") and packAction.Text=="OPEN PLAYER PACKS" and packAction:GetAttribute("VTRRegistrationAction")=="Packs","Pack recovery action is missing from an underfilled squad")
+		packs:Destroy()
+		local registered=fakeState().Management.OfficialSquad
+		registered.Players[2].CardInstanceId="academy:legacy:goalkeeper";registered.Players[2].Name="ACADEMY KEEPER";registered.Players[2].PortraitSeed="academy:legacy:seed";registered.Players[2].Appearance={}
+		local opened=""
+		local roster=component.new(host,{Squad=registered,OnAutoRegister=function()end,OnGetPacks=function()end,OnPlayer=function(cardId:string)opened=cardId end});task.wait()
+		local rows={};local academyRow=nil;for _,item in roster:GetDescendants()do if item.Name=="OfficialSquadPlayerCard"then table.insert(rows,item);if item:GetAttribute("VTRCardInstanceId")=="academy:legacy:goalkeeper"then academyRow=item end end end
+		expect(#rows==22,"A malformed promoted goalkeeper stopped the roster before defenders, midfielders, and attackers rendered")
+		expect(roster:FindFirstChild("OfficialSquadPortraitFallback",true)~=nil,"Legacy academy portrait did not receive a safe roster fallback")
+		expect(academyRow~=nil and academyRow:GetAttribute("VTRPlayerAction")=="OpenDossier","Promoted academy player has no dossier action")
+		local open=academyRow:FindFirstChild("OpenPlayerDossier");expect(open~=nil and open:IsA("BindableEvent"),"Academy row click contract is missing");open:Fire();task.wait();expect(opened=="academy:legacy:goalkeeper","Academy row did not open its player-management workspace")
 		screen:Destroy()
 	end)
 	test("coach shortlist renders every card and tolerates legacy portrait data",function()

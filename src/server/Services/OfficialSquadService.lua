@@ -35,13 +35,14 @@ local function academyDefinition(youth: any): any
 	local youthId = tostring(youth.YouthId)
 	local position = string.upper(tostring(youth.Position or "CM"))
 	local overall = math.clamp(math.floor(tonumber(youth.Overall) or 50), 35, 74)
+	local portraitSeed = CardFactoryService.GeneratedPortraitSeed(youthId)
 	return {
 		playerId = "club_" .. string.gsub(youthId, ":", "_"), basePlayerId = "academy_" .. youthId,
 		displayName = tostring(youth.Name or "ACADEMY PLAYER"), shortName = tostring(youth.Name or "ACADEMY PLAYER"),
 		overall = overall, potential = math.clamp(math.floor(tonumber(youth.PotentialMaximum) or overall + 20), overall, 94),
 		bestPosition = position, positions = { position }, country = "Club Academy", nationality = "Club Academy",
 		fictionalClub = "Voltra Academy", league = "Club Academy", rarity = "Bronze", cardType = "Base",
-		portraitSeed = youthId, appearance = {}, mainStats = academyStats(youth), academyGenerated = true,
+		portraitSeed = portraitSeed, appearance = CardFactoryService.GeneratedAppearance(portraitSeed), mainStats = academyStats(youth), academyGenerated = true,
 		age = math.clamp(math.floor(tonumber(youth.Age) or 17), 15, 21), preferredFoot = "Right",
 		height = (position == "GK" or position == "CB") and 188 or 180,
 		bodyProfile = (position == "GK" or position == "CB") and "Tall" or "Balanced",
@@ -166,6 +167,12 @@ end
 function Service.Public(profile: any): any
 	local state = profile.ClubMode.OfficialSquad
 	AcademyService.Ensure(profile)
+	for _, card in profile.PlayerCardInventory or {} do
+		if card.AcademyGenerated == true or card.AcademyYouthId ~= nil then
+			card.AcademyGenerated = true
+			CardFactoryService.Hydrate(card)
+		end
+	end
 	local reconciled, seen = {}, {}
 	for _, registeredId in state.Registered or {} do
 		registeredId = tostring(registeredId)

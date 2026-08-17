@@ -78,13 +78,20 @@ function Tests.Run(): any
 		local academyCards = {}
 		for _, card in value.PlayerCardInventory do if card.AcademyGenerated == true then table.insert(academyCards, card) end end
 		expect(#academyCards == 3, "Registration did not sign exactly three academy players")
+		academyCards[1].portraitSeed = "legacy:academy:seed"
+		academyCards[1].PortraitSeed = nil
+		academyCards[1].appearance = {}
+		academyCards[1].Appearance = nil
 		local publicSquad=OfficialSquad.Public(value);expect(publicSquad.Count==22 and #publicSquad.Players==22 and publicSquad.RosterRevision>0,"Academy signing hid existing first-team players or failed to refresh the roster")
 		for _, card in academyCards do
 			local cardId = tostring(card.cardInstanceId or card.Id)
 			local meta = value.PlayerCardMeta[cardId]
 			expect(card.Untradeable == true and meta and meta.QuickSellBlocked == true and meta.TransferBlocked == true, "Academy registration player can be sold or transferred")
 			expect(value.ClubMode.PlayerContracts[cardId] ~= nil and value.ClubMode.RolePromises[cardId] ~= nil and value.ClubMode.PlayerRelationships[cardId] ~= nil, "Academy player did not receive first-team management data")
+			expect(type(card.portraitSeed) == "number" and type(card.appearance) == "table" and type(card.appearance.skinTone) == "string" and type(card.appearance.hairStyle) == "string" and type(card.appearance.hairColor) == "string", "Academy player does not satisfy the clickable portrait contract")
 		end
+		local academyWorkspace = Management.PlayerWorkspace(value, tostring(academyCards[1].cardInstanceId))
+		expect(academyWorkspace ~= nil and type(academyWorkspace.PortraitSeed) == "number" and type(academyWorkspace.Appearance.skinTone) == "string", "Promoted academy player cannot open the management workspace")
 		local inventoryCount = #value.PlayerCardInventory
 		expect(OfficialSquad.AutoRegister(value), "Repeated academy registration did not recover cleanly")
 		expect(#value.PlayerCardInventory == inventoryCount, "Repeated registration duplicated academy signings")

@@ -6,6 +6,25 @@ local Visual = require(script.Parent.ClubVisualComponents)
 local Button = require(script.Parent.Button)
 local Workspace = {}
 
+local function initials(name: string): string
+	local result = ""
+	for word in string.gmatch(name, "%S+") do result ..= string.sub(word, 1, 1) if #result >= 2 then break end end
+	return result ~= "" and result or "PL"
+end
+
+local function portraitChip(parent: Instance, player: any)
+	local ok = pcall(function() Visual.PortraitChip(parent, player, UDim2.fromOffset(10, 10), UDim2.new(.34, 0, 0, 72)) end)
+	if ok then return end
+	local partial = parent:FindFirstChild("PortraitChip")
+	if partial then partial:Destroy() end
+	local chip = Instance.new("Frame") chip.Name = "OfficialSquadPortraitFallback" chip.BackgroundTransparency = 1 chip.Position = UDim2.fromOffset(10, 10) chip.Size = UDim2.new(.34, 0, 0, 72) chip.Parent = parent
+	local avatar = Instance.new("Frame") avatar.BackgroundColor3 = Color3.fromRGB(31, 38, 35) avatar.BorderSizePixel = 0 avatar.Size = UDim2.fromOffset(72, 72) avatar.Parent = chip
+	local corner = Instance.new("UICorner") corner.CornerRadius = UDim.new(1, 0) corner.Parent = avatar
+	local monogram = Visual.Label(avatar, initials(tostring(player.Name or "PLAYER")), UDim2.new(), UDim2.fromScale(1, 1), 18, Theme.Colors.Electric, Theme.Fonts.Display) monogram.TextXAlignment = Enum.TextXAlignment.Center monogram.TextYAlignment = Enum.TextYAlignment.Center
+	Visual.Label(chip, string.upper(tostring(player.Name or "PLAYER")), UDim2.fromOffset(80, 5), UDim2.new(1, -82, 0, 18), 9, Theme.Colors.White, Theme.Fonts.Strong).TextTruncate = Enum.TextTruncate.AtEnd
+	Visual.Label(chip, tostring(player.Position or "--") .. "  •  " .. tostring(player.Overall or "--") .. " OVR", UDim2.fromOffset(80, 26), UDim2.new(1, -82, 0, 16), 7, Theme.Colors.Electric, Theme.Fonts.Strong)
+end
+
 local function group(position: string): string
 	position = string.upper(position)
 	if position == "GK" then return "GOALKEEPERS" end
@@ -16,8 +35,10 @@ end
 
 local function playerRow(parent: Instance, player: any, callback: () -> ()): TextButton
 	local row = Instance.new("TextButton") row.Name = "OfficialSquadPlayerCard" row.AutoButtonColor = false row.Text = "" row.BackgroundColor3 = Color3.fromRGB(18, 22, 20) row.BorderSizePixel = 0 row.Size = UDim2.new(1, -6, 0, 92) row.Parent = parent
+	row:SetAttribute("VTRCardInstanceId", tostring(player.CardInstanceId or ""))
+	row:SetAttribute("VTRPlayerAction", "OpenDossier")
 	local corner = Instance.new("UICorner") corner.CornerRadius = UDim.new(0, 11) corner.Parent = row
-	Visual.PortraitChip(row, player, UDim2.fromOffset(10, 10), UDim2.new(.34, 0, 0, 72))
+	portraitChip(row, player)
 	local mood = player.Mood or {}
 	local moodData = mood.Score and (mood.Score >= 60 and { Emoji = "🤩", State = "Inspired", Modifier = 2 } or mood.Score >= 20 and { Emoji = "🙂", State = "Happy", Modifier = 1 } or mood.Score > -20 and { Emoji = "😐", State = "Stable", Modifier = 0 } or mood.Score > -60 and { Emoji = "😟", State = "Unhappy", Modifier = -1 } or { Emoji = "😡", State = "Furious", Modifier = -2 }) or { Emoji = "😐", State = "Stable", Modifier = 0 }
 	Visual.MoodIndicator(row, moodData, UDim2.new(.35, 0, 0, 12), UDim2.fromOffset(154, 34))
@@ -28,7 +49,9 @@ local function playerRow(parent: Instance, player: any, callback: () -> ()): Tex
 	Visual.Label(row, "SHARP " .. tostring(player.Sharpness or 0) .. "  •  " .. string.upper(tostring(player.Form or "AVERAGE")), UDim2.new(.53, 0, 0, 43), UDim2.fromOffset(150, 18), 7, Theme.Colors.White, Theme.Fonts.Strong)
 	Visual.CircularStatusMeter(row, tonumber(player.Fitness) or 0, "FIT", UDim2.new(1, -76, 0, 11), 66, (player.Fitness or 0) < 70 and Theme.Colors.Warning or Theme.Colors.Electric)
 	if player.UnreadMessage then Visual.Label(row, "● MESSAGE", UDim2.new(1, -170, 0, 67), UDim2.fromOffset(84, 16), 7, Theme.Colors.Warning, Theme.Fonts.Strong) end
-	row.Activated:Connect(callback)
+	local open = Instance.new("BindableEvent") open.Name = "OpenPlayerDossier" open.Parent = row
+	open.Event:Connect(callback)
+	row.Activated:Connect(function() open:Fire() end)
 	return row
 end
 
