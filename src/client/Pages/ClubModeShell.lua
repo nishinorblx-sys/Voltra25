@@ -6,6 +6,7 @@ local PageBase=require(script.Parent.PageBase)
 local Button=require(script.Parent.Parent.Components.Button)
 local Visual=require(script.Parent.Parent.Components.ClubVisualComponents)
 local CalendarView=require(script.Parent.Parent.Components.ClubCalendarView)
+local MatchdayTakeover=require(script.Parent.Parent.Components.ClubMatchdayTakeover)
 local OfficialSquadWorkspace=require(script.Parent.Parent.Components.OfficialSquadWorkspace)
 local PlayerManagementWorkspace=require(script.Parent.Parent.Components.PlayerManagementWorkspace)
 local WorldNewsWorkspace=require(script.Parent.Parent.Components.WorldNewsWorkspace)
@@ -35,6 +36,7 @@ function Shell.new(context:any):Frame
 	local alive=true
 	local focusAnchor:string?=nil
 	local focusedTask:any?=context.InitialFocusedTask
+	local revealedMatchdays:{[string]:boolean}={}
 	local content=Instance.new("Frame");content.Name="ClubModeComposition";content.BackgroundTransparency=1;content.Size=UDim2.new(1,0,0,0);content.AutomaticSize=Enum.AutomaticSize.Y;content.Parent=scroll
 	local layout=Instance.new("UIListLayout");layout.Padding=UDim.new(0,12);layout.Parent=content
 	local render:()->()
@@ -125,7 +127,12 @@ function Shell.new(context:any):Frame
 	local function renderHQ(parent:Instance)
 		setupStrip(parent)
 		local management=state.Management
-		CalendarView.new(parent,{Month=management.CalendarMonth,Mobile=mobile(),OnAdvance=function()perform(function()return service:AdvanceDay()end)end,OnSelectDay=function(day:number)perform(function()return service:SelectCalendarDay(day)end)end,OnEvent=openCalendarEvent})
+		local matchday=state.Matchday
+		if matchday and matchday.Active==true then
+			MatchdayTakeover.new(parent,{Matchday=matchday,Mobile=mobile(),OnPlay=function()perform(function()return service:StartFixture("Manual")end)end,OnCoach=function()perform(function()return service:StartFixture("Manage")end)end})
+			local revealKey=tostring(matchday.RevealKey or matchday.FixtureId or matchday.Day or"matchday")
+			if not context.DisableMatchdayReveal and not revealedMatchdays[revealKey]then revealedMatchdays[revealKey]=true;task.defer(function()if alive and group.Parent then MatchdayTakeover.Reveal(group,matchday)end end)end
+		else CalendarView.new(parent,{Month=management.CalendarMonth,Mobile=mobile(),OnAdvance=function()perform(function()return service:AdvanceDay()end)end,OnSelectDay=function(day:number)perform(function()return service:SelectCalendarDay(day)end)end,OnEvent=openCalendarEvent})end
 		local headline=Visual.CutCornerSurface(parent,UDim2.new(1,0,0,124),Theme.Colors.Warning)
 		local story=management.WorldNews and management.WorldNews[1]
 		Visual.Label(headline,"WORLD FOOTBALL NETWORK",UDim2.fromOffset(18,12),UDim2.new(1,-36,0,18),8,Theme.Colors.Electric,Theme.Fonts.Strong)
@@ -173,7 +180,7 @@ function Shell.new(context:any):Frame
 		Visual.Label(reveal,"KICKOFF  "..kickoff.."  •  EXPECTED TACTIC  "..string.upper(tactic).."  •  KEY OPPONENT  "..string.upper(star),UDim2.fromOffset(22,79),UDim2.new(1,-44,0,36),8,Theme.Colors.Silver,Theme.Fonts.Strong).TextWrapped=true
 		local scoutSummary=nextFixture and tostring(nextFixture.ScoutSummary or"Review the opponent identity, protect against their primary threat, and prepare a match plan before kickoff.")or(preseasonState.Selected and"All scheduled preseason fixtures have been completed."or"Choose a preseason tournament first. The selected tour will generate the opponent and scout report required for analysis.")
 		Visual.Label(reveal,scoutSummary,UDim2.fromOffset(22,119),UDim2.new(1,-44,0,42),8,Theme.Colors.Silver,Theme.Fonts.Body).TextWrapped=true
-		if state.CurrentFixture and state.Management.CalendarMonth.CurrentDay>=7 then for index,option in{{"PLAY","Manual"},{"MANAGE","Manage"},{"SPECTATE","Spectate"},{"QUICK SIM","QuickSim"}}do local button=Button.new({Text=option[1],Variant=index==1 and"Primary"or"Secondary",Size=UDim2.fromOffset(126,34),OnActivated=function()perform(function()return service:StartFixture(option[2])end)end});button.Position=UDim2.fromOffset(22+(index-1)*136,168);button.Parent=reveal end end
+		if state.Matchday and state.Matchday.Active==true then for index,option in{{"PLAY","Manual"},{"MANAGE","Manage"},{"SPECTATE","Spectate"},{"QUICK SIM","QuickSim"}}do local button=Button.new({Text=option[1],Variant=index==1 and"Primary"or"Secondary",Size=UDim2.fromOffset(126,34),OnActivated=function()perform(function()return service:StartFixture(option[2])end)end});button.Position=UDim2.fromOffset(22+(index-1)*136,168);button.Parent=reveal end end
 	end
 	local function renderClub(parent:Instance)
 		local management=state.Management

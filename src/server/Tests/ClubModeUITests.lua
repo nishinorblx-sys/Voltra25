@@ -154,6 +154,33 @@ function Tests.Run():any
 		for first=1,#buttons-1 do for second=first+1,#buttons do local a,b=buttons[first],buttons[second];local overlapX=a.AbsolutePosition.X<b.AbsolutePosition.X+b.AbsoluteSize.X and b.AbsolutePosition.X<a.AbsolutePosition.X+a.AbsoluteSize.X;local overlapY=a.AbsolutePosition.Y<b.AbsolutePosition.Y+b.AbsoluteSize.Y and b.AbsolutePosition.Y<a.AbsolutePosition.Y+a.AbsoluteSize.Y;expect(not(overlapX and overlapY),"Quick-reply buttons overlap")end end
 		screen:Destroy()
 	end)
+	test("matchday replaces the calendar with both elevens and play or coach actions",function()
+		local screen=Instance.new("ScreenGui");screen.Name="ClubMatchdayUITest";screen.IgnoreGuiInset=true;screen.Parent=CoreGui
+		local state=fakeState();local homeXI={};local awayXI={}
+		for index=1,11 do table.insert(homeXI,{Number=index,PlayerId="home:"..index,Name="HOME PLAYER "..index,ShortName="H. PLAYER "..index,Position=index==1 and"GK"or index<6 and"DEF"or index<9 and"MID"or"ST",Overall=70+index});table.insert(awayXI,{Number=index,PlayerId="away:"..index,Name="AWAY PLAYER "..index,ShortName="A. PLAYER "..index,Position=index==1 and"GK"or index<6 and"DEF"or index<9 and"MID"or"ST",Overall=71+index})end
+		local badge={PrimaryColor="B7FF1A",SecondaryColor="050505",AccentColor="D9D9D9",BadgePreset="Modern",BadgeShape="Shield",BadgeSymbol="Volt V",BadgeColorBehavior="Tri Color"}
+		state.Matchday={Active=true,Day=7,RevealKey="7:ui-fixture",FixtureId="ui-fixture",Competition="CLUB LEAGUE",Home={Name="VOLTRA UNITED",Formation="4-3-3",Overall=81,BadgeIdentity=badge,StartingXI=homeXI},Away={Name="NOVA ATHLETIC",Formation="4-2-3-1",Overall=84,BadgeIdentity=badge,StartingXI=awayXI}}
+		state.Management.CalendarMonth.CurrentDay=7
+		local fake:any={};function fake:GetState():any return{Success=true,Message="Loaded",Data=state}end
+		local page=require(StarterPlayer.StarterPlayerScripts.VTRClient.Pages.CampaignPage).new({CampaignService=fake,ViewportWidth=1200,DisableMatchdayReveal=true,Toast=function()end,Navigate=function()end})
+		page.Size=UDim2.fromOffset(1200,900);page.Visible=true;page.Parent=screen
+		for _=1,20 do if page:FindFirstChild("ClubMatchdayTakeover",true)then break end;task.wait()end
+		local takeover=page:FindFirstChild("ClubMatchdayTakeover",true)
+		expect(takeover~=nil and takeover:GetAttribute("VTRCalendarReplaced")==true,"Matchday did not replace the HQ calendar")
+		expect(page:FindFirstChild("ClubCalendarView",true)==nil,"Calendar remains visible during matchday")
+		local home=takeover:FindFirstChild("HOMEStartingXI",true);local away=takeover:FindFirstChild("AWAYStartingXI",true)
+		expect(home~=nil and home:GetAttribute("VTRPlayerCount")==11 and away~=nil and away:GetAttribute("VTRPlayerCount")==11,"Both confirmed elevens are not shown")
+		local play=takeover:FindFirstChild("PlayMatchButton",true);local coach=takeover:FindFirstChild("CoachMatchButton",true);local matchup=takeover:FindFirstChild("MatchdayMatchupButton",true)
+		expect(play~=nil and play:GetAttribute("VTRMatchAction")=="Manual" and coach~=nil and coach:GetAttribute("VTRMatchAction")=="Manage","Play and Coach actions are not wired to their match modes")
+		expect(matchup~=nil and matchup:IsA("TextButton") and matchup:GetAttribute("VTRMatchAction")=="Manual","Large Team vs Team matchup is not interactive")
+		local mobileHost=Instance.new("Frame");mobileHost.Name="MobileMatchdayHost";mobileHost.BackgroundTransparency=1;mobileHost.Size=UDim2.fromOffset(360,1100);mobileHost.Parent=screen
+		local mobile=require(StarterPlayer.StarterPlayerScripts.VTRClient.Components.ClubMatchdayTakeover).new(mobileHost,{Matchday=state.Matchday,Mobile=true,OnPlay=function()end,OnCoach=function()end});task.wait()
+		local mobileHome=mobile:FindFirstChild("HOMEStartingXI",true);local mobileAway=mobile:FindFirstChild("AWAYStartingXI",true);local mobilePlay=mobile:FindFirstChild("PlayMatchButton",true);local mobileCoach=mobile:FindFirstChild("CoachMatchButton",true)
+		expect(mobileHome.AbsolutePosition.Y+mobileHome.AbsoluteSize.Y<mobileAway.AbsolutePosition.Y,"Mobile starting elevens overlap")
+		expect(mobileAway.AbsolutePosition.Y+mobileAway.AbsoluteSize.Y<mobilePlay.AbsolutePosition.Y and mobilePlay.AbsolutePosition.Y+mobilePlay.AbsoluteSize.Y<mobileCoach.AbsolutePosition.Y,"Mobile roster and match actions overlap")
+		expect(mobileCoach.AbsolutePosition.Y+mobileCoach.AbsoluteSize.Y<=mobile.AbsolutePosition.Y+mobile.AbsoluteSize.Y,"Mobile Coach action falls outside the takeover")
+		screen:Destroy()
+	end)
 	return results
 end
 

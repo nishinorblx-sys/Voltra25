@@ -11,6 +11,9 @@ local Academy = require(script.Parent.Parent.Services.AcademyService)
 local News = require(script.Parent.Parent.Services.WorldNewsService)
 local Calendar = require(script.Parent.Parent.Services.ClubCalendarService)
 local Preseason = require(script.Parent.Parent.Services.PreseasonService)
+local Matchday = require(script.Parent.Parent.Services.ClubMatchdayService)
+local Ascension = require(script.Parent.Parent.Services.CampaignAscensionService)
+local TeamDatabase = require(script.Parent.Parent.Data.TeamDatabase)
 local Resolver = require(game:GetService("ReplicatedStorage").VTR.Shared.CardProgressionResolver)
 local Tests = {}
 
@@ -292,6 +295,49 @@ function Tests.Run(): any
 		local coins = value.Currency.Coins
 		Preseason.Claim(value, "preseason:reward")
 		expect(value.Currency.Coins == coins, "Preseason reward duplicated")
+	end)
+
+	test("matchday exposes both real elevens and completing it clears the calendar fixture", function()
+		local value = profile()
+		expect(Preseason.Select(value, "regional"), "Could not create the matchday schedule")
+		value.ClubMode.ClubCalendar.CurrentDay = 7
+		value.ClubMode.ClubCalendar.SelectedDay = 7
+		local home = TeamDatabase.GetRoster(TeamDatabase.Teams[1].teamId)
+		local awayTeam = TeamDatabase.Teams[2]
+		local fixture = { FixtureId = "campaign:test:01", OpponentTeamId = awayTeam.teamId, OpponentTeamName = awayTeam.teamName, OpponentOverall = awayTeam.overall, TacticLabel = "Controlled press", StarPlayerName = "TEST STAR", Strength = "central overloads", Weakness = "space behind the fullbacks", IsHome = true }
+		expect(Matchday.SyncCalendarSchedule(value, { LeagueFixtures = { fixture } }) == 1 and value.ClubMode.Preseason.Fixtures[1].Opponent == awayTeam.teamName, "Calendar schedule did not sync to the real campaign opponent")
+		local public = Matchday.Public(value, home, fixture)
+		expect(public and public.Active == true and public.Day == 7, "Scheduled fixture did not become an active matchday")
+		expect(#public.Home.StartingXI == 11 and #public.Away.StartingXI == 11, "Matchday did not expose both exact starting elevens")
+		expect(public.Away.Name == awayTeam.teamName and public.Away.BadgeIdentity ~= nil, "Opponent identity does not match the campaign fixture")
+		expect(Matchday.CompleteCurrentSchedule(value, fixture, "Win", 2, 1), "Campaign result did not update the calendar fixture")
+		local scheduled = value.ClubMode.Preseason.Fixtures[1]
+		expect(scheduled.Played == true and scheduled.CampaignFixtureId == fixture.FixtureId and scheduled.HomeScore == 2 and scheduled.AwayScore == 1, "Calendar did not retain the completed match result")
+		expect(Calendar.Month(value).CanAdvance == true, "Completed matchday did not unlock Advance Day")
+	end)
+
+	test("advancing onto day seven automatically opens the playable matchday", function()
+		local value = profile()
+		value.ClubMode.ClubCalendar.CurrentDay = 6
+		value.ClubMode.ClubCalendar.SelectedDay = 6
+		value.ClubMode.LeagueSelection.LeagueId = "england"
+		expect(OfficialSquad.AutoRegister(value), "Could not register the matchday squad")
+		expect(Preseason.Select(value, "regional"), "Could not choose the preseason schedule")
+		expect(Calendar.AcknowledgeTask(value, "analyse_opponent", 6), "Could not complete opponent analysis")
+		expect(Calendar.AcknowledgeTask(value, "team_meeting", 6), "Could not complete the team meeting")
+		expect(#Calendar.PendingTasks(value, 6) == 0, "Day six setup was not complete")
+		local profiles: any = {}
+		function profiles:GetProfile(_player: any): any return value end
+		function profiles:Save(_player: any, _force: boolean?): boolean return true end
+		local ranked: any = {}
+		function ranked:GetRoster(_player: any): (boolean, string, any?) return true, "Ready", TeamDatabase.GetRoster(TeamDatabase.Teams[1].teamId) end
+		local progression: any = {}
+		function progression:GetClientData(_player: any): any return {} end
+		local service = Ascension.new(profiles, function() end, progression, {}, ranked)
+		local success, _, state = service:_dispatchAction({ UserId = 7788 } :: any, "AdvanceClubDay", { RequestId = "matchday:advance" })
+		expect(success and value.ClubMode.ClubCalendar.CurrentDay == 7, "Advance Day did not reach matchday")
+		expect(value.CampaignProgress.ActiveSeason ~= nil and state and state.Matchday and state.Matchday.Active == true, "Day seven did not automatically create the playable matchday takeover")
+		expect(state.Matchday.CalendarFixtureId == value.ClubMode.Preseason.Fixtures[1].FixtureId and state.Matchday.Away.Name == value.ClubMode.Preseason.Fixtures[1].Opponent, "Calendar and campaign opponents were not synchronized")
 	end)
 
 	return results

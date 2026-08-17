@@ -18,6 +18,7 @@ local FacilityService = require(script.Parent.CampaignFacilityService)
 local ClubManagementService = require(script.Parent.ClubManagementService)
 local TeamDatabase = require(script.Parent.Parent.Data.TeamDatabase)
 local OpponentTacticSelector = require(script.Parent.Parent.Gameplay.OpponentTacticSelector)
+local ClubMatchdayService = require(script.Parent.ClubMatchdayService)
 
 local Service = {}
 Service.__index = Service
@@ -346,6 +347,7 @@ function Service:GetCampaignState(player: Player): any?
 			Colors = copy(roster.Team.colors), BadgeIdentity = copy(roster.Team.BadgeIdentity or roster.Team.badgeIdentity),
 			ProjectCardInstanceId = progress.ActiveProject and progress.ActiveProject.CardInstanceId or nil,
 		} or nil,
+		Matchday = ClubMatchdayService.Public(profile, roster, fixture),
 		Divisions = divisions,
 		ScoutingFocuses = copy(Config.ScoutingFocusOrder),
 		StarMilestones = copy(Config.StarMilestones),
@@ -417,8 +419,10 @@ function Service:StartCampaignSeason(player: Player): (boolean, string, any?)
 	local record = progress.DivisionRecords[Config.Divisions[divisionIndex].Id]
 	local seasonNumber = (tonumber(record.SeasonsPlayed) or 0) + 1
 	local activeSnapshot = copy(active)
+	local preseasonSnapshot = copy(profile.ClubMode.Preseason)
 	progress.ActiveSeason = SeasonGenerator.CreateSeason(player.UserId, divisionIndex, seasonNumber, roster.Team.teamId, roster.Team.overall, roster.Team.teamName, progress.Management and progress.Management.LeagueId)
 	if not progress.ActiveSeason then return false, "Club League could not build a complete opponent schedule.", nil end
+	ClubMatchdayService.SyncCalendarSchedule(profile, progress.ActiveSeason)
 	profile.ClubDynasty = type(profile.ClubDynasty) == "table" and profile.ClubDynasty or {}
 	local previousSeasonKey = profile.ClubDynasty.CurrentSeasonKey
 	profile.ClubDynasty.CurrentSeasonKey = progress.ActiveSeason.SeasonId
@@ -434,6 +438,7 @@ function Service:StartCampaignSeason(player: Player): (boolean, string, any?)
 	progress.ActiveSeason.ProjectDecision = "Retired"
 	if not self:_save(player, profile, true) then
 		progress.ActiveSeason = activeSnapshot
+		profile.ClubMode.Preseason = preseasonSnapshot
 		profile.ClubDynasty.CurrentSeasonKey = previousSeasonKey
 		return false, "Club League could not save the new season.", nil
 	end
@@ -866,6 +871,7 @@ function Service:CommitResult(player: Player, session: any): any?
 	local points = 0
 	if not fixture.IsPromotionFinal then
 		fixture.Played = true
+		ClubMatchdayService.CompleteCurrentSchedule(profile, fixture, result, scoreFor, scoreAgainst)
 		points = leaguePoints(result)
 		if fixture.IsRecovery then season.RecoveryPoints += points else season.Points += points season.LeagueFixturesCompleted += 1 end
 		season.Wins += result == "Win" and 1 or 0
@@ -1499,6 +1505,11 @@ function Service:_dispatchAction(player: Player, action: string, payload: any): 
 			profile.PlayerCardMeta = metaSnapshot
 			profile.Currency = currencySnapshot
 			return false, "The club-management decision could not be saved.", nil
+		end
+		if action == "AdvanceClubDay" and profile.ClubMode.ClubCalendar.CurrentDay >= 7 and not progress.ActiveSeason then
+			local opened, openMessage, openState = self:StartCampaignSeason(player)
+			if opened then return true, "Matchday reached. " .. openMessage, openState end
+			return true, message .. " " .. openMessage, self:GetCampaignState(player)
 		end
 		return true, message, self:GetCampaignState(player)
 	end
