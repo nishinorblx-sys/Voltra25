@@ -70,7 +70,9 @@ end
 
 local function currentFixture(season: any): any?
 	if not season then return nil end
-	if season.Status == "Preseason" or season.Status == "Active" then
+	if season.Status == "Preseason" then
+		for _, fixture in season.PreseasonFixtures or {} do if not fixture.Played then return fixture end end
+	elseif season.Status == "Active" then
 		for _, fixture in season.LeagueFixtures or {} do if not fixture.Played then return fixture end end
 	elseif season.Status == "Recovery" then
 		for _, fixture in season.RecoveryFixtures or {} do if not fixture.Played then return fixture end end
@@ -91,10 +93,10 @@ local function publicFixture(fixture: any, tacticalLab: number): any
 		ObjectiveId = fixture.ObjectiveId, ObjectiveTitle = fixture.ObjectiveTitle,
 		ObjectiveDescription = fixture.ObjectiveDescription, ObjectiveMetric = fixture.ObjectiveMetric,
 		ObjectiveTarget = fixture.ObjectiveTarget, IsPlacement = fixture.IsPlacement,
-		IsRecovery = fixture.IsRecovery, IsPromotionFinal = fixture.IsPromotionFinal,
+		IsPreseason = fixture.IsPreseason, IsRecovery = fixture.IsRecovery, IsPromotionFinal = fixture.IsPromotionFinal,
 		Played = fixture.Played, Result = fixture.Result, HomeScore = fixture.HomeScore,
 		AwayScore = fixture.AwayScore, StarsEarned = copy(fixture.StarsEarned or {}), Mode = fixture.Mode,
-		IsHome = fixture.IsHome, LeagueFixtureId = fixture.LeagueFixtureId,
+		IsHome = fixture.IsHome, LeagueFixtureId = fixture.LeagueFixtureId, CalendarDay = fixture.CalendarDay,
 	}
 	if tacticalLab >= 1 then result.Formation = fixture.Formation result.OpponentScouting = OpponentTacticSelector.Scout({Fixture = fixture}) end
 	if tacticalLab >= 2 then result.Strength = fixture.Strength result.Weakness = fixture.Weakness end
@@ -139,6 +141,8 @@ end
 
 local function publicSeason(season: any, tacticalLab: number): any?
 	if type(season) ~= "table" then return nil end
+	local preseason = {}
+	for _, fixture in season.PreseasonFixtures or {} do table.insert(preseason, publicFixture(fixture, tacticalLab)) end
 	local league = {}
 	for _, fixture in season.LeagueFixtures or {} do table.insert(league, publicFixture(fixture, tacticalLab)) end
 	local recovery = {}
@@ -150,8 +154,8 @@ local function publicSeason(season: any, tacticalLab: number): any?
 		ProjectDecision = season.ProjectDecision,
 		ScoutingQualityBonus = season.ScoutingQualityBonus, Points = season.Points, Wins = season.Wins,
 		Draws = season.Draws, Losses = season.Losses, GoalsFor = season.GoalsFor, GoalsAgainst = season.GoalsAgainst,
-		LeagueFixtures = league, RecoveryFixtures = recovery, PromotionFinal = publicFixture(season.PromotionFinal, tacticalLab),
-		CurrentFixtureId = season.CurrentFixtureId, LeagueFixturesCompleted = season.LeagueFixturesCompleted,
+		PreseasonFixtures = preseason, LeagueFixtures = league, RecoveryFixtures = recovery, PromotionFinal = publicFixture(season.PromotionFinal, tacticalLab),
+		CurrentFixtureId = season.CurrentFixtureId, PreseasonFixturesCompleted = season.PreseasonFixturesCompleted, LeagueFixturesCompleted = season.LeagueFixturesCompleted,
 		RecoveryPoints = season.RecoveryPoints, PromotionFinalAttempts = season.PromotionFinalAttempts,
 		Stars = season.Stars, ClaimedStarMilestones = copy(season.ClaimedStarMilestones or {}),
 		PendingProjectUpgrade = copy(season.PendingProjectUpgrade), PendingPromotionChoice = publicChoice(season.PendingPromotionChoice),
@@ -548,6 +552,10 @@ function Service:StartCampaignFixture(player: Player, mode: string): (boolean, s
 	if not matchdayReady then return false, matchdayMessage, matchdayData end
 	local fixture = currentFixture(season)
 	if not fixture then return false, "No Club League fixture is ready.", self:GetCampaignState(player) end
+	local currentDay = math.max(1, math.floor(tonumber(profile.ClubMode.ClubCalendar.CurrentDay) or 1))
+	if tonumber(fixture.CalendarDay) and tonumber(fixture.CalendarDay) ~= currentDay then
+		return false, "The next fixture is scheduled for calendar day " .. tostring(fixture.CalendarDay) .. ".", self:GetCampaignState(player)
+	end
 	return self:_startFixture(player, profile, progress, fixture, mode, false, false)
 end
 
@@ -616,7 +624,7 @@ function Service:_startFixture(player: Player, profile: any, progress: any, fixt
 	if not placement and not mastery then
 		SeasonGenerator.LockModeObjective(fixture, mode, season.Seed)
 		season.ScoutingLocked = true
-		season.Status = season.Status == "Preseason" and "Active" or season.Status
+		if season.Status == "Preseason" and fixture.IsPreseason ~= true then season.Status = "Active" end
 		if fixture.IsPromotionFinal then season.PromotionFinalAttempts = math.min(Config.MaximumPromotionAttempts, (tonumber(season.PromotionFinalAttempts) or 0) + 1) end
 	elseif not fixture.Mode then
 		fixture.Mode = mode
@@ -689,6 +697,7 @@ function Service:BuildPendingRuntime(player: Player, pendingId: string): (boolea
 	else
 		local season = progress.ActiveSeason
 		if not season or season.SeasonId ~= pending.SeasonId then return false, "Club League season changed before launch.", nil end
+		for _, value in season.PreseasonFixtures or {} do if value.FixtureId == pending.FixtureId then fixture = value break end end
 		for _, value in season.LeagueFixtures or {} do if value.FixtureId == pending.FixtureId then fixture = value break end end
 		for _, value in season.RecoveryFixtures or {} do if value.FixtureId == pending.FixtureId then fixture = value break end end
 		if season.PromotionFinal and season.PromotionFinal.FixtureId == pending.FixtureId then fixture = season.PromotionFinal end
@@ -759,6 +768,7 @@ function Service:_fixtureForPending(progress: any, pending: any): (any?, any?)
 	end
 	local season = progress.ActiveSeason
 	if not season or season.SeasonId ~= pending.SeasonId then return nil, season end
+	for _, fixture in season.PreseasonFixtures or {} do if fixture.FixtureId == pending.FixtureId then return fixture, season end end
 	for _, fixture in season.LeagueFixtures or {} do if fixture.FixtureId == pending.FixtureId then return fixture, season end end
 	for _, fixture in season.RecoveryFixtures or {} do if fixture.FixtureId == pending.FixtureId then return fixture, season end end
 	if season.PromotionFinal and season.PromotionFinal.FixtureId == pending.FixtureId then return season.PromotionFinal, season end
@@ -807,7 +817,7 @@ function Service:CommitResult(player: Player, session: any): any?
 	if not rewardOk then return finish(nil) end
 	local dynasty = type(profile.ClubDynasty) == "table" and profile.ClubDynasty or nil
 	local recordsReceiptKey = "club_records:" .. ledgerKey
-	local updateClubRecords = dynasty and type(dynasty.ResultLedger) == "table" and dynasty.ResultLedger[recordsReceiptKey] == nil
+	local updateClubRecords = fixture.IsPreseason ~= true and dynasty and type(dynasty.ResultLedger) == "table" and dynasty.ResultLedger[recordsReceiptKey] == nil
 	if updateClubRecords then dynasty.ResultLedger[recordsReceiptKey] = { CommittedAt = os.time(), Type = "ClubRecords" } end
 	local records = dynasty and dynasty.ClubRecords
 	if updateClubRecords and type(records) == "table" then
@@ -853,7 +863,7 @@ function Service:CommitResult(player: Player, session: any): any?
 	fixture.MatchId = matchId
 	fixture.PlayedAt = os.time()
 	local newlyEarnedStars = {}
-	if not fixture.IsRecovery then
+	if not fixture.IsRecovery and not fixture.IsPreseason then
 		fixture.StarsEarned = fixture.StarsEarned or {}
 		for _, star in stars do
 			if star.Earned and fixture.StarsEarned[star.Id] ~= true then
@@ -872,14 +882,18 @@ function Service:CommitResult(player: Player, session: any): any?
 	if not fixture.IsPromotionFinal then
 		fixture.Played = true
 		ClubMatchdayService.CompleteCurrentSchedule(profile, fixture, result, scoreFor, scoreAgainst)
-		points = leaguePoints(result)
-		if fixture.IsRecovery then season.RecoveryPoints += points else season.Points += points season.LeagueFixturesCompleted += 1 end
-		season.Wins += result == "Win" and 1 or 0
-		season.Draws += result == "Draw" and 1 or 0
-		season.Losses += result == "Loss" and 1 or 0
-		season.GoalsFor += scoreFor
-		season.GoalsAgainst += scoreAgainst
-		if not fixture.IsRecovery and season.LeagueTable then
+		if fixture.IsPreseason then
+			season.PreseasonFixturesCompleted = math.max(0, math.floor(tonumber(season.PreseasonFixturesCompleted) or 0)) + 1
+		else
+			points = leaguePoints(result)
+			if fixture.IsRecovery then season.RecoveryPoints += points else season.Points += points season.LeagueFixturesCompleted += 1 end
+			season.Wins += result == "Win" and 1 or 0
+			season.Draws += result == "Draw" and 1 or 0
+			season.Losses += result == "Loss" and 1 or 0
+			season.GoalsFor += scoreFor
+			season.GoalsAgainst += scoreAgainst
+		end
+		if not fixture.IsPreseason and not fixture.IsRecovery and season.LeagueTable then
 			ClubLeagueTable.CommitMatchday(season.LeagueTable, fixture.Index, season.UserClubId, scoreFor, scoreAgainst)
 			season.LeaguePosition = ClubLeagueTable.Position(season.LeagueTable, season.UserClubId)
 		end
@@ -890,7 +904,7 @@ function Service:CommitResult(player: Player, session: any): any?
 	self:_advanceSeason(player, profile, progress, season, fixture, result)
 	local managementUpdate = ClubManagementService.ApplyPostMatch(profile, result, fixture, breakdown, ledgerKey)
 	local payload = {
-		Title = result == "Win" and "WORLD LEAGUE VICTORY" or result == "Draw" and "WORLD LEAGUE DRAW" or "WORLD LEAGUE DEFEAT",
+		Title = fixture.IsPreseason and (result == "Win" and "PRESEASON VICTORY" or result == "Draw" and "PRESEASON DRAW" or "PRESEASON DEFEAT") or result == "Win" and "WORLD LEAGUE VICTORY" or result == "Draw" and "WORLD LEAGUE DRAW" or "WORLD LEAGUE DEFEAT",
 		CampaignAscension = true, Result = result, Division = (ClubManagementService.Public(profile, nil, 0, fixture).League or {}).Name or Config.GetDivision(season.DivisionId).Name,
 		Opponent = fixture.OpponentTeamName, Home = scoreFor, Away = scoreAgainst, LeaguePoints = points,
 		SeasonPoints = season.Points, Stars = stars, SeasonStars = season.Stars, RewardBreakdown = breakdown,
@@ -982,7 +996,9 @@ function Service:_grantProjectMatchXP(profile: any, season: any, fixture: any, p
 end
 
 function Service:_advanceSeason(player: Player, profile: any, progress: any, season: any, fixture: any, result: string)
-	if fixture.IsPromotionFinal then
+	if fixture.IsPreseason then
+		if (tonumber(season.PreseasonFixturesCompleted) or 0) >= #(season.PreseasonFixtures or {}) then season.Status = "Active" end
+	elseif fixture.IsPromotionFinal then
 		if result == "Win" then
 			season.Status = "Promoted"
 			season.Promoted = true

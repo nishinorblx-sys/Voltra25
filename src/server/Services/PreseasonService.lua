@@ -1,5 +1,8 @@
 --!strict
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Calendar = require(ReplicatedStorage.VTR.Shared.ClubSeasonCalendar)
+
 local Service = {}
 
 local TOURNAMENTS = {
@@ -25,7 +28,7 @@ function Service.Select(profile: any, tournamentId: string): (boolean, string)
 	preseason.Fixtures = {}
 	for index = 1, 3 do
 		local opponent = OPPONENTS[index]
-		table.insert(preseason.Fixtures, { FixtureId = "preseason:" .. tournamentId .. ":" .. tostring(index), Day = 7 + (index - 1) * 3, Opponent = opponent.Name, TacticLabel = opponent.TacticLabel, StarPlayerName = opponent.StarPlayerName, ScoutSummary = opponent.ScoutSummary, Played = false, Result = "" })
+		table.insert(preseason.Fixtures, { FixtureId = "preseason:" .. tournamentId .. ":" .. tostring(index), Day = Calendar.PreseasonDay(index), Opponent = opponent.Name, TacticLabel = opponent.TacticLabel, StarPlayerName = opponent.StarPlayerName, ScoutSummary = opponent.ScoutSummary, Played = false, Result = "" })
 	end
 	return true, definition.Name .. " selected."
 end

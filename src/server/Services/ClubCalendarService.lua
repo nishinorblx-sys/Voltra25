@@ -169,6 +169,13 @@ local function events(profile: any, day: number): any
 	local preseason = profile.ClubMode.Preseason
 	for _, fixture in preseason.Fixtures or {} do if fixture.Day == day then table.insert(result, { EventId = fixture.FixtureId, Kind = "Fixture", Title = preseason.TournamentId ~= "" and "PRESEASON MATCH" or "PRESEASON FIXTURE", Opponent = fixture.Opponent, Meaningful = true, Played = fixture.Played }) end end
 	if day == 7 and #preseason.Fixtures == 0 then table.insert(result, { EventId = "preseason:pending:1", Kind = "Fixture", Title = "FIRST PRESEASON MATCH", Opponent = "RIVAL REVEAL PENDING", Meaningful = true, Played = false }) end
+	local progress = type(profile.CampaignProgress) == "table" and profile.CampaignProgress or {}
+	local season = type(progress.ActiveSeason) == "table" and progress.ActiveSeason or {}
+	for _, fixture in type(season.LeagueFixtures) == "table" and season.LeagueFixtures or {} do
+		if tonumber(fixture.CalendarDay) == day then
+			table.insert(result, { EventId = fixture.FixtureId, Kind = "Fixture", Title = "LEAGUE MATCHDAY " .. tostring(fixture.Index or ""), Opponent = fixture.OpponentTeamName, Meaningful = true, Played = fixture.Played, Competition = "League" })
+		end
+	end
 	for _, assignment in profile.ClubMode.ScoutAssignments do if assignment.ReturnDay == day then table.insert(result, { EventId = assignment.AssignmentId, Kind = "ScoutReturn", Title = assignment.ScoutName .. " report returns", Meaningful = true }) end end
 	if day == 1 or (day - 1) % 30 == 0 then table.insert(result, { EventId = "academy:" .. tostring(day), Kind = "AcademyReport", Title = "Monthly Academy Report", Meaningful = true }) end
 	if day % 7 == 2 then table.insert(result, { EventId = "training:" .. tostring(day), Kind = "Training", Title = "First-team training", Meaningful = false }) end

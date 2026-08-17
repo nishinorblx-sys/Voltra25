@@ -3,6 +3,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.VTR.Shared.CampaignAscensionConfig)
 local ClubLeagueTable = require(ReplicatedStorage.VTR.Shared.ClubLeagueTable)
+local Calendar = require(ReplicatedStorage.VTR.Shared.ClubSeasonCalendar)
 local TeamDatabase = require(script.Parent.Parent.Data.TeamDatabase)
 
 local Generator = {}
@@ -121,6 +122,7 @@ local function fixtureFrom(team: any, identity: any, objective: any, seasonId: s
 		ObjectiveMetric = objective.Metric,
 		ObjectiveTarget = objective.Target,
 		IsPlacement = kind == "placement",
+		IsPreseason = kind == "preseason",
 		IsRecovery = kind == "recovery",
 		IsPromotionFinal = kind == "final",
 		Played = false,
@@ -163,6 +165,7 @@ end
 function Generator.CreateSeason(userId: number, divisionIndex: number, seasonNumber: number, ownTeamId: string?, ownOverall: number?, ownClubName: string?, worldLeagueId: string?): any?
 	local division = Config.GetDivision(divisionIndex)
 	if not division then return nil end
+	worldLeagueId = worldLeagueId or "england"
 	local seasonId = string.format("asc_%d_%s_%d", userId, division.Id, seasonNumber)
 	local seed = Generator.Seed(userId, seasonId, division.Id)
 	local random = Random.new(seed)
@@ -191,9 +194,31 @@ function Generator.CreateSeason(userId: number, divisionIndex: number, seasonNum
 		local identity = pickIdentity(random, usedIdentities, false)
 		local objective = objectiveFor(random, identity, nil)
 		local fixture = fixtureFrom(team, identity, objective, seasonId, division, index, "league")
+		fixture.CalendarDay = Calendar.LeagueDay(index)
 		fixture.LeagueFixtureId = scheduled.FixtureId
 		fixture.IsHome = scheduled.HomeClubId == userClubId
 		table.insert(fixtures, fixture)
+	end
+	local preseasonExcluded = {}
+	for teamId in usedTeams do preseasonExcluded[teamId] = true end
+	local preseasonPool = candidatePool(division, ownTeamId, false, preseasonExcluded)
+	local selectedLeague = WORLD_COUNTRIES[string.lower(tostring(worldLeagueId or ""))]
+	if selectedLeague then
+		local crossBorder = {}
+		for _, team in preseasonPool do
+			if not string.find(string.lower(tostring(team.country or "")), selectedLeague, 1, true) then table.insert(crossBorder, team) end
+		end
+		if #crossBorder >= #Calendar.PreseasonDays then preseasonPool = crossBorder end
+	end
+	local preseasonTeams = chooseTeams(random, preseasonPool, #Calendar.PreseasonDays)
+	if #preseasonTeams ~= #Calendar.PreseasonDays then return nil end
+	local preseasonFixtures, preseasonIdentities = {}, {}
+	for index, team in preseasonTeams do
+		local identity = pickIdentity(random, preseasonIdentities, false)
+		local fixture = fixtureFrom(team, identity, objectiveFor(random, identity, nil), seasonId, division, index, "preseason")
+		fixture.CalendarDay = Calendar.PreseasonDay(index)
+		fixture.IsHome = index ~= 2
+		table.insert(preseasonFixtures, fixture)
 	end
 	local finalPool = candidatePool(division, ownTeamId, true, usedTeams)
 	if #finalPool == 0 then finalPool = candidatePool(division, ownTeamId, false, usedTeams) end
@@ -203,12 +228,12 @@ function Generator.CreateSeason(userId: number, divisionIndex: number, seasonNum
 	local finalObjective = objectiveFor(random, finalIdentity, nil)
 	local final = fixtureFrom(finalTeam, finalIdentity, finalObjective, seasonId, division, 8, "final")
 	return {
-		SeasonId = seasonId, Seed = seed, DivisionId = division.Id, DivisionIndex = division.Index, SeasonNumber = seasonNumber, WorldLeagueId = worldLeagueId or "england",
+		SeasonId = seasonId, Seed = seed, DivisionId = division.Id, DivisionIndex = division.Index, SeasonNumber = seasonNumber, WorldLeagueId = worldLeagueId,
 		Status = "Preseason", StartedAt = os.time(), UpdatedAt = os.time(), ScoutingFocus = nil, ScoutingLocked = false,
 		ScoutingQualityBonus = 0, ScoutingRerollsUsed = 0, Points = 0, Wins = 0, Draws = 0, Losses = 0,
-		GoalsFor = 0, GoalsAgainst = 0, LeagueFixtures = fixtures, RecoveryFixtures = {}, PromotionFinal = final,
+		GoalsFor = 0, GoalsAgainst = 0, PreseasonFixtures = preseasonFixtures, LeagueFixtures = fixtures, RecoveryFixtures = {}, PromotionFinal = final,
 		UserClubId = userClubId, LeagueTable = leagueTable, LeaguePosition = 1, RivalClubId = chosen[(seed % #chosen) + 1].teamId,
-		CurrentFixtureId = fixtures[1].FixtureId, LeagueFixturesCompleted = 0, RecoveryPoints = 0, PromotionFinalAttempts = 0,
+		CurrentFixtureId = preseasonFixtures[1].FixtureId, PreseasonFixturesCompleted = 0, LeagueFixturesCompleted = 0, RecoveryPoints = 0, PromotionFinalAttempts = 0,
 		Stars = 0, ClaimedStarMilestones = {}, PendingProjectUpgrade = nil, PendingPromotionChoice = nil, RewardLedger = {},
 		ProjectDecision = nil,
 		CompletedAt = 0, Promoted = false, PerfectSeason = false, ManagerMatches = 0, ManualMatches = 0,

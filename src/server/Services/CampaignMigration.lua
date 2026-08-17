@@ -3,7 +3,9 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.VTR.Shared.CampaignAscensionConfig)
 local ClubLeagueTable = require(ReplicatedStorage.VTR.Shared.ClubLeagueTable)
+local Calendar = require(ReplicatedStorage.VTR.Shared.ClubSeasonCalendar)
 local LegacyConfig = require(ReplicatedStorage.VTR.Shared.VTRLiteConfig)
+local TeamDatabase = require(script.Parent.Parent.Data.TeamDatabase)
 
 local CampaignMigration = {}
 
@@ -85,6 +87,57 @@ local function normalizeLeagueTable(profile: any, progress: any): boolean
 	return true
 end
 
+local function normalizeSeasonCalendar(profile: any, progress: any): boolean
+	local season = type(progress.ActiveSeason) == "table" and progress.ActiveSeason or nil
+	if not season then return false end
+	local changed = false
+	for index, fixture in season.LeagueFixtures or {} do
+		if tonumber(fixture.CalendarDay) ~= Calendar.LeagueDay(index) then fixture.CalendarDay = Calendar.LeagueDay(index) changed = true end
+	end
+	if type(season.PreseasonFixtures) ~= "table" or #season.PreseasonFixtures ~= #Calendar.PreseasonDays then
+		local selected = string.lower(tostring(season.WorldLeagueId or profile.ClubMode and profile.ClubMode.LeagueSelection and profile.ClubMode.LeagueSelection.LeagueId or ""))
+		local candidates = {}
+		for _, team in TeamDatabase.Teams do
+			local country = string.lower(tostring(team.country or ""))
+			local roster = TeamDatabase.GetRoster(team.teamId)
+			if team.teamId ~= season.UserClubId and (selected == "" or not string.find(country, selected, 1, true)) and roster and #(roster.StartingXI or {}) >= 11 then table.insert(candidates, team) end
+		end
+		table.sort(candidates, function(a, b) return tostring(a.teamId) < tostring(b.teamId) end)
+		if #candidates >= #Calendar.PreseasonDays and #(season.LeagueFixtures or {}) > 0 then
+			season.PreseasonFixtures = {}
+			local preseasonAlreadyPassed = season.Status ~= "Preseason" or (tonumber(season.LeagueFixturesCompleted) or 0) > 0
+			local offset = (tonumber(season.Seed) or 1) % #candidates
+			for index = 1, #Calendar.PreseasonDays do
+				local source = season.LeagueFixtures[((index - 1) % #season.LeagueFixtures) + 1]
+				local fixture = copy(source)
+				local team = candidates[((offset + index - 1) % #candidates) + 1]
+				local star = team.starPlayers and team.starPlayers[1]
+				fixture.FixtureId = string.format("%s:preseason:%02d", tostring(season.SeasonId), index)
+				fixture.Index = index fixture.OpponentTeamId = team.teamId fixture.OpponentTeamName = team.teamName fixture.OpponentOverall = team.overall
+				fixture.OpponentCountry = team.country fixture.OpponentLeague = team.league fixture.Formation = team.formation or fixture.Formation
+				fixture.StarPlayerId = star and star.playerId or "" fixture.StarPlayerName = star and star.displayName or "UNKNOWN"
+				fixture.CalendarDay = Calendar.PreseasonDay(index) fixture.IsPreseason = true fixture.IsRecovery = false fixture.IsPromotionFinal = false
+				fixture.LeagueFixtureId = nil fixture.Played = preseasonAlreadyPassed fixture.Result = preseasonAlreadyPassed and "Migrated" or nil fixture.HomeScore = 0 fixture.AwayScore = 0 fixture.MatchId = nil fixture.PlayedAt = 0 fixture.RewardGranted = preseasonAlreadyPassed fixture.StarsEarned = {}
+				table.insert(season.PreseasonFixtures, fixture)
+			end
+			season.PreseasonFixturesCompleted = preseasonAlreadyPassed and #Calendar.PreseasonDays or 0
+			if season.Status == "Preseason" then season.CurrentFixtureId = season.PreseasonFixtures[1].FixtureId end
+			changed = true
+		end
+	end
+	local preseason = profile.ClubMode and profile.ClubMode.Preseason
+	if type(preseason) == "table" and type(preseason.Fixtures) == "table" then
+		for index, scheduled in preseason.Fixtures do
+			local fixture = season.PreseasonFixtures and season.PreseasonFixtures[index]
+			if fixture then
+				scheduled.Day = fixture.CalendarDay scheduled.Opponent = fixture.OpponentTeamName scheduled.OpponentTeamId = fixture.OpponentTeamId scheduled.CampaignFixtureId = fixture.FixtureId
+				if fixture.Played == true then scheduled.Played = true scheduled.Result = scheduled.Result ~= "" and scheduled.Result or "Migrated" end
+			end
+		end
+	end
+	return changed
+end
+
 function CampaignMigration.Normalize(profile: any, timestamp: number?): (any, boolean)
 	local changed = false
 	local original = type(profile.CampaignProgress) == "table" and profile.CampaignProgress or {}
@@ -138,6 +191,7 @@ function CampaignMigration.Normalize(profile: any, timestamp: number?): (any, bo
 		end
 	end
 	changed = normalizeLeagueTable(profile, progress) or changed
+	changed = normalizeSeasonCalendar(profile, progress) or changed
 	local activeMastery = progress.Mastery and progress.Mastery.Active
 	if type(activeMastery) == "table" then
 		if type(activeMastery.Formations) ~= "table" then activeMastery.Formations = {} changed = true end

@@ -66,6 +66,13 @@ local function currentSchedule(profile: any): any?
 	for _, scheduled in type(preseason.Fixtures) == "table" and preseason.Fixtures or {} do
 		if tonumber(scheduled.Day) == day and scheduled.Played ~= true then return scheduled end
 	end
+	local progress = type(profile.CampaignProgress) == "table" and profile.CampaignProgress or {}
+	local season = type(progress.ActiveSeason) == "table" and progress.ActiveSeason or {}
+	for _, collection in { season.PreseasonFixtures, season.LeagueFixtures } do
+		for _, scheduled in type(collection) == "table" and collection or {} do
+			if tonumber(scheduled.CalendarDay) == day and scheduled.Played ~= true then return scheduled end
+		end
+	end
 	if day == 7 and #(type(preseason.Fixtures) == "table" and preseason.Fixtures or {}) == 0 then
 		return { FixtureId = "preseason:pending:1", Day = day, Played = false }
 	end
@@ -85,7 +92,7 @@ function Service.Public(profile: any, roster: any?, fixture: any?): any?
 		RevealKey = tostring(day) .. ":" .. tostring(fixture.FixtureId or scheduled.FixtureId or "fixture"),
 		FixtureId = tostring(fixture.FixtureId or ""),
 		CalendarFixtureId = tostring(scheduled.FixtureId or ""),
-		Competition = fixture.IsPromotionFinal and "PROMOTION FINAL" or fixture.IsRecovery and "RECOVERY MATCH" or "CLUB LEAGUE",
+		Competition = fixture.IsPreseason and "PRESEASON FRIENDLY" or fixture.IsPromotionFinal and "PROMOTION FINAL" or fixture.IsRecovery and "RECOVERY MATCH" or "CLUB LEAGUE",
 		IsHome = fixture.IsHome ~= false,
 		Home = publicTeam(roster.Team, roster.Formation, roster.StartingXI),
 		Away = publicTeam(opponent.Team, opponent.Formation, opponent.StartingXI),
@@ -98,8 +105,9 @@ function Service.SyncCalendarSchedule(profile: any, season: any): number
 	if type(preseason) ~= "table" or type(preseason.Fixtures) ~= "table" then return 0 end
 	local synced = 0
 	for index, scheduled in preseason.Fixtures do
-		local fixture = season.LeagueFixtures and season.LeagueFixtures[index]
+		local fixture = season.PreseasonFixtures and season.PreseasonFixtures[index]
 		if not fixture then break end
+		scheduled.Day = fixture.CalendarDay or scheduled.Day
 		scheduled.Opponent = fixture.OpponentTeamName
 		scheduled.OpponentTeamId = fixture.OpponentTeamId
 		scheduled.OpponentOverall = fixture.OpponentOverall
@@ -114,7 +122,14 @@ end
 
 function Service.CompleteCurrentSchedule(profile: any, fixture: any, result: string, homeScore: number, awayScore: number): boolean
 	if type(profile) ~= "table" or type(fixture) ~= "table" then return false end
-	local scheduled = currentSchedule(profile)
+	local clubMode = type(profile.ClubMode) == "table" and profile.ClubMode or {}
+	local calendar = type(clubMode.ClubCalendar) == "table" and clubMode.ClubCalendar or {}
+	local day = math.max(1, math.floor(tonumber(calendar.CurrentDay) or 1))
+	local scheduled = nil
+	for _, candidate in clubMode.Preseason and clubMode.Preseason.Fixtures or {} do
+		if tonumber(candidate.Day) == day and (candidate.CampaignFixtureId == nil or candidate.CampaignFixtureId == fixture.FixtureId) then scheduled = candidate break end
+	end
+	if not scheduled and tonumber(fixture.CalendarDay) == day then scheduled = fixture end
 	if not scheduled then return false end
 	scheduled.Played = true
 	scheduled.Result = result

@@ -311,9 +311,15 @@ function Tests.Run(): any
 		expectEqual(fixtureSignature(first), fixtureSignature(second), "Stable schedule")
 		expect(first.Seed ~= other.Seed, "Different users share a seed")
 		expectEqual(#first.LeagueFixtures, Config.LeagueFixtureCount, "League fixture count")
+		expectEqual(#first.PreseasonFixtures, 3, "Preseason fixture count")
+		for index, fixture in first.PreseasonFixtures do
+			expect(fixture.IsPreseason == true and fixture.CalendarDay == ({ 7, 10, 13 })[index], "Preseason fixture is outside the saved calendar")
+			expect(not string.find(string.lower(tostring(fixture.OpponentCountry)), string.lower(tostring(first.WorldLeagueId)), 1, true), "Preseason opponent came from the selected domestic league")
+		end
 		local seen = {}
-		for _, fixture in first.LeagueFixtures do
+		for index, fixture in first.LeagueFixtures do
 			expect(not seen[fixture.OpponentTeamId], "Duplicate league opponent")
+			expect(fixture.IsPreseason ~= true and fixture.CalendarDay == 16 + (index - 1) * 7, "League fixture is not on the weekly post-preseason calendar")
 			expect(fixture.OpponentTeamId ~= own, "Own team selected")
 			expect(TeamDatabase.GetRoster(fixture.OpponentTeamId) ~= nil, "Invalid opponent roster")
 			expect(Config.Objectives[fixture.ObjectiveId].Modes.Manual == true, "Incompatible manual objective")
@@ -323,6 +329,21 @@ function Tests.Run(): any
 		expectEqual(Config.GetDivision("national_division").MatchLength, 5, "Division 4 match length")
 		Generator.LockModeObjective(first.LeagueFixtures[1], "Manage", first.Seed)
 		expect(Config.Objectives[first.LeagueFixtures[1].ObjectiveId].Modes.Manage == true, "Incompatible manager objective")
+	end)
+
+	test("preseason results advance the tour without changing league standings", function()
+		local context = mockCommit("Win", function(profile, season, _fixture)
+			season.Status = "Preseason"
+			local friendly = season.PreseasonFixtures[1]
+			friendly.Mode = "Manual"
+			profile.CampaignProgress.PendingMatch.FixtureId = friendly.FixtureId
+			profile.CampaignProgress.PendingMatch.SetupSnapshot.OpponentTeamId = friendly.OpponentTeamId
+		end)
+		local payload = context.Service:CommitResult(context.Player :: any, context.Session)
+		expect(payload ~= nil and payload.LeaguePoints == 0, "Preseason result was not committed as a friendly")
+		expect(context.Season.PreseasonFixturesCompleted == 1 and context.Season.LeagueFixturesCompleted == 0 and context.Season.Points == 0, "Preseason result advanced league progress")
+		expect(context.Season.Status == "Preseason", "The domestic league opened before all three friendlies were completed")
+		for _, row in context.Season.LeagueTable.Rows do expect(row.Played == 0 and row.Points == 0, "Preseason result changed the league table") end
 	end)
 
 	test("key moments and decisive playoffs build real runtime setup", function()

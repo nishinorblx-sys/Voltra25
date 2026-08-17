@@ -148,7 +148,7 @@ end
 
 local function activeFixture(season: any): any?
 	if type(season) ~= "table" then return nil end
-	local fixtures = season.Status == "Recovery" and season.RecoveryFixtures or season.LeagueFixtures
+	local fixtures = season.Status == "Preseason" and season.PreseasonFixtures or season.Status == "Recovery" and season.RecoveryFixtures or season.LeagueFixtures
 	if type(fixtures) == "table" then
 		for _, fixture in fixtures do
 			if fixture and fixture.Played ~= true then return fixture end

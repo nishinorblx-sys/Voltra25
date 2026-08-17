@@ -469,7 +469,8 @@ function Service.ApplyPostMatch(profile: any, result: string, fixture: any, rewa
 			for index = #individual.Active, 1, -1 do local booster = individual.Active[index] booster.MatchesRemaining = math.max(0, (tonumber(booster.MatchesRemaining) or 1) - 1) if booster.MatchesRemaining <= 0 then table.remove(individual.Active, index) end end
 		end
 	end
-	management.Matchweek += 1
+	local isPreseason = fixture and fixture.IsPreseason == true
+	if not isPreseason then management.Matchweek += 1 end
 	management.TrainingActions = management.MaximumTrainingActions
 	management.TacticalFamiliarity = math.max(45, management.TacticalFamiliarity - 2)
 	management.ChemistryBoostFixtures = math.max(0, management.ChemistryBoostFixtures - 1)
@@ -490,10 +491,11 @@ function Service.ApplyPostMatch(profile: any, result: string, fixture: any, rewa
 	management.Finance.CompetitionRewards = (tonumber(management.Finance.CompetitionRewards) or 0) + competition
 	management.Finance.TrophyRewards = (tonumber(management.Finance.TrophyRewards) or 0) + trophy
 	management.Finance.PrizeMoney = (tonumber(management.Finance.PrizeMoney) or 0) + competition + trophy
-	if management.Matchweek % 3 == 0 then management.Utilities.fitness_recovery = (tonumber(management.Utilities.fitness_recovery) or 0) + 1 end
-	local story = { Id = HttpService:GenerateGUID(false), Category = "CLUB NEWS", Headline = result == "Win" and "YOUR CLUB CONTINUE THEIR RISE" or result == "Draw" and "POINTS SHARED ON MATCHDAY" or "CLUB REGROUP AFTER DEFEAT", Body = tostring(fixture and fixture.OpponentTeamName or "The opposition") .. "  /  Matchweek " .. tostring(management.Matchweek - 1), CreatedAt = os.time() }
+	if not isPreseason and management.Matchweek % 3 == 0 then management.Utilities.fitness_recovery = (tonumber(management.Utilities.fitness_recovery) or 0) + 1 end
+	local matchNumber = isPreseason and tonumber(fixture.Index) or management.Matchweek - 1
+	local story = { Id = HttpService:GenerateGUID(false), Category = isPreseason and "PRESEASON NEWS" or "CLUB NEWS", Headline = isPreseason and (result == "Win" and "CLUB BUILD MOMENTUM IN PRESEASON" or result == "Draw" and "PRESEASON FRIENDLY ENDS LEVEL" or "CLUB CONTINUE PRESEASON WORK") or result == "Win" and "YOUR CLUB CONTINUE THEIR RISE" or result == "Draw" and "POINTS SHARED ON MATCHDAY" or "CLUB REGROUP AFTER DEFEAT", Body = tostring(fixture and fixture.OpponentTeamName or "The opposition") .. "  /  " .. (isPreseason and "Friendly " or "Matchweek ") .. tostring(matchNumber), CreatedAt = os.time() }
 	table.insert(management.News, 1, story)
-	local postMatch = { Result = result, Opponent = fixture and fixture.OpponentTeamName, Matchweek = management.Matchweek - 1, Income = income, PlayerUpdates = updates, TableMovement = nil }
+	local postMatch = { Result = result, Opponent = fixture and fixture.OpponentTeamName, OpponentTeamId = fixture and fixture.OpponentTeamId, Matchweek = matchNumber, Competition = isPreseason and "PRESEASON FRIENDLY" or "CLUB LEAGUE", Income = income, PlayerUpdates = updates, TableMovement = nil }
 	management.PostMatch = postMatch
 	management.ResultLedger[ledgerKey] = copy(postMatch)
 	return postMatch

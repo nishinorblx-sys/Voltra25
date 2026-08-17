@@ -252,7 +252,7 @@ function Tests.Run(): any
 			counts[story.Scope] += 1
 			if story.Scope == "Club" then expect(not string.find(string.upper(story.Headline .. " " .. story.Detail), "INJUR", 1, true), "Club News fabricated an injury") end
 		end
-		expect(#stories >= 10, "World News contains fewer than ten stories")
+		expect(#stories >= 8, "World News contains fewer than eight factual setup-day stories")
 		local voteId=stories[1].StableId;expect(News.Upvote(value,voteId),"Article upvote failed");local upvoted=News.Public(value)[1];expect(upvoted.StableId==voteId and upvoted.HasUpvoted==true and upvoted.Upvotes==1,"Article upvote did not persist");expect(News.Upvote(value,voteId)and News.Public(value)[1].Upvotes==1,"Article upvote was counted twice")
 		expect(counts.Club >= 5 and counts.Club <= 15 and counts.Nation > 0 and counts.Global > 0, "World News desks did not publish the required daily mix")
 		local secondRead = News.Public(value)
@@ -273,11 +273,35 @@ function Tests.Run(): any
 		local countryCount, resultCountries = 0, {}
 		for country in simulation.Leagues do countryCount += 1 resultCountries[country] = false end
 		expect(countryCount == #TeamDatabase.GetCountries(), "Not every supported national league is being simulated")
-		for _, result in simulation.Results do resultCountries[result.Country] = true end
-		for country, simulated in resultCountries do expect(simulated, country .. " has no persisted simulated results") end
+		expect(#simulation.Results == 0, "League or friendly results were generated during the six setup days")
+		expect(type(simulation.Fixtures) == "table" and #simulation.Fixtures > 0 and simulation.ScheduledSeasons["1"] == true, "The annual world fixture calendar was not persisted")
+		local scheduledByCountry = {}
+		for _, fixture in simulation.Fixtures do
+			local countsForCountry = scheduledByCountry[fixture.Country] or { Preseason = 0, League = 0 }
+			scheduledByCountry[fixture.Country] = countsForCountry
+			countsForCountry[fixture.Competition] = countsForCountry[fixture.Competition] + 1
+		end
+		for country in simulation.Leagues do expect(scheduledByCountry[country].Preseason == 3 and scheduledByCountry[country].League == 18, country .. " does not have a complete annual season calendar") end
 		expect(#simulation.Transfers > 0 and simulation.Transfers[1].OpenedDay == 3, "The cross-league transaction simulation did not advance with the calendar")
+		for _, story in value.ClubMode.WorldNews do expect(not (story.Day == 3 and story.PreviewKind == "Match" and story.Scope ~= "Club"), "A world fixture article appeared before preseason started") end
+
+		News.Generate(value, 7)
+		local preseasonResults = 0
+		for _, result in simulation.Results do
+			if result.Day == 7 then
+				preseasonResults += 1
+				expect(result.SeasonPhase == "Preseason" and result.Competition == "Preseason", "Day seven generated a domestic league result")
+				expect(result.HomeCountry ~= result.AwayCountry, "A preseason fixture paired two clubs from the same domestic league")
+			end
+		end
+		expect(preseasonResults > 0, "The first scheduled preseason round did not run")
+		for _, league in simulation.Leagues do for _, team in league.Teams do expect(team.Played == 0 and team.Points == 0, "A preseason result changed domestic standings") end end
+
+		News.Generate(value, 16)
+		for _, result in simulation.Results do if result.Day == 16 and result.Competition == "League" then resultCountries[result.Country] = true end end
+		for country, simulated in resultCountries do expect(simulated, country .. " has no result on the scheduled league-opening date") end
 		for _, story in value.ClubMode.WorldNews do
-			if story.Day == 3 and (story.TypeId:find("league_result",1,true)or story.TypeId:find("major_result",1,true)or story.TypeId:find("high_stakes_fixture",1,true))then
+			if story.Day == 16 and (story.TypeId:find("league_result",1,true)or story.TypeId:find("major_result",1,true)or story.TypeId:find("high_stakes_fixture",1,true))then
 				local graphic=story.GraphicData;local validVariant=graphic and(graphic.DesignVariant=="CrestClash"or graphic.DesignVariant=="SquadSplit"or graphic.DesignVariant=="StarDuel")
 				expect(story.PreviewKind=="Match"and type(graphic)=="table"and type(graphic.Home)=="table"and type(graphic.Away)=="table","A fixture report still uses a player Viewport instead of a designed matchup graphic")
 				expect(validVariant and type(graphic.HomePlayers)=="table"and #graphic.HomePlayers>0 and type(graphic.AwayPlayers)=="table"and #graphic.AwayPlayers>0 and tostring(graphic.HomeStar)~=""and tostring(graphic.AwayStar)~="","A fixture poster is missing its deterministic design family or real featured-player data")
@@ -286,15 +310,15 @@ function Tests.Run(): any
 			if story.Day == 3 and story.PreviewKind=="Transfer"then expect(type(story.GraphicData)=="table"and story.GraphicData.From and story.GraphicData.To and story.GraphicData.FeeLabel,"Transfer report is missing its designed club-to-club graphic data")end
 		end
 		local legacyStory=nil
-		for _,story in value.ClubMode.WorldNews do if story.Day==3 and story.PreviewKind=="Match"and story.Scope~="Club"then legacyStory=story break end end
+		for _,story in value.ClubMode.WorldNews do if story.Day==16 and story.PreviewKind=="Match"and story.Scope~="Club"then legacyStory=story break end end
 		expect(legacyStory~=nil,"No fixture was available for the saved-logo migration check")
 		legacyStory.GraphicData.Home.BadgeIdentity={PrimaryColor="B7FF1A",SecondaryColor="050505",AccentColor="D9D9D9",BadgeShape="Shield",BadgeSymbol="Football"}
-		News.Generate(value,3)
+		News.Generate(value,16)
 		expect(tonumber(legacyStory.GraphicData.Home.BadgeIdentity.LogoVersion)==TeamLogoGenerator.Version and tostring(legacyStory.GraphicData.Home.BadgeIdentity.BadgeText)~="","Existing fixture story retained its old generic badge instead of migrating to the team logo")
 
-		News.Generate(value,12)
+		News.Generate(value,79)
 		local showcase=nil
-		for _,story in value.ClubMode.WorldNews do if story.Day==12 and story.PreviewKind=="PlayerShowcase"then showcase=story break end end
+		for _,story in value.ClubMode.WorldNews do if story.Day==79 and story.PreviewKind=="PlayerShowcase"then showcase=story break end end
 		expect(showcase~=nil and showcase.Player and showcase.PlayerStats,"World simulation did not publish an earned player showcase")
 		local playerStats=showcase.PlayerStats
 		local qualified=(tonumber(playerStats.Goals)or 0)>=2 or(tonumber(playerStats.Assists)or 0)>=2 or(tonumber(playerStats.AverageRating)or 0)>=8.2 or(tonumber(playerStats.CurrentStreak)or 0)>=2
@@ -390,7 +414,7 @@ function Tests.Run(): any
 	test("preseason has exactly three matches and capped modest rewards", function()
 		local value = profile()
 		expect(Preseason.Select(value, "elite"), "Preseason selection failed")
-		expect(#value.ClubMode.Preseason.Fixtures == 3 and value.ClubMode.Preseason.Fixtures[1].Day >= 7, "Preseason fixture structure is invalid")
+		expect(#value.ClubMode.Preseason.Fixtures == 3 and value.ClubMode.Preseason.Fixtures[1].Day == 7 and value.ClubMode.Preseason.Fixtures[2].Day == 10 and value.ClubMode.Preseason.Fixtures[3].Day == 13, "Preseason fixture structure is invalid")
 		local firstFixture = value.ClubMode.Preseason.Fixtures[1]
 		expect(tostring(firstFixture.Opponent or "") ~= "" and tostring(firstFixture.TacticLabel or "") ~= "" and tostring(firstFixture.StarPlayerName or "") ~= "" and tostring(firstFixture.ScoutSummary or "") ~= "", "Preseason opponent intelligence is incomplete")
 		for _, fixture in value.ClubMode.Preseason.Fixtures do fixture.Played = true end
@@ -408,8 +432,8 @@ function Tests.Run(): any
 		value.ClubMode.ClubCalendar.SelectedDay = 7
 		local home = TeamDatabase.GetRoster(TeamDatabase.Teams[1].teamId)
 		local awayTeam = TeamDatabase.Teams[2]
-		local fixture = { FixtureId = "campaign:test:01", OpponentTeamId = awayTeam.teamId, OpponentTeamName = awayTeam.teamName, OpponentOverall = awayTeam.overall, TacticLabel = "Controlled press", StarPlayerName = "TEST STAR", Strength = "central overloads", Weakness = "space behind the fullbacks", IsHome = true }
-		expect(Matchday.SyncCalendarSchedule(value, { LeagueFixtures = { fixture } }) == 1 and value.ClubMode.Preseason.Fixtures[1].Opponent == awayTeam.teamName, "Calendar schedule did not sync to the real campaign opponent")
+		local fixture = { FixtureId = "campaign:test:01", OpponentTeamId = awayTeam.teamId, OpponentTeamName = awayTeam.teamName, OpponentOverall = awayTeam.overall, TacticLabel = "Controlled press", StarPlayerName = "TEST STAR", Strength = "central overloads", Weakness = "space behind the fullbacks", IsHome = true, IsPreseason = true, CalendarDay = 7 }
+		expect(Matchday.SyncCalendarSchedule(value, { PreseasonFixtures = { fixture } }) == 1 and value.ClubMode.Preseason.Fixtures[1].Opponent == awayTeam.teamName, "Calendar schedule did not sync to the real campaign opponent")
 		local public = Matchday.Public(value, home, fixture)
 		expect(public and public.Active == true and public.Day == 7, "Scheduled fixture did not become an active matchday")
 		expect(#public.Home.StartingXI == 11 and #public.Away.StartingXI == 11, "Matchday did not expose both exact starting elevens")
