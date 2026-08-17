@@ -251,6 +251,18 @@ function Tests.Run(): any
 		for _, result in simulation.Results do resultCountries[result.Country] = true end
 		for country, simulated in resultCountries do expect(simulated, country .. " has no persisted simulated results") end
 		expect(#simulation.Transfers > 0 and simulation.Transfers[1].OpenedDay == 3, "The cross-league transaction simulation did not advance with the calendar")
+		for _, story in value.ClubMode.WorldNews do
+			if story.Day == 3 and (story.TypeId:find("league_result",1,true)or story.TypeId:find("major_result",1,true)or story.TypeId:find("high_stakes_fixture",1,true))then expect(story.PreviewKind=="Match"and type(story.GraphicData)=="table"and type(story.GraphicData.Home)=="table"and type(story.GraphicData.Away)=="table","A fixture report still uses a player Viewport instead of a designed matchup graphic")end
+			if story.Day == 3 and story.PreviewKind=="Transfer"then expect(type(story.GraphicData)=="table"and story.GraphicData.From and story.GraphicData.To and story.GraphicData.FeeLabel,"Transfer report is missing its designed club-to-club graphic data")end
+		end
+
+		News.Generate(value,12)
+		local showcase=nil
+		for _,story in value.ClubMode.WorldNews do if story.Day==12 and story.PreviewKind=="PlayerShowcase"then showcase=story break end end
+		expect(showcase~=nil and showcase.Player and showcase.PlayerStats,"World simulation did not publish an earned player showcase")
+		local playerStats=showcase.PlayerStats
+		local qualified=(tonumber(playerStats.Goals)or 0)>=2 or(tonumber(playerStats.Assists)or 0)>=2 or(tonumber(playerStats.AverageRating)or 0)>=8.2 or(tonumber(playerStats.CurrentStreak)or 0)>=2
+		expect(qualified and(tonumber(playerStats.Appearances)or 0)>=1 and tonumber(playerStats.Season)~=nil,"Player showcase was awarded without good current-season statistics or a genuine form streak")
 	end)
 
 	test("every preparation task has a briefing and valid destination", function()

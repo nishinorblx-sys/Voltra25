@@ -73,18 +73,37 @@ function Tests.Run():any
 		local stories={}
 		for index=1,9 do
 			local scope=index<=3 and"Club"or index<=6 and"Nation"or"Global"
-			table.insert(stories,{StableId="newsroom:"..index,TypeId=string.lower(scope)..".player_interview.interview",Scope=scope,Category=index==1 and"WORLD INTERVIEW"or"MATCH REPORT",Reporter="VOLTRA NEWS",Headline="DETAILED FOOTBALL HEADLINE "..index,CardTitle="SIMPLE STORY TITLE "..index,Summary="The concise report summary is shown here.",Detail="This longer article explanation records the simulated event and gives the player the full context requested.",Quote=index==1 and"We earned the moment together."or nil,Day=3,Priority=10-index,PreviewKind=index==1 and"Interview"or index%3==0 and"Trophy"or"Match",Player=index==1 and portrait or nil})
+			local previewKind=index==1 and"Interview"or index==2 and"PlayerShowcase"or index==3 and"Transfer"or index%3==0 and"Trophy"or"Match"
+			local graphicData=previewKind=="Match"and{Competition="ENGLAND LEAGUE",Status="FULL TIME",DateLabel="MATCHDAY 3",Home={Name="NOVA ATHLETIC",BadgeIdentity={PrimaryColor="245BFF",SecondaryColor="F5F7F2",AccentColor="FFCB45"}},Away={Name="METRO STORM",BadgeIdentity={PrimaryColor="D91E36",SecondaryColor="F5F7F2",AccentColor="111111"}},HomeScore=2,AwayScore=1}or previewKind=="Transfer"and{Status="AGREEMENT",PlayerName="PLAYER 1",From={Name="NOVA ATHLETIC"},To={Name="METRO STORM"},FeeLabel="42.0M COINS"}or nil
+			table.insert(stories,{StableId="newsroom:"..index,TypeId=string.lower(scope)..".player_interview.feature",Scope=scope,Category=index==1 and"WORLD INTERVIEW"or"MATCH REPORT",Reporter="VOLTRA NEWS",Headline="DETAILED FOOTBALL HEADLINE "..index,CardTitle="SIMPLE STORY TITLE "..index,Summary="The concise report summary is shown here.",Detail="This longer article explanation records the simulated event and gives the player the full context requested.",Quote=index==1 and"We earned the moment together."or nil,Day=3,Priority=10-index,PreviewKind=previewKind,Player=index<=2 and portrait or nil,PlayerStats=index==2 and{Appearances=8,Goals=6,Assists=3,AverageRating=8.4,CurrentStreak=4}or nil,GraphicData=graphicData})
 		end
 		local component=require(StarterPlayer.StarterPlayerScripts.VTRClient.Components.WorldNewsWorkspace)
 		local board=component.new(host,{Stories=stories,Mobile=false});task.wait()
 		expect(board.Name=="WorldNewsWorkspace"and board:FindFirstChild("NewsBoard")~=nil,"Editorial newsroom shell is missing")
 		for _,scope in{"All","Club","Nation","Global"}do local tab=board:FindFirstChild("News"..scope.."Tab",true);expect(tab~=nil and tab:IsA("TextButton")and tab:GetAttribute("VTRNewsScope")==scope,"News desk filter is missing: "..scope)end
 		local cards={}
-		for _,item in board:GetDescendants()do if item.Name=="NewsStoryCard"then table.insert(cards,item);expect(item:IsA("TextButton")and item:GetAttribute("VTRStoryId")~="","News tile is not an accessible story action");local viewport=item:FindFirstChild("NewsPreviewViewport");expect(viewport~=nil and viewport:IsA("ViewportFrame")and viewport:FindFirstChild("NewsPreviewWorld")~=nil,"News tile is missing its code-native Viewport preview")end end
+		local playerViewports=0
+		for _,item in board:GetDescendants()do if item.Name=="NewsStoryCard"then
+			table.insert(cards,item);expect(item:IsA("TextButton")and item:GetAttribute("VTRStoryId")~="","News tile is not an accessible story action")
+			local viewport=item:FindFirstChildWhichIsA("ViewportFrame",true)
+			local kind=tostring(item:GetAttribute("VTRNewsType")or"")
+			if viewport then playerViewports+=1;expect(viewport:GetAttribute("VTRPlayerNewsViewport")==true and (viewport:GetAttribute("VTRPreviewKind")=="Interview"or viewport:GetAttribute("VTRPreviewKind")=="PlayerShowcase"),"A non-player story created a ViewportFrame")
+			else local graphic=item:FindFirstChild("NewsGraphicPreview",true);expect(graphic~=nil and graphic:GetAttribute("VTRDesignedNewsGraphic")==true,"Non-player story is missing its designed 2D graphic")end
+		end end
 		expect(#cards==9,"The editorial grid did not render every available report")
+		expect(playerViewports==2,"ViewportFrames are not restricted to the interview and player-showcase stories")
+		local fixtureCard=nil;local transferCard=nil
+		for _,card in cards do if card:GetAttribute("VTRPreviewKind")=="Match"and not fixtureCard then fixtureCard=card elseif card:GetAttribute("VTRPreviewKind")=="Transfer"then transferCard=card end end
+		expect(fixtureCard~=nil and fixtureCard:FindFirstChild("FixtureScore",true)~=nil and #fixtureCard:GetChildren()>0,"Fixture news is missing its badge-versus-badge match design")
+		local fixtureBadges=0;for _,item in fixtureCard:GetDescendants()do if item.Name=="NewsTeamBadge"then fixtureBadges+=1 end end
+		expect(fixtureBadges==2 and fixtureCard:FindFirstChildWhichIsA("ViewportFrame",true)==nil,"Fixture news does not show exactly two designed club badges")
+		expect(transferCard~=nil,"Transfer design test story is missing")
+		local transferBadges=0;for _,item in transferCard:GetDescendants()do if item.Name=="NewsTeamBadge"then transferBadges+=1 end end
+		expect(transferBadges==2 and transferCard:FindFirstChild("TransferArrow",true)~=nil and transferCard:FindFirstChild("TransferFee",true)~=nil and transferCard:FindFirstChildWhichIsA("ViewportFrame",true)==nil,"Transfer news is missing its designed clubs, direction, or fee")
 		local featured=board:FindFirstChild("NewsStoryCard",true);expect(featured~=nil,"Featured story is missing")
 		local interviewModel=featured:FindFirstChild("NewsPreviewWorld",true)and featured:FindFirstChild("NewsPreviewWorld",true):FindFirstChildWhichIsA("Model")
 		expect(interviewModel~=nil and string.find(interviewModel.Name,"CardPortraitPlayer_",1,true)~=nil,"Interview preview does not use the actual player model")
+		expect(board:FindFirstChild("PlayerSeasonStats",true)~=nil,"Player showcase does not show current-season statistics over the posed player")
 		local open=featured:FindFirstChild("OpenArticle");expect(open~=nil and open:IsA("BindableEvent"),"News tile has no article-open contract");open:Fire();task.wait()
 		local detail=board:FindFirstChild("NewsStoryDetail");expect(detail~=nil and detail:FindFirstChild("ArticleHeadline",true)~=nil and detail:FindFirstChild("ArticleDetail",true)~=nil and detail:FindFirstChild("ArticlePreview",true)~=nil,"Clicking a news tile does not open the detailed article treatment")
 		local close=detail:FindFirstChild("CloseNewsArticleButton",true);expect(close~=nil and close:IsA("TextButton"),"Detailed article cannot be closed")

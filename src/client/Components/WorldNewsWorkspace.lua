@@ -4,7 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Theme = require(ReplicatedStorage.VTR.Shared.Theme)
 local Button = require(script.Parent.Button)
-local Preview = require(script.Parent.NewsPreviewViewport)
+local Preview = require(script.Parent.NewsStoryPreview)
 local UIMotionService = require(script.Parent.Parent.Services.UIMotionService)
 
 local Workspace = {}
@@ -177,6 +177,7 @@ local function storyCard(parent: Instance, story: any, index: number, position: 
 	card:SetAttribute("VTRStoryId", storyId(story, index))
 	card:SetAttribute("VTRNewsScope", scope)
 	card:SetAttribute("VTRNewsType", tostring(story.TypeId or "legacy"))
+	card:SetAttribute("VTRPreviewKind", tostring(story.PreviewKind or "Data"))
 	card.Parent = parent
 	round(card, Theme.Radius.Large)
 	local outline = Instance.new("UIStroke")
@@ -188,25 +189,27 @@ local function storyCard(parent: Instance, story: any, index: number, position: 
 	scale.Name = "NewsCardScale"
 	scale.Parent = card
 
-	local preview = Preview.new(card, story)
+	local preview = Preview.new(card, story, size)
+	preview.Size = UDim2.fromScale(1, 1)
 	preview.ZIndex = 1
+	local playerVisual = story.PreviewKind == "Interview" or story.PreviewKind == "PlayerShowcase"
 	local overlay = Instance.new("Frame")
 	overlay.Name = "EditorialOverlay"
 	overlay.BackgroundColor3 = C.Black
 	overlay.BorderSizePixel = 0
-	overlay.Position = UDim2.fromScale(0, featured and .4 or .37)
-	overlay.Size = UDim2.fromScale(1, featured and .6 or .63)
+	overlay.Position = UDim2.fromScale(0, featured and .56 or .48)
+	overlay.Size = UDim2.fromScale(1, featured and .44 or .52)
 	overlay.ZIndex = 2
 	overlay.Parent = card
 	local gradient = Instance.new("UIGradient")
 	gradient.Color = ColorSequence.new(C.Black)
-	gradient.Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, .92), NumberSequenceKeypoint.new(.28, .32), NumberSequenceKeypoint.new(1, .02)})
+	gradient.Transparency = playerVisual and NumberSequence.new({NumberSequenceKeypoint.new(0, .92), NumberSequenceKeypoint.new(.28, .32), NumberSequenceKeypoint.new(1, .02)}) or NumberSequence.new({NumberSequenceKeypoint.new(0, .96), NumberSequenceKeypoint.new(.35, .5), NumberSequenceKeypoint.new(1, .08)})
 	gradient.Rotation = 90
 	gradient.Parent = overlay
 
-	local category = label(card, "StoryCategory", scope:upper() .. "  /  " .. string.upper(tostring(story.Category or "NEWS")), UDim2.new(0, 16, 1, featured and -112 or -90), UDim2.new(1, -32, 0, 16), 9, SCOPE_COLORS[scope], Theme.Fonts.Strong)
+	local category = label(card, "StoryCategory", scope:upper() .. "  /  " .. string.upper(tostring(story.Category or "NEWS")), UDim2.new(0, 16, 1, featured and -112 or -72), UDim2.new(1, -32, 0, 16), 9, SCOPE_COLORS[scope], Theme.Fonts.Strong)
 	category.ZIndex = 3
-	local title = label(card, "StoryTitle", titleOf(story), UDim2.new(0, 16, 1, featured and -86 or -66), UDim2.new(1, -32, 0, featured and 54 or 43), featured and 20 or 13, C.White, Theme.Fonts.Display)
+	local title = label(card, "StoryTitle", titleOf(story), UDim2.new(0, 16, 1, featured and -86 or -50), UDim2.new(1, -32, 0, featured and 54 or 43), featured and 20 or 13, C.White, Theme.Fonts.Display)
 	title.TextWrapped = true
 	title.TextTruncate = Enum.TextTruncate.AtEnd
 	title.ZIndex = 3

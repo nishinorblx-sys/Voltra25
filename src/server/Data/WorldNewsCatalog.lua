@@ -30,6 +30,7 @@ local TOPICS = {
 		{ Id = "major_result", PreviewKind = "Match" }, { Id = "high_stakes_fixture", PreviewKind = "Match" },
 		{ Id = "continental_table", PreviewKind = "Table" }, { Id = "big_transfer", PreviewKind = "Transfer" },
 		{ Id = "transfer_talks", PreviewKind = "Transfer" }, { Id = "player_interview", PreviewKind = "Interview" },
+		{ Id = "player_showcase", PreviewKind = "PlayerShowcase" },
 		{ Id = "manager_interview", PreviewKind = "Interview" }, { Id = "trophy_winner", PreviewKind = "Trophy" },
 		{ Id = "golden_boot", PreviewKind = "Award" }, { Id = "clean_sheet", PreviewKind = "Award" },
 		{ Id = "tactical_trend", PreviewKind = "Tactics" }, { Id = "academy_breakthrough", PreviewKind = "Academy" },
