@@ -3,11 +3,13 @@
 local AcademyService = require(script.Parent.AcademyService)
 local CardFactoryService = require(script.Parent.CardFactoryService)
 local ClubModeMigration = require(script.Parent.ClubModeMigration)
+local PlayerRelationshipService = require(script.Parent.PlayerRelationshipService)
 
 local Service = {}
 
 Service.RoleCaps = { ["Club Star"] = 1, ["Key Player"] = 3, ["Important Player"] = 5, ["Role Player"] = 7 }
 Service.RoleRates = { ["Club Star"] = .85, ["Key Player"] = .72, ["Important Player"] = .58, ["Role Player"] = .38, Prospect = .18, Backup = .08 }
+local ROLE_INDEX = { Backup = 1, Prospect = 2, ["Role Player"] = 3, ["Important Player"] = 4, ["Key Player"] = 5, ["Club Star"] = 6 }
 
 local function id(card: any): string return tostring(card and (card.cardInstanceId or card.Id) or "") end
 local function rating(card: any): number return math.clamp(math.floor(tonumber(card and (card.overall or card.Rating)) or 1), 1, 99) end
@@ -128,15 +130,16 @@ function Service.SetRole(profile: any, cardId: string, role: string): (boolean, 
 	if not table.find(profile.ClubMode.OfficialSquad.Registered, cardId) then return false, "Only registered first-team players can receive a squad role." end
 	if not Service.RoleRates[role] then return false, "Choose a valid squad role." end
 	local promises = profile.ClubMode.RolePromises
+	local promise = promises[cardId]
 	local cap = Service.RoleCaps[role]
-	if cap then
+	if cap and promise.Role ~= role then
 		local count = 0
 		for idValue, promise in promises do if idValue ~= cardId and promise.Role == role and table.find(profile.ClubMode.OfficialSquad.Registered, idValue) then count += 1 end end
 		if count >= cap then return false, role .. " is at its maximum. Downgrade another player first." end
 	end
-	local promise = promises[cardId]
 	promise.Role = role
 	promise.ExpectedStartRate = Service.RoleRates[role]
+	promise.RoleMoodModifier = math.clamp(((ROLE_INDEX[role] or 1) - (ROLE_INDEX[tostring(promise.ExpectedRole or role)] or 1)) * 15, -45, 30)
 	promise.Warning = false
 	promise.Broken = false
 	local state = profile.ClubMode.OfficialSquad
@@ -186,7 +189,7 @@ function Service.Public(profile: any): any
 	for _, cardId in state.Registered do
 		local card = lookup[cardId]
 		if card then
-			local mood = profile.ClubMode.PlayerMood[cardId]
+			local mood = PlayerRelationshipService.Public(profile, cardId).Mood
 			local relationship = profile.ClubMode.PlayerRelationships[cardId]
 			local contract = profile.ClubMode.PlayerContracts[cardId]
 			local promise = profile.ClubMode.RolePromises[cardId]

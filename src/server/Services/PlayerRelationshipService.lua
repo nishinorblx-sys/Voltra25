@@ -2,6 +2,20 @@
 
 local Service = {}
 
+local ROLE_INDEX = { Backup = 1, Prospect = 2, ["Role Player"] = 3, ["Important Player"] = 4, ["Key Player"] = 5, ["Club Star"] = 6 }
+
+local function roleMood(profile: any, cardId: string): (number, string?)
+	local promise = profile.ClubMode.RolePromises[cardId]
+	if type(promise) ~= "table" then return 0, nil end
+	local assigned = tostring(promise.Role or "Backup")
+	local expected = tostring(promise.ExpectedRole or assigned)
+	local modifier = math.clamp(((ROLE_INDEX[assigned] or 1) - (ROLE_INDEX[expected] or 1)) * 15, -45, 30)
+	promise.RoleMoodModifier = modifier
+	if modifier < 0 then return modifier, "Expects " .. expected .. "; currently promised " .. assigned .. "." end
+	if modifier > 0 then return modifier, "Role promise exceeds the player's current squad standing." end
+	return modifier, nil
+end
+
 local TOPICS = {
 	praise_form = { Manager = "Your recent form has lifted the team.", Positive = 12, Trust = 8 }, encourage = { Manager = "Keep working. Your opportunity is coming.", Positive = 7, Trust = 5 },
 	challenge = { Manager = "I need a stronger response from you.", Positive = -4, Trust = 1 }, promise_minutes = { Manager = "I will give you meaningful minutes.", Positive = 8, Trust = 4 },
@@ -62,7 +76,9 @@ end
 
 function Service.Public(profile: any, cardId: string): any
 	local mood = profile.ClubMode.PlayerMood[cardId]
-	return { Mood = Service.Mood(mood and mood.Score or 0), MoodReason = mood and mood.LastReason, Relationship = profile.ClubMode.PlayerRelationships[cardId], History = profile.ClubMode.ConversationHistory[cardId] or {}, Topics = TOPICS }
+	local roleModifier, roleReason = roleMood(profile, cardId)
+	local emotionalScore = tonumber(mood and mood.Score) or 0
+	return { Mood = Service.Mood(emotionalScore + roleModifier), MoodReason = roleReason or mood and mood.LastReason, EmotionalScore = emotionalScore, RoleMoodModifier = roleModifier, Relationship = profile.ClubMode.PlayerRelationships[cardId], History = profile.ClubMode.ConversationHistory[cardId] or {}, Topics = TOPICS }
 end
 
 return Service

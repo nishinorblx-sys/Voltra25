@@ -161,19 +161,40 @@ function Tests.Run(): any
 		expect(resolved.mainStats.PAC == before + 2 and value.PlayerCardInventory[1].mainStats.PAC == before, "Mood changed permanent stats or failed to affect snapshot stats")
 	end)
 
+	test("player mood reflects the promised role relative to squad standing", function()
+		local value = profile()
+		expect(OfficialSquad.AutoRegister(value), "Could not register squad for role mood test")
+		local bestId = value.ClubMode.OfficialSquad.Registered[1]
+		local promise = value.ClubMode.RolePromises[bestId]
+		expect(promise.ExpectedRole == "Club Star", "Best player was not assigned a squad-relative role expectation")
+		promise.Role = "Backup"
+		local underPromised = Relationships.Public(value, bestId)
+		expect(underPromised.RoleMoodModifier < 0 and underPromised.Mood.Score < 0 and string.find(tostring(underPromised.MoodReason), "Expects Club Star", 1, true) ~= nil, "A top player's mood does not react to a role discrepancy")
+		promise.Role = "Club Star"
+		local matched = Relationships.Public(value, bestId)
+		expect(matched.RoleMoodModifier == 0 and matched.Mood.Score > underPromised.Mood.Score, "Matching the player's squad standing did not recover the role mood")
+	end)
+
 	test("contract rounds agent priorities and idempotent signature are enforced", function()
 		local value = profile()
 		OfficialSquad.AutoRegister(value)
+		Management.Normalize(value)
 		local cardId = value.ClubMode.OfficialSquad.Registered[1]
+		local finalId = value.ClubMode.OfficialSquad.Registered[#value.ClubMode.OfficialSquad.Registered]
 		expect(Contracts.Start(value, cardId, "open:1"), "Negotiation did not start")
+		expect(Contracts.Start(value, finalId, "open:last"), "Lower-ranked negotiation did not start")
+		local bestDemand = value.ClubMode.ContractNegotiations[cardId].Desired
+		local finalDemand = value.ClubMode.ContractNegotiations[finalId].Desired
+		expect(bestDemand.WeeklyWage > finalDemand.WeeklyWage and bestDemand.PromisedRole == "Club Star" and finalDemand.PromisedRole ~= "Club Star", "Wage and role expectations do not scale from the player's OVR relative to the squad")
 		expect(Contracts.PlayerConversation(value, cardId, "CommitRole"), "Player stage did not complete")
 		local negotiation = value.ClubMode.ContractNegotiations[cardId]
 		expect(Contracts.Offer(value, cardId, negotiation.Desired), "Agent rejected matching terms")
 		local coins = value.Currency.Coins
+		local clubFunds = value.CampaignProgress.Management.Finance.ClubBalance
 		expect(Contracts.Sign(value, cardId, "sign:1"), "Contract did not sign")
-		local after = value.Currency.Coins
+		local after = value.CampaignProgress.Management.Finance.ClubBalance
 		expect(Contracts.Sign(value, cardId, "sign:1"), "Repeated signing was not recoverable")
-		expect(value.Currency.Coins == after and after < coins, "Repeated signature duplicated deductions")
+		expect(value.Currency.Coins == coins and value.CampaignProgress.Management.Finance.ClubBalance == after and after < clubFunds, "Contract payment touched the pack wallet or duplicated club deductions")
 		expect(negotiation.Round <= Contracts.MaximumRounds, "Round limit was exceeded")
 		local signed = value.ClubMode.PlayerContracts[cardId]
 		for _, key in { "PromisedRole", "WeeklyWage", "LengthMatches", "SigningBonus", "AppearanceBonus", "ReleaseClause", "PerformanceBonus", "AgentFee" } do expect(signed[key] == negotiation.Desired[key], "Signed contract lost negotiated category " .. key) end
@@ -185,8 +206,31 @@ function Tests.Run(): any
 		local reducedNegotiation = reduced.ClubMode.ContractNegotiations[reducedId]
 		local reducedOffer = table.clone(reducedNegotiation.Desired)
 		reducedOffer.AppearanceBonus = 0 reducedOffer.ReleaseClause = 0 reducedOffer.PerformanceBonus = 0 reducedOffer.AgentFee = 0
-		expect(Contracts.Offer(reduced, reducedId, reducedOffer), "Reduced offer could not be evaluated")
+		local revisedOk, revisedMessage = Contracts.Offer(reduced, reducedId, reducedOffer)
+		expect(revisedOk and revisedMessage == "Agent has revised the contract.", "Rejected offer did not return the explicit agent revision message")
+		expect(reducedNegotiation.CounterOffer ~= nil and #reducedNegotiation.CounterChanges >= 4, "Agent rejection did not return editable counter terms")
+		for _, change in reducedNegotiation.CounterChanges do expect((change.Direction == "+" or change.Direction == "-") and tostring(change.Label) ~= "", "Counter demand is missing its signed direction or term") end
 		expect(reducedNegotiation.AgentAcceptance < negotiation.AgentAcceptance, "Appearance, release, performance, and agent-fee terms do not affect acceptance")
+		expect(Contracts.Cancel(reduced, reducedId), "Active negotiation could not be cancelled")
+		expect(reducedNegotiation.Status == "Cancelled" and not Contracts.Cancel(reduced, reducedId), "Cancelled negotiation remained active")
+	end)
+
+	test("club opening capital funds a balanced 22-player wage structure once", function()
+		local value = profile()
+		value.Currency.Coins = 2500
+		expect(OfficialSquad.AutoRegister(value), "Could not register official 22 for wage budget test")
+		Management.Normalize(value)
+		local finance = value.CampaignProgress.Management.Finance
+		expect(value.Currency.Coins == 2500 and finance.ClubBalance == Management.OpeningClubCapital and finance.StartingBalance == Management.OpeningClubCapital and finance.OpeningCapitalGrant == Management.OpeningClubCapital, "Club did not receive a separate opening capitalization")
+		local capitalized = finance.ClubBalance
+		Management.Normalize(value)
+		expect(value.Currency.Coins == 2500 and finance.ClubBalance == capitalized, "Opening club capital changed the pack wallet or was granted more than once")
+		local weeklyWages = 0
+		for index, cardId in value.ClubMode.OfficialSquad.Registered do
+			expect(Contracts.Start(value, cardId, "budget:" .. tostring(index)), "Could not calculate a squad contract demand")
+			weeklyWages += value.ClubMode.ContractNegotiations[cardId].Desired.WeeklyWage
+		end
+		expect(weeklyWages > 0 and weeklyWages * 3 < Management.OpeningClubCapital, "Opening finances cannot support a measured 22-player wage structure")
 	end)
 
 	test("coach hiring deducts Training Credits once and training processes once", function()
@@ -201,6 +245,10 @@ function Tests.Run(): any
 		expect(Coaches.Hire(value, "finishing_varga", "coach:1"), "Coach hiring failed")
 		local after = value.ClubMode.TrainingCredits
 		expect(Coaches.Hire(value, "finishing_varga", "coach:1") and value.ClubMode.TrainingCredits == after and after < before, "Coach transaction duplicated")
+		Management.Normalize(value)
+		local clubFunds, wallet = value.CampaignProgress.Management.Finance.ClubBalance, value.Currency.Coins
+		expect(Coaches.Hire(value, "passing_santos", "coach:finance", "Finance"), "Coach could not be hired from club finances")
+		expect(value.CampaignProgress.Management.Finance.ClubBalance < clubFunds and value.Currency.Coins == wallet, "Coach fee did not use the separate club operating balance")
 		expect(Coaches.Schedule(value, { CoachId = "finishing_varga", Intensity = "High", DurationHours = 8, AssignmentMode = "Single", PlayerIds = { "official:1" } }), "Training scheduling failed")
 		local day = value.ClubMode.ClubCalendar.CurrentDay + 1
 		local scheduled = value.ClubMode.TrainingSchedule[tostring(day)]
@@ -222,10 +270,11 @@ function Tests.Run(): any
 		expect(public.Expectations.SquadOverall > 0 and public.Expectations.LeagueOverall > 0 and tostring(public.Expectations.Tier) ~= "", "Board expectations are not calculated from squad and league OVR")
 		expect(#public.Expectations.Objectives == 4 and public.Finance.Income.Sponsors ~= nil and public.Finance.Income.StadiumTickets ~= nil and public.Finance.Income.FansAndMerchandise ~= nil and public.Finance.Income.Competitions ~= nil and public.Finance.Income.Trophies ~= nil, "Finance workspace is missing requested revenue channels")
 		expect(type(public.Finance.History) == "table" and #public.Finance.History >= 1 and public.Finance.ExpectedBalance ~= nil and public.Finance.NetBalance ~= nil, "Finance analytics do not expose actual-versus-expected history")
+		local openingBalance, wallet = public.Finance.ClubBalance, value.Currency.Coins
 		Management.ApplyPostMatch(value, "Win", { OpponentTeamName = "Ledger Test" }, { GrantedCoins = 1000 }, "finance:1")
 		Management.ApplyPostMatch(value, "Draw", { OpponentTeamName = "Ledger Test Two" }, { GrantedCoins = 500 }, "finance:2")
 		local updated = Management.Public(value, nil, 20, nil).Finance
-		expect(updated.TotalIncome == 1500, "Match revenue categories duplicate or overwrite the actual cumulative payout")
+		expect(updated.TotalIncome == 1500 and updated.ClubBalance == openingBalance + 1500 and value.Currency.Coins == wallet, "Match income duplicated, missed the club balance, or leaked into the pack wallet")
 	end)
 
 	test("individual booster capacity and idempotency are enforced", function()

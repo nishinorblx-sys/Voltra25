@@ -1,6 +1,7 @@
 --!strict
 
 local HttpService = game:GetService("HttpService")
+local ClubFinanceService = require(script.Parent.ClubFinanceService)
 local Service = {}
 
 local NAMES = {
@@ -62,14 +63,6 @@ end
 local function cardId(card: any): string return tostring(card and (card.cardInstanceId or card.Id) or "") end
 local function findCoach(list: any, coachId: string): any? for _, coach in list or {} do if tostring(coach.CoachId) == coachId then return coach end end return nil end
 local function findCard(profile: any, targetId: string): any? for _, card in profile.PlayerCardInventory or {} do if cardId(card) == targetId then return card end end return nil end
-local function finance(profile: any): any
-	profile.CampaignProgress = type(profile.CampaignProgress) == "table" and profile.CampaignProgress or {}
-	profile.CampaignProgress.Management = type(profile.CampaignProgress.Management) == "table" and profile.CampaignProgress.Management or {}
-	local management = profile.CampaignProgress.Management
-	management.Finance = type(management.Finance) == "table" and management.Finance or {}
-	return management.Finance
-end
-
 local function complete(profile: any, session: any)
 	if session.Processed == true then return end
 	local groupSize = math.max(1, #(session.PlayerIds or {}))
@@ -116,8 +109,8 @@ function Service.Hire(profile: any, coachId: string, requestId: string, paymentM
 	local method = paymentMethod == "Finance" and "Finance" or "TrainingCredits"
 	local cost = method == "Finance" and definition.FinanceCost or definition.Cost
 	if method == "Finance" then
-		if not profile.Currency or (tonumber(profile.Currency.Coins) or 0) < cost then return false, "The club cannot afford this coach." end
-		profile.Currency.Coins -= cost local ledger = finance(profile) ledger.CoachSpend = (tonumber(ledger.CoachSpend) or 0) + cost
+		local paid = ClubFinanceService.Spend(profile, cost, "CoachSpend")
+		if not paid then return false, "The club cannot afford this coach." end
 	else
 		if (tonumber(profile.ClubMode.TrainingCredits) or 0) < cost then return false, "Not enough Training Credits." end
 		profile.ClubMode.TrainingCredits -= cost

@@ -29,7 +29,7 @@ function Workspace.new(parent: Instance, props: any): ScrollingFrame
 	local player = props.Player
 	local profile = ResponsiveLayoutService.GetProfile(parent)
 	local narrow = profile.IsNarrow or profile.UsableSize.X < 760
-	local root = Instance.new("ScrollingFrame") root.Name = "PlayerManagementWorkspace" root.BackgroundTransparency = 1 root.BorderSizePixel = 0 root.Size = UDim2.new(1, 0, 0, narrow and 1920 or 1284) root.AutomaticCanvasSize = Enum.AutomaticSize.Y root.CanvasSize = UDim2.new() root.ScrollBarThickness = 3 root.Parent = parent
+	local root = Instance.new("ScrollingFrame") root.Name = "PlayerManagementWorkspace" root.BackgroundTransparency = 1 root.BorderSizePixel = 0 root.Size = UDim2.new(1, 0, 0, narrow and 1980 or 1344) root.AutomaticCanvasSize = Enum.AutomaticSize.Y root.CanvasSize = UDim2.new() root.ScrollBarThickness = 3 root.Parent = parent
 	local hero = Visual.CutCornerSurface(root, UDim2.new(1, -6, 0, 250), Theme.Colors.Electric)
 	local portrait = PlayerPortrait.new({ Parent = hero, Player = { Name = player.Name, displayName = player.Name, appearance = player.Appearance, portraitSeed = player.PortraitSeed }, Size = UDim2.fromOffset(190, 210), Circular = false }) portrait.Position = UDim2.fromOffset(18, 20)
 	Visual.Label(hero, string.upper(player.Name), UDim2.fromOffset(230, 24), UDim2.new(1, -250, 0, 38), 28, Theme.Colors.White, Theme.Fonts.Display)
@@ -49,7 +49,7 @@ function Workspace.new(parent: Instance, props: any): ScrollingFrame
 	Visual.Label(role, "SQUAD ROLE & PROMISE", UDim2.fromOffset(18, 14), UDim2.new(1, -36, 0, 20), 11, Theme.Colors.White, Theme.Fonts.Display)
 	local promise = player.RolePromise or {}
 	Visual.Label(role, string.upper(tostring(promise.Role or "PROSPECT")), UDim2.fromOffset(18, 49), UDim2.new(1, -36, 0, 24), 14, Theme.Colors.Electric, Theme.Fonts.Display)
-	Visual.Label(role, "EXPECTED START RATE  " .. tostring(math.floor((promise.ExpectedStartRate or 0) * 100)) .. "%", UDim2.fromOffset(18, 82), UDim2.new(1, -36, 0, 18), 8, Theme.Colors.Silver, Theme.Fonts.Strong)
+	Visual.Label(role, "EXPECTED  " .. string.upper(tostring(promise.ExpectedRole or promise.Role or "PROSPECT")) .. "  •  START RATE  " .. tostring(math.floor((promise.ExpectedStartRate or 0) * 100)) .. "%", UDim2.fromOffset(18, 82), UDim2.new(1, -36, 0, 18), 8, Theme.Colors.Silver, Theme.Fonts.Strong)
 	Visual.Label(role, promise.Broken and "PROMISE BROKEN" or promise.Warning and "PROMISE AT RISK" or "PROMISE ON TRACK", UDim2.fromOffset(18, 111), UDim2.new(1, -36, 0, 20), 9, promise.Broken and Theme.Colors.Danger or promise.Warning and Theme.Colors.Warning or Theme.Colors.Electric, Theme.Fonts.Strong)
 	local roleAction = action(role, "CHANGE ROLE", 18, 132, function() props.OnRole(promise.Role == "Role Player" and "Important Player" or "Role Player") end) roleAction.Size = UDim2.fromOffset(126, 28)
 	local agentPanel = Visual.AgentCard(root, UDim2.new(.52, -6, 0, 166), Theme.Colors.Warning) agentPanel.Position = UDim2.new(.48, 6, 0, 264)
@@ -86,7 +86,7 @@ function Workspace.new(parent: Instance, props: any): ScrollingFrame
 	local replyLayout = Instance.new("UIGridLayout") replyLayout.CellSize = UDim2.new(.5, -5, 0, 42) replyLayout.CellPadding = UDim2.fromOffset(10, 10) replyLayout.FillDirectionMaxCells = 2 replyLayout.Parent = replyGrid
 	local topics = { { "PRAISE FORM", "praise_form" }, { "ENCOURAGE", "encourage" }, { "PROMISE MINUTES", "promise_minutes" }, { "DISCUSS ROLE", "discuss_role" }, { "DISCUSS CONTRACT", "discuss_contract" }, { "REASSURE", "reassure_injury" } }
 	for index, topic in topics do local button = Button.new({Text = topic[1], Variant = index == 1 and "Primary" or "Secondary", Disabled = remainingSessions <= 0, Size = UDim2.new(1, 0, 1, 0), OnActivated = function() props.OnConversation(topic[2]) end}) button.Name = "QuickReply" .. topic[2]:gsub("%W", "") button.LayoutOrder = index button.Parent = replyGrid end
-	local contract = Visual.ContractDocument(root, narrow and UDim2.new(1, -6, 0, 552) or UDim2.new(.44, -6, 0, 552), Color3.fromRGB(225, 229, 214)) contract.Name = "ContractNegotiationSection" contract.Position = narrow and UDim2.fromOffset(0, 1010) or UDim2.new(.56, 6, 0, 444)
+	local contract = Visual.ContractDocument(root, narrow and UDim2.new(1, -6, 0, 612) or UDim2.new(.44, -6, 0, 612), Color3.fromRGB(225, 229, 214)) contract.Name = "ContractNegotiationSection" contract.Position = narrow and UDim2.fromOffset(0, 1010) or UDim2.new(.56, 6, 0, 444)
 	Visual.Label(contract, "CONTRACT NEGOTIATION", UDim2.fromOffset(18, 14), UDim2.new(1, -36, 0, 22), 12, Theme.Colors.White, Theme.Fonts.Display)
 	local negotiation = contractData.Negotiation
 	local stage = negotiation and negotiation.Status or "NotStarted"
@@ -96,20 +96,34 @@ function Workspace.new(parent: Instance, props: any): ScrollingFrame
 	Visual.CircularStatusMeter(contract, playerMeter, "PLAYER", UDim2.fromOffset(18, 73), 80, Theme.Colors.Electric)
 	Visual.CircularStatusMeter(contract, agentMeter, "AGENT", UDim2.fromOffset(110, 73), 80, Theme.Colors.Warning)
 	local desired = negotiation and negotiation.Desired or contractData.Contract or {}
-	local source = negotiation and negotiation.Offer or desired
+	local source = negotiation and (negotiation.CounterOffer or negotiation.Offer) or desired
 	local offer = table.clone(source)
 	offer.PromisedRole = tostring(offer.PromisedRole or promise.Role or "Prospect")
 	offer.LengthMatches = tonumber(offer.LengthMatches or offer.MatchesRemaining) or 24
 	for _, key in { "WeeklyWage", "SigningBonus", "AppearanceBonus", "ReleaseClause", "PerformanceBonus", "AgentFee", "QualificationBonus" } do offer[key] = tonumber(offer[key]) or 0 end
 	Visual.Label(contract, "NEGOTIABLE TERMS\nROUND  " .. tostring(negotiation and negotiation.Round or 0) .. "/" .. tostring(contractData.MaximumRounds or 4) .. "\nADJUST THE OFFER BEFORE SUBMITTING", UDim2.fromOffset(207, 77), UDim2.new(1, -225, 0, 76), 7, Theme.Colors.Silver, Theme.Fonts.Strong).TextWrapped = true
 	local editable = stage == "AgentNegotiation"
+	local counterPanel = Instance.new("Frame") counterPanel.Name = "AgentCounterPanel" counterPanel.BackgroundColor3 = Color3.fromRGB(45, 39, 16) counterPanel.BorderSizePixel = 0 counterPanel.Position = UDim2.fromOffset(18, 160) counterPanel.Size = UDim2.new(1, -36, 0, 76) counterPanel.Visible = negotiation ~= nil and (stage == "PlayerConversation" or stage == "AgentNegotiation") counterPanel.Parent = contract
+	local counterCorner = Instance.new("UICorner") counterCorner.CornerRadius = UDim.new(0, 8) counterCorner.Parent = counterPanel
+	local counterStroke = Instance.new("UIStroke") counterStroke.Color = Theme.Colors.Warning counterStroke.Transparency = .25 counterStroke.Thickness = 1 counterStroke.Parent = counterPanel
+	local revised = negotiation and negotiation.AgentMessage == "Agent has revised the contract."
+	Visual.Label(counterPanel, revised and "Agent has revised the contract." or "Agent's opening terms", UDim2.fromOffset(10, 6), UDim2.new(1, -20, 0, 18), 8, Theme.Colors.Warning, Theme.Fonts.Display)
+	local changeLines = {}
+	for _, change in negotiation and negotiation.CounterChanges or {} do
+		local sign = tostring(change.Direction or "+")
+		if change.Kind == "Role" then table.insert(changeLines, sign .. " " .. tostring(change.Label) .. " → " .. string.upper(tostring(change.To)))
+		elseif change.Kind == "Length" then table.insert(changeLines, sign .. " " .. tostring(math.floor(tonumber(change.Delta) or 0)) .. " MATCHES  " .. tostring(change.Label))
+		else table.insert(changeLines, sign .. " " .. money(change.Delta) .. "  " .. tostring(change.Label)) end
+	end
+	local counterText = #changeLines > 0 and table.concat(changeLines, "   •   ") or "NO FURTHER CHANGES REQUESTED"
+	local counterChanges = Visual.Label(counterPanel, counterText, UDim2.fromOffset(10, 27), UDim2.new(1, -20, 0, 41), 7, Theme.Colors.Warning, Theme.Fonts.Strong) counterChanges.Name = "AgentCounterChanges" counterChanges.TextWrapped = true
 	local terms = {
 		{ Key = "PromisedRole", Label = "ROLE PROMISE", Kind = "Role" }, { Key = "WeeklyWage", Label = "WAGE", Kind = "Money" },
 		{ Key = "LengthMatches", Label = "CONTRACT LENGTH", Kind = "Length" }, { Key = "SigningBonus", Label = "SIGNING BONUS", Kind = "Money" },
 		{ Key = "AppearanceBonus", Label = "APPEARANCE BONUS", Kind = "Money" }, { Key = "ReleaseClause", Label = "RELEASE CLAUSE", Kind = "Money" },
 		{ Key = "PerformanceBonus", Label = "PERFORMANCE BONUS", Kind = "Money" }, { Key = "AgentFee", Label = "AGENT FEE", Kind = "Money" },
 	}
-	local termGrid = Instance.new("Frame") termGrid.Name = "ContractTermGrid" termGrid.BackgroundTransparency = 1 termGrid.Position = UDim2.fromOffset(18, 170) termGrid.Size = UDim2.new(1, -36, 0, 248) termGrid.Parent = contract
+	local termGrid = Instance.new("Frame") termGrid.Name = "ContractTermGrid" termGrid.BackgroundTransparency = 1 termGrid.Position = UDim2.fromOffset(18, 250) termGrid.Size = UDim2.new(1, -36, 0, 248) termGrid.Parent = contract
 	local termLayout = Instance.new("UIGridLayout") termLayout.CellSize = UDim2.new(.5, -5, 0, 56) termLayout.CellPadding = UDim2.fromOffset(10, 8) termLayout.FillDirectionMaxCells = 2 termLayout.Parent = termGrid
 	local function stepFor(key: string): number
 		if key == "LengthMatches" then return 6 end
@@ -122,7 +136,7 @@ function Workspace.new(parent: Instance, props: any): ScrollingFrame
 		local cellCorner = Instance.new("UICorner") cellCorner.CornerRadius = UDim.new(0, 8) cellCorner.Parent = cell
 		Visual.Label(cell, term.Label, UDim2.fromOffset(9, 5), UDim2.new(1, -70, 0, 16), 6, Theme.Colors.Muted, Theme.Fonts.Strong)
 		local value = Visual.Label(cell, "", UDim2.fromOffset(9, 24), UDim2.new(1, -70, 0, 23), 8, Theme.Colors.White, Theme.Fonts.Display) value.TextTruncate = Enum.TextTruncate.AtEnd
-		local function updateValue() value.Text = term.Kind == "Role" and string.upper(tostring(offer[term.Key])) or term.Kind == "Length" and (tostring(math.floor(offer[term.Key])) .. " MATCHES") or money(offer[term.Key]) end
+		local function updateValue() cell:SetAttribute("VTRContractValue", offer[term.Key]) value.Text = term.Kind == "Role" and string.upper(tostring(offer[term.Key])) or term.Kind == "Length" and (tostring(math.floor(offer[term.Key])) .. " MATCHES") or money(offer[term.Key]) end
 		local function adjust(direction: number)
 			if not editable then return end
 			if term.Kind == "Role" then
@@ -138,14 +152,14 @@ function Workspace.new(parent: Instance, props: any): ScrollingFrame
 		local plus = Button.new({ Text = "+", Variant = "Secondary", Disabled = not editable, Size = UDim2.fromOffset(24, 24), OnActivated = function() adjust(1) end }) plus.Name = "Increase" .. term.Key plus.Position = UDim2.new(1, -28, 0, 16) plus.Parent = cell
 		updateValue()
 	end
-	if stage == "NotStarted" or stage == "Signed" or stage == "CoolingOff" then action(contract, "MEET PLAYER", 18, 438, props.OnStartNegotiation, true)
-	elseif stage == "PlayerConversation" then action(contract, "COMMIT ROLE", 18, 438, function() props.OnContractConversation("CommitRole") end, true) action(contract, "EXPLAIN AMBITION", 170, 438, function() props.OnContractConversation("ExplainAmbition") end)
-	elseif stage == "AgentNegotiation" then action(contract, "SUBMIT OFFER", 18, 438, function() props.OnContractOffer(table.clone(offer)) end, true)
-	elseif stage == "FinalApproval" then action(contract, "SIGN CONTRACT", 18, 438, props.OnSignContract, true) end
-	Visual.Label(contract, editable and "ALL EIGHT TERMS AFFECT THE NEGOTIATION" or "TERMS UNLOCK DURING THE AGENT NEGOTIATION STAGE", UDim2.fromOffset(18, 482), UDim2.new(1, -36, 0, 18), 6, editable and Theme.Colors.Electric or Theme.Colors.Muted, Theme.Fonts.Strong)
+	if stage == "NotStarted" or stage == "Signed" or stage == "CoolingOff" or stage == "Cancelled" then action(contract, "MEET PLAYER", 18, 518, props.OnStartNegotiation, true)
+	elseif stage == "PlayerConversation" then action(contract, "COMMIT ROLE", 18, 518, function() props.OnContractConversation("CommitRole") end, true) action(contract, "EXPLAIN AMBITION", 170, 518, function() props.OnContractConversation("ExplainAmbition") end)
+	elseif stage == "AgentNegotiation" then action(contract, "SUBMIT OFFER", 18, 518, function() props.OnContractOffer(table.clone(offer)) end, true) local cancel = action(contract, "CANCEL", 170, 518, props.OnCancelNegotiation or function() end) cancel.Name = "CancelContractNegotiationButton"
+	elseif stage == "FinalApproval" then action(contract, "SIGN CONTRACT", 18, 518, props.OnSignContract, true) local cancel = action(contract, "CANCEL", 170, 518, props.OnCancelNegotiation or function() end) cancel.Name = "CancelContractNegotiationButton" end
+	Visual.Label(contract, editable and "EDIT THE AGENT'S REVISION OR CANCEL TALKS" or "TERMS UNLOCK DURING THE AGENT NEGOTIATION STAGE", UDim2.fromOffset(18, 566), UDim2.new(1, -36, 0, 18), 6, editable and Theme.Colors.Electric or Theme.Colors.Muted, Theme.Fonts.Strong)
 	local boosters = player.Boosters or {}
 	local developmentHeight = narrow and 330 or 260
-	local development = Visual.CutCornerSurface(root, UDim2.new(1, -6, 0, developmentHeight), Theme.Colors.Electric) development.Name = "PlayerDevelopmentSection" development.Position = narrow and UDim2.fromOffset(0, 1576) or UDim2.fromOffset(0, 1010)
+	local development = Visual.CutCornerSurface(root, UDim2.new(1, -6, 0, developmentHeight), Theme.Colors.Electric) development.Name = "PlayerDevelopmentSection" development.Position = narrow and UDim2.fromOffset(0, 1636) or UDim2.fromOffset(0, 1070)
 	Visual.Label(development, "PLAYER DEVELOPMENT & TRAINING", UDim2.fromOffset(18, 13), UDim2.new(1, -36, 0, 24), 14, Theme.Colors.White, Theme.Fonts.Display)
 	local activeBoosters = boosters.PlayerState and boosters.PlayerState.Active or {}
 	Visual.Label(development, "TEMPORARY INDIVIDUAL PROGRAMMES  •  " .. tostring(#activeBoosters) .. "/2 ACTIVE", UDim2.fromOffset(18, 40), UDim2.new(1, -36, 0, 18), 7, Theme.Colors.Electric, Theme.Fonts.Strong)

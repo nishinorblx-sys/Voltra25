@@ -12,8 +12,10 @@ local WorldNewsService = require(script.Parent.WorldNewsService)
 local ClubCalendarService = require(script.Parent.ClubCalendarService)
 local PreseasonService = require(script.Parent.PreseasonService)
 local IndividualBoosterService = require(script.Parent.IndividualBoosterService)
+local ClubFinanceService = require(script.Parent.ClubFinanceService)
 
 local Service = {}
+Service.OpeningClubCapital = ClubFinanceService.OpeningBalance
 
 local LEAGUES = {
 	{ Id = "england", Name = "VOLTRA ENGLAND PREMIER", Country = "ENGLAND", Accent = "B7FF1A", FixtureCount = 18, Difficulty = "High", AverageOverall = 82, PrizeStructure = "Top-heavy", ContinentalPlaces = 4, DomesticCups = 2, TransferWindows = "Days 1-28 and 150-178", RegistrationRules = "Official 22", ExampleRivals = { "Northstar City", "London Voltage" } },
@@ -88,10 +90,10 @@ end
 
 local function defaultManagement(): any
 	return {
-		Version = 2, LeagueId = "england", Matchweek = 1, TrainingActions = 2, MaximumTrainingActions = 2,
+		Version = 3, LeagueId = "england", Matchweek = 1, TrainingActions = 2, MaximumTrainingActions = 2,
 		TacticalFamiliarity = 72, ChemistryBoostFixtures = 0, Utilities = { contract_card = 2, fitness_recovery = 2, morale_boost = 1, training_point = 1, tactical_token = 1, chemistry_link = 1 },
 		Boosters = { finisher = 1, engine = 1, playmaker = 1, anchor = 1, pace = 1 },
-		Finance = { StartingBalance = 0, Sponsors = 0, StadiumTickets = 0, FanRevenue = 0, MatchIncome = 0, WinBonuses = 0, CompetitionRewards = 0, TrophyRewards = 0, PrizeMoney = 0, ContractSpend = 0, TrainingSpend = 0, CoachSpend = 0, WageSpend = 0, TransferSpend = 0, TransferProfit = 0, FacilityExpenses = 0, History = {} },
+		Finance = { ClubBalance = ClubFinanceService.OpeningBalance, StartingBalance = ClubFinanceService.OpeningBalance, OpeningCapitalApplied = true, OpeningCapitalGrant = ClubFinanceService.OpeningBalance, Sponsors = 0, StadiumTickets = 0, FanRevenue = 0, MatchIncome = 0, WinBonuses = 0, CompetitionRewards = 0, TrophyRewards = 0, PrizeMoney = 0, ContractSpend = 0, TrainingSpend = 0, CoachSpend = 0, WageSpend = 0, TransferSpend = 0, TransferProfit = 0, FacilityExpenses = 0, History = {} },
 		News = {}, Events = {}, ResultLedger = {}, PostMatch = nil, SelectedTraining = "Tactical", ClubItemSyncLedger = {},
 	}
 end
@@ -103,7 +105,7 @@ function Service.Normalize(profile: any): any
 	profile.CampaignProgress.Management = management
 	local template = defaultManagement()
 	for key, value in template do if management[key] == nil then management[key] = copy(value) end end
-	management.Version = 2
+	management.Version = 3
 	management.Matchweek = clampInteger(management.Matchweek, 1, 9999)
 	management.MaximumTrainingActions = clampInteger(management.MaximumTrainingActions, 2, 5)
 	management.TrainingActions = clampInteger(management.TrainingActions, 0, management.MaximumTrainingActions + 3)
@@ -126,8 +128,8 @@ function Service.Normalize(profile: any): any
 		end
 	end
 	management.Finance = type(management.Finance) == "table" and management.Finance or copy(template.Finance)
+	ClubFinanceService.Ensure(profile)
 	for key, value in template.Finance do if management.Finance[key] == nil then management.Finance[key] = copy(value) end end
-	if (tonumber(management.Finance.StartingBalance) or 0) <= 0 then management.Finance.StartingBalance = tonumber(profile.Currency and profile.Currency.Coins) or 0 end
 	management.News = type(management.News) == "table" and management.News or {}
 	management.Events = type(management.Events) == "table" and management.Events or {}
 	management.ResultLedger = type(management.ResultLedger) == "table" and management.ResultLedger or {}
@@ -259,7 +261,7 @@ end
 
 local function financeSnapshot(profile: any, management: any, wageCost: number): any
 	local ledger = management.Finance
-	local balance = clampInteger(profile.Currency and profile.Currency.Coins, 0, 2000000000)
+	local balance = clampInteger(ledger.ClubBalance, 0, 2000000000)
 	local income = (tonumber(ledger.Sponsors) or 0) + (tonumber(ledger.StadiumTickets) or 0) + (tonumber(ledger.FanRevenue) or 0) + (tonumber(ledger.MatchIncome) or 0) + (tonumber(ledger.WinBonuses) or 0) + (tonumber(ledger.CompetitionRewards) or 0) + (tonumber(ledger.TrophyRewards) or 0) + (tonumber(ledger.TransferProfit) or 0)
 	local expenses = (tonumber(ledger.ContractSpend) or 0) + (tonumber(ledger.TrainingSpend) or 0) + (tonumber(ledger.CoachSpend) or 0) + (tonumber(ledger.WageSpend) or 0) + (tonumber(ledger.TransferSpend) or 0) + (tonumber(ledger.FacilityExpenses) or 0)
 	local day = profile.ClubMode and profile.ClubMode.ClubCalendar and profile.ClubMode.ClubCalendar.CurrentDay or 1
@@ -337,7 +339,7 @@ function Service.FreezeMatchSnapshot(profile: any): any
 		id = tostring(id)
 		local meta = profile.PlayerCardMeta[id]
 		if meta then
-			local mood = PlayerRelationshipService.Mood(profile.ClubMode.PlayerMood[id] and profile.ClubMode.PlayerMood[id].Score or 0)
+			local mood = PlayerRelationshipService.Public(profile, id).Mood
 			meta.ClubMatchSnapshot = { Day = profile.ClubMode.ClubCalendar.CurrentDay, MoodState = mood.State, MoodEmoji = mood.Emoji, MoodModifier = mood.Modifier }
 			snapshot[id] = copy(meta.ClubMatchSnapshot)
 		end
@@ -365,12 +367,10 @@ function Service.RenewContract(profile: any, id: string, emergency: boolean): (b
 	local normalCost = math.max(250, math.floor(club.Wage * 3.5 * (ROLE_MULTIPLIER[club.Role] or 1) / 10 + .5) * 10)
 	local cost = emergency and math.max(100, math.floor(normalCost * .3 / 10 + .5) * 10) or normalCost
 	local matches = emergency and 3 or 12
-	if not profile.Currency or (tonumber(profile.Currency.Coins) or 0) < cost then return false, "The club cannot afford this renewal." end
-	profile.Currency.Coins -= cost
+	local paid = ClubFinanceService.Spend(profile, cost, "ContractSpend")
+	if not paid then return false, "The club cannot afford this renewal." end
 	club.ContractMatches = math.min(99, club.ContractMatches + matches)
 	club.Morale = math.min(100, club.Morale + (emergency and 2 or 8))
-	local management = profile.CampaignProgress.Management
-	management.Finance.ContractSpend = (tonumber(management.Finance.ContractSpend) or 0) + cost
 	return true, cardName(card) .. " renewed for " .. tostring(matches) .. " matches."
 end
 
@@ -484,6 +484,7 @@ function Service.ApplyPostMatch(profile: any, result: string, fixture: any, rewa
 	local competition = isTrophyWin and math.floor(income * .30) or 0
 	local trophy = isTrophyWin and math.floor(income * .10) or 0
 	local matchRevenue = math.max(0, income - tickets - supporters - winBonus - competition - trophy)
+	ClubFinanceService.Credit(profile, income)
 	management.Finance.MatchIncome = (tonumber(management.Finance.MatchIncome) or 0) + matchRevenue
 	management.Finance.StadiumTickets = (tonumber(management.Finance.StadiumTickets) or 0) + tickets
 	management.Finance.FanRevenue = (tonumber(management.Finance.FanRevenue) or 0) + supporters
@@ -512,6 +513,7 @@ function Service.Handle(profile: any, action: string, payload: any, season: any?
 	elseif action == "StartContractNegotiation" then local ok, message = ContractNegotiationService.Start(profile, tostring(payload.CardInstanceId or ""), tostring(payload.RequestId or "")) return ok, message
 	elseif action == "ContinueContractConversation" then local ok, message = ContractNegotiationService.PlayerConversation(profile, tostring(payload.CardInstanceId or ""), tostring(payload.Response or "")) return ok, message
 	elseif action == "SubmitContractOffer" then local ok, message = ContractNegotiationService.Offer(profile, tostring(payload.CardInstanceId or ""), payload.Offer) return ok, message
+	elseif action == "CancelContractNegotiation" then local ok, message = ContractNegotiationService.Cancel(profile, tostring(payload.CardInstanceId or "")) return ok, message
 	elseif action == "SignClubContract" then local ok, message = ContractNegotiationService.Sign(profile, tostring(payload.CardInstanceId or ""), tostring(payload.RequestId or "")) return ok, message
 	elseif action == "HireClubCoach" then return CoachingStaffService.Hire(profile, tostring(payload.CoachId or ""), tostring(payload.RequestId or ""), tostring(payload.PaymentMethod or "TrainingCredits"))
 	elseif action == "ScheduleClubTraining" then return CoachingStaffService.Schedule(profile, payload)
