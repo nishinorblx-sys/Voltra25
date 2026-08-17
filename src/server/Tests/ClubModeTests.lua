@@ -14,6 +14,7 @@ local Preseason = require(script.Parent.Parent.Services.PreseasonService)
 local Matchday = require(script.Parent.Parent.Services.ClubMatchdayService)
 local Ascension = require(script.Parent.Parent.Services.CampaignAscensionService)
 local TeamDatabase = require(script.Parent.Parent.Data.TeamDatabase)
+local TeamLogoGenerator = require(script.Parent.Parent.Data.TeamLogoGenerator)
 local WorldNewsCatalog = require(script.Parent.Parent.Data.WorldNewsCatalog)
 local Resolver = require(game:GetService("ReplicatedStorage").VTR.Shared.CardProgressionResolver)
 local Tests = {}
@@ -260,6 +261,12 @@ function Tests.Run(): any
 			end
 			if story.Day == 3 and story.PreviewKind=="Transfer"then expect(type(story.GraphicData)=="table"and story.GraphicData.From and story.GraphicData.To and story.GraphicData.FeeLabel,"Transfer report is missing its designed club-to-club graphic data")end
 		end
+		local legacyStory=nil
+		for _,story in value.ClubMode.WorldNews do if story.Day==3 and story.PreviewKind=="Match"and story.Scope~="Club"then legacyStory=story break end end
+		expect(legacyStory~=nil,"No fixture was available for the saved-logo migration check")
+		legacyStory.GraphicData.Home.BadgeIdentity={PrimaryColor="B7FF1A",SecondaryColor="050505",AccentColor="D9D9D9",BadgeShape="Shield",BadgeSymbol="Football"}
+		News.Generate(value,3)
+		expect(tonumber(legacyStory.GraphicData.Home.BadgeIdentity.LogoVersion)==TeamLogoGenerator.Version and tostring(legacyStory.GraphicData.Home.BadgeIdentity.BadgeText)~="","Existing fixture story retained its old generic badge instead of migrating to the team logo")
 
 		News.Generate(value,12)
 		local showcase=nil
@@ -268,6 +275,28 @@ function Tests.Run(): any
 		local playerStats=showcase.PlayerStats
 		local qualified=(tonumber(playerStats.Goals)or 0)>=2 or(tonumber(playerStats.Assists)or 0)>=2 or(tonumber(playerStats.AverageRating)or 0)>=8.2 or(tonumber(playerStats.CurrentStreak)or 0)>=2
 		expect(qualified and(tonumber(playerStats.Appearances)or 0)>=1 and tonumber(playerStats.Season)~=nil,"Player showcase was awarded without good current-season statistics or a genuine form streak")
+	end)
+
+	test("every database team has a persistent club-specific generated logo", function()
+		local teamCount, generatedCount, knowledgeCount = 0, 0, 0
+		local signatures = {}
+		for _, team in TeamDatabase.Teams do
+			teamCount += 1
+			local identity = team.BadgeIdentity
+			expect(type(identity) == "table", "Team has no badge identity: " .. tostring(team.teamName))
+			expect(tonumber(identity.LogoVersion) == TeamLogoGenerator.Version, "Team logo is not on the current generator version: " .. tostring(team.teamName))
+			expect(tostring(identity.BadgeText) ~= "" and tostring(identity.BadgePattern) ~= "" and tostring(identity.BadgeShape) ~= "" and tostring(identity.BadgeSymbol) ~= "", "Team generated crest is incomplete: " .. tostring(team.teamName))
+			expect(team.logo == identity.BadgeText, "Team abbreviation and generated crest monogram disagree: " .. tostring(team.teamName))
+			expect(team.colors.Primary == identity.PrimaryColor and team.colors.Secondary == identity.SecondaryColor and team.colors.Accent == identity.AccentColor, "Team colors and generated crest palette disagree: " .. tostring(team.teamName))
+			local signature = table.concat({ identity.PrimaryColor, identity.SecondaryColor, identity.AccentColor, identity.BadgeShape, identity.BadgeSymbol, identity.BadgePattern, identity.BadgeText }, ":")
+			signatures[signature] = true
+			if team.generated then generatedCount += 1 end
+			if string.find(tostring(identity.IdentitySource), "Knowledge:", 1, true) == 1 then knowledgeCount += 1 end
+		end
+		local uniqueCount = 0 for _ in signatures do uniqueCount += 1 end
+		expect(teamCount >= #TeamDatabase.GetCountries() * TeamDatabase.MinimumPerCountry and generatedCount > 0, "Logo generator did not cover the complete database and generated leagues")
+		expect(uniqueCount >= math.floor(teamCount * .75), "Database logos are repeating instead of remaining club-specific")
+		expect(knowledgeCount >= 12, "Recognizable clubs are not receiving knowledge-informed identity treatments")
 	end)
 
 	test("every preparation task has a briefing and valid destination", function()

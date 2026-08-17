@@ -1,6 +1,7 @@
 --!strict
 
 local TeamDatabase = require(script.Parent.Parent.Data.TeamDatabase)
+local TeamLogoGenerator = require(script.Parent.Parent.Data.TeamLogoGenerator)
 local Catalog = require(script.Parent.Parent.Data.WorldNewsCatalog)
 
 local Service = {}
@@ -88,6 +89,16 @@ local function ensureLeagues(profile: any): any
 			end
 			simulation.Leagues[country.Country] = { Country = country.Country, Season = 1, Matchday = 0, Teams = teams }
 		end
+		for _, team in simulation.Leagues[country.Country].Teams or {} do
+			local identity = type(team.BadgeIdentity) == "table" and team.BadgeIdentity or {}
+			if tonumber(identity.LogoVersion) ~= TeamLogoGenerator.Version then
+				local generated = TeamLogoGenerator.Generate(team.Name, country.Country, simulation.Leagues[country.Country].League, team.Generated == true)
+				team.Abbreviation = generated.Abbreviation
+				team.Colors = copy(generated.Colors)
+				team.BadgeIdentity = copy(generated.BadgeIdentity)
+				team.BadgePreset = generated.BadgeIdentity.BadgePreset
+			end
+		end
 	end
 	return simulation
 end
@@ -109,27 +120,25 @@ local function leagueOrder(league: any): any
 	return ordered
 end
 
-local GENERATED_LOGO_SYMBOLS = { "Lightning Bolt", "Football", "Crown", "Star", "Wings", "Flame", "Falcon", "Lion Head", "Phoenix", "Shield Sword", "Mountain", "Tornado", "Eagle", "Meteor", "Knight Helmet", "Volt V" }
-local GENERATED_LOGO_SHAPES = { "Shield", "Circle", "Hex", "Crest", "Diamond", "V Badge" }
-
 local function graphicTeam(team: any): any
 	team = type(team) == "table" and team or {}
 	local colors = type(team.Colors) == "table" and team.Colors or type(team.colors) == "table" and team.colors or {}
 	local identity = type(team.BadgeIdentity) == "table" and team.BadgeIdentity or type(team.badgeIdentity) == "table" and team.badgeIdentity or {}
-	local logoSeed = tostring(team.TeamId or team.teamId or team.Name or team.teamName or team.Abbreviation or team.logo or "VTR")
-	local logoIndex = hash("news-logo:" .. logoSeed)
-	local badgePreset = identity.BadgePreset or team.BadgePreset or team.badgePreset
-	local generatedShape = (badgePreset == "GeneratedHex" and "Hex") or GENERATED_LOGO_SHAPES[((logoIndex - 1) % #GENERATED_LOGO_SHAPES) + 1]
+	local name = tostring(team.Name or team.teamName or "CLUB")
+	local generated = TeamLogoGenerator.Generate(name, team.Country or team.country, team.League or team.league, team.Generated == true or team.generated == true)
+	if tonumber(identity.LogoVersion) ~= TeamLogoGenerator.Version then
+		identity = generated.BadgeIdentity
+		colors = generated.Colors
+	end
 	return {
-		Name = tostring(team.Name or team.teamName or "CLUB"), Abbreviation = tostring(team.Abbreviation or team.logo or "VTR"),
+		TeamId = tostring(team.TeamId or team.teamId or ""), Name = name, Abbreviation = tostring(identity.BadgeText or team.Abbreviation or team.logo or generated.Abbreviation),
 		BadgeImage = team.BadgeImage or team.badgeImage or team.LogoImage or team.logoImage,
 		FlagImage = team.FlagImage or team.flagImage,
 		BadgeIdentity = {
 			PrimaryColor = identity.PrimaryColor or colors.Primary or "B7FF1A", SecondaryColor = identity.SecondaryColor or colors.Secondary or "050505", AccentColor = identity.AccentColor or colors.Accent or "D9D9D9",
-			BadgePreset = badgePreset == "GeneratedHex" and "Electric" or badgePreset or "Modern",
-			BadgeShape = identity.BadgeShape or generatedShape,
-			BadgeSymbol = identity.BadgeSymbol or GENERATED_LOGO_SYMBOLS[((math.floor(logoIndex / #GENERATED_LOGO_SHAPES)) % #GENERATED_LOGO_SYMBOLS) + 1],
-			BadgeColorBehavior = identity.BadgeColorBehavior or "Tri Color",
+			BadgePreset = identity.BadgePreset or "Modern", BadgeShape = identity.BadgeShape or "Shield", BadgeSymbol = identity.BadgeSymbol or "Star", BadgeColorBehavior = identity.BadgeColorBehavior or "Tri Color",
+			BadgeText = identity.BadgeText or generated.Abbreviation, BadgePattern = identity.BadgePattern or "Halves",
+			LogoVersion = TeamLogoGenerator.Version, IdentitySource = identity.IdentitySource or "GeneratedClub",
 		},
 	}
 end
@@ -177,9 +186,11 @@ end
 local function matchGraphic(result: any, status: string?): any
 	local homePlayers = copy(result.HomePlayers or featuredPlayers(result.HomeTeamId, 4))
 	local awayPlayers = copy(result.AwayPlayers or featuredPlayers(result.AwayTeamId, 4))
+	local homeSource = copy(result.HomeGraphic or {}) homeSource.TeamId = result.HomeTeamId or homeSource.TeamId homeSource.Name = result.Home or homeSource.Name homeSource.Country = result.Country or homeSource.Country
+	local awaySource = copy(result.AwayGraphic or {}) awaySource.TeamId = result.AwayTeamId or awaySource.TeamId awaySource.Name = result.Away or awaySource.Name awaySource.Country = result.Country or awaySource.Country
 	return {
 		Competition = tostring(result.Country or "WORLD FOOTBALL") .. " LEAGUE", Matchday = result.Matchday, DateLabel = "DAY " .. tostring(result.Day or "–"), Status = status or "FULL TIME",
-		Home = copy(result.HomeGraphic or { Name = result.Home }), Away = copy(result.AwayGraphic or { Name = result.Away }), HomeScore = result.HomeScore, AwayScore = result.AwayScore,
+		Home = graphicTeam(homeSource), Away = graphicTeam(awaySource), HomeScore = result.HomeScore, AwayScore = result.AwayScore,
 		HomePlayers = homePlayers, AwayPlayers = awayPlayers,
 		HomeStar = result.HomeStar and cardName(result.HomeStar) or homePlayers[1], AwayStar = result.AwayStar and cardName(result.AwayStar) or awayPlayers[1],
 		DesignVariant = fixtureDesign(tostring(result.Country) .. ":" .. tostring(result.HomeTeamId) .. ":" .. tostring(result.AwayTeamId) .. ":" .. tostring(result.Day)),
@@ -421,7 +432,7 @@ local function nationStories(profile: any, simulation: any, day: number): any
 	local windowOpen = day <= 28 or (day >= 150 and day <= 178)
 	add("registration", "governance", { Category = "FOOTBALL GOVERNANCE", Headline = country .. " football authority confirm registration status", CardTitle = "REGISTRATION  •  " .. (windowOpen and "OPEN" or "CLOSED"), Summary = "The national registration window is currently " .. (windowOpen and "open" or "closed") .. ".", Detail = "The football authority's daily competition bulletin confirms that the national registration window is " .. (windowOpen and "open through the active calendar period" or "closed until the next scheduled period") .. ". This is competition governance inside the simulated football world, not real-world political reporting.", PreviewKind = "Governance" })
 	add("fixture_policy", "schedule", { Category = "LEAGUE OPERATIONS", Headline = country .. " competition schedule advances to matchday " .. tostring(league and league.Matchday or day), CardTitle = "MATCHDAY " .. tostring(league and league.Matchday or day) .. " SCHEDULE", Summary = "National results and tables have been updated alongside the club calendar.", Detail = "The " .. country .. " competition has processed matchday " .. tostring(league and league.Matchday or day) .. ". Fixtures, points, goals and table positions persist in the save and continue to evolve on every Advance Day action.", PreviewKind = "Governance" })
-	for _, transfer in simulation.Transfers do if transfer.UpdatedDay == day and (transfer.FromCountry == country or transfer.ToCountry == country) then add("transaction", "transfer:" .. transfer.TransferId .. ":" .. transfer.Status, { Category = "NATIONAL TRANSACTIONS", Headline = cardName(transfer.Player) .. " move reaches " .. transfer.Status, CardTitle = cardName(transfer.Player) .. "  •  " .. string.upper(transfer.Status), Summary = transfer.From .. " and " .. transfer.To .. " are involved in a " .. tostring(transfer.Fee) .. " coin valuation.", Detail = "The simulated transaction between " .. transfer.From .. " and " .. transfer.To .. " has reached the " .. transfer.Status .. " stage. The recorded valuation is " .. tostring(transfer.Fee) .. " coins and the player is rated " .. tostring(transfer.Overall) .. ".", Player = transfer.Player, PreviewKind = "Transfer", GraphicData = { Status = transfer.Status, From = transfer.FromGraphic or { Name = transfer.From }, To = transfer.ToGraphic or { Name = transfer.To }, PlayerName = cardName(transfer.Player), Fee = transfer.Fee, FeeLabel = feeLabel(transfer.Fee) }, Priority = 4 }) break end end
+	for _, transfer in simulation.Transfers do if transfer.UpdatedDay == day and (transfer.FromCountry == country or transfer.ToCountry == country) then add("transaction", "transfer:" .. transfer.TransferId .. ":" .. transfer.Status, { Category = "NATIONAL TRANSACTIONS", Headline = cardName(transfer.Player) .. " move reaches " .. transfer.Status, CardTitle = cardName(transfer.Player) .. "  •  " .. string.upper(transfer.Status), Summary = transfer.From .. " and " .. transfer.To .. " are involved in a " .. tostring(transfer.Fee) .. " coin valuation.", Detail = "The simulated transaction between " .. transfer.From .. " and " .. transfer.To .. " has reached the " .. transfer.Status .. " stage. The recorded valuation is " .. tostring(transfer.Fee) .. " coins and the player is rated " .. tostring(transfer.Overall) .. ".", Player = transfer.Player, PreviewKind = "Transfer", GraphicData = { Status = transfer.Status, From = graphicTeam(transfer.FromGraphic or { TeamId = transfer.FromTeamId, Name = transfer.From, Country = transfer.FromCountry }), To = graphicTeam(transfer.ToGraphic or { TeamId = transfer.ToTeamId, Name = transfer.To, Country = transfer.ToCountry }), PlayerName = cardName(transfer.Player), Fee = transfer.Fee, FeeLabel = feeLabel(transfer.Fee) }, Priority = 4 }) break end end
 	if results[1] and results[1].Star then add("player_interview", "interview:" .. tostring(results[1].Star.playerId), { Category = "NATIONAL INTERVIEW", Headline = cardName(results[1].Star) .. " react to the latest league result", CardTitle = cardName(results[1].Star) .. "  •  POST-MATCH", Summary = "The standout player reflects on a major national-league performance.", Detail = cardName(results[1].Star) .. " spoke after the recorded " .. results[1].Home .. " versus " .. results[1].Away .. " fixture. Their performance was selected by the simulation's match report, and the interview is tied to that result.", Quote = "The score matters, but so does how we carry this performance into the next match.", Player = results[1].Star, PreviewKind = "Interview", Priority = 4 }) end
 	return stories
 end
@@ -434,7 +445,7 @@ local function globalStories(profile: any, simulation: any, day: number): any
 	local leaders = {} for leagueCountry, league in simulation.Leagues do local first = leagueOrder(league)[1] if first then table.insert(leaders, { Country = leagueCountry, Team = first }) end end
 	table.sort(leaders, function(a, b) if a.Team.Points ~= b.Team.Points then return a.Team.Points > b.Team.Points end return a.Team.Name < b.Team.Name end)
 	if leaders[1] then local rows = {} for index = 1, math.min(4, #leaders) do table.insert(rows, { Name = leaders[index].Team.Name .. "  /  " .. leaders[index].Country, Points = leaders[index].Team.Points, Played = leaders[index].Team.Played }) end add("continental_table", "leaders", { Category = "GLOBAL TABLE WATCH", Headline = leaders[1].Team.Name .. " set the pace across the simulated leagues", CardTitle = "WORLD FORM  •  " .. leaders[1].Team.Name, Summary = leaders[1].Country .. " leaders hold " .. tostring(leaders[1].Team.Points) .. " points.", Detail = "Across every active national simulation, " .. leaders[1].Team.Name .. " currently have the strongest points total. Tables continue to update with the club calendar, and this comparison is recalculated from persisted standings.", PreviewKind = "Table", GraphicData = { Competition = "GLOBAL LEAGUE LEADERS", Leader = leaders[1].Team.Name, Rows = rows }, Priority = 6 }) end
-	for _, transfer in simulation.Transfers do if transfer.UpdatedDay == day then local big = transfer.Overall >= 84 or transfer.Fee >= 140000000 add(big and "big_transfer" or "transfer_talks", "transfer:" .. transfer.TransferId .. ":" .. transfer.Status, { Category = big and "GLOBAL TRANSFER" or "TRANSFER DESK", Headline = cardName(transfer.Player) .. " transaction reaches " .. transfer.Status, CardTitle = cardName(transfer.Player) .. "  •  " .. string.upper(transfer.Status), Summary = transfer.From .. " to " .. transfer.To .. "  •  " .. tostring(transfer.Fee) .. " coins.", Detail = "The cross-border simulation has advanced the transaction from " .. transfer.From .. " to " .. transfer.To .. " to the " .. transfer.Status .. " stage. The player's recorded overall is " .. tostring(transfer.Overall) .. " and the current valuation is " .. tostring(transfer.Fee) .. " coins.", Player = transfer.Player, PreviewKind = "Transfer", GraphicData = { Status = transfer.Status, From = transfer.FromGraphic or { Name = transfer.From }, To = transfer.ToGraphic or { Name = transfer.To }, PlayerName = cardName(transfer.Player), Fee = transfer.Fee, FeeLabel = feeLabel(transfer.Fee) }, Priority = big and 10 or 7 }) break end end
+	for _, transfer in simulation.Transfers do if transfer.UpdatedDay == day then local big = transfer.Overall >= 84 or transfer.Fee >= 140000000 add(big and "big_transfer" or "transfer_talks", "transfer:" .. transfer.TransferId .. ":" .. transfer.Status, { Category = big and "GLOBAL TRANSFER" or "TRANSFER DESK", Headline = cardName(transfer.Player) .. " transaction reaches " .. transfer.Status, CardTitle = cardName(transfer.Player) .. "  •  " .. string.upper(transfer.Status), Summary = transfer.From .. " to " .. transfer.To .. "  •  " .. tostring(transfer.Fee) .. " coins.", Detail = "The cross-border simulation has advanced the transaction from " .. transfer.From .. " to " .. transfer.To .. " to the " .. transfer.Status .. " stage. The player's recorded overall is " .. tostring(transfer.Overall) .. " and the current valuation is " .. tostring(transfer.Fee) .. " coins.", Player = transfer.Player, PreviewKind = "Transfer", GraphicData = { Status = transfer.Status, From = graphicTeam(transfer.FromGraphic or { TeamId = transfer.FromTeamId, Name = transfer.From, Country = transfer.FromCountry }), To = graphicTeam(transfer.ToGraphic or { TeamId = transfer.ToTeamId, Name = transfer.To, Country = transfer.ToCountry }), PlayerName = cardName(transfer.Player), Fee = transfer.Fee, FeeLabel = feeLabel(transfer.Fee) }, Priority = big and 10 or 7 }) break end end
 	for _, trophy in simulation.Trophies do if trophy.Day == day then add("trophy_winner", "trophy:" .. trophy.TrophyId, { Category = "TROPHY WINNERS", Headline = trophy.Winner .. " crowned champions of " .. trophy.Country, CardTitle = trophy.Winner .. "  •  CHAMPIONS", Summary = "The season simulation confirms a new national champion.", Detail = trophy.Winner .. " finished first in the persisted " .. trophy.Country .. " standings and have been awarded the season " .. tostring(trophy.Season) .. " trophy. The league table now moves into its next simulated season.", PreviewKind = "Trophy", GraphicData = { Winner = trophy.Winner, Competition = trophy.Country .. " CHAMPIONS  •  SEASON " .. tostring(trophy.Season) }, Priority = 12 }) if #stories >= 10 then break end end end
 	local showcase, showcaseReason = showcaseCandidate(simulation)
 	if showcase then
@@ -445,9 +456,45 @@ local function globalStories(profile: any, simulation: any, day: number): any
 	return stories
 end
 
+local function storyTeamKey(day: any, home: any, away: any): string
+	return tostring(day or 0) .. ":" .. string.lower(tostring(home or "")) .. ":" .. string.lower(tostring(away or ""))
+end
+
+local function refreshStoredGraphics(profile: any, simulation: any)
+	local resultsByTeams, transfersByRoute = {}, {}
+	for _, result in simulation.Results or {} do resultsByTeams[storyTeamKey(result.Day, result.Home, result.Away)] = result end
+	for _, transfer in simulation.Transfers or {} do transfersByRoute[string.lower(tostring(transfer.From) .. ":" .. tostring(transfer.To) .. ":" .. cardName(transfer.Player))] = transfer end
+	for _, story in profile.ClubMode.WorldNews or {} do
+		local data = type(story.GraphicData) == "table" and story.GraphicData or nil
+		if data and story.PreviewKind == "Match" then
+			local homeName = type(data.Home) == "table" and (data.Home.Name or data.Home.TeamName) or ""
+			local awayName = type(data.Away) == "table" and (data.Away.Name or data.Away.TeamName) or ""
+			local result = resultsByTeams[storyTeamKey(story.Day, homeName, awayName)]
+			if result then
+				story.GraphicData = matchGraphic(result, data.Status)
+			else
+				data.Home = story.Scope == "Club" and userClubGraphic(profile) or graphicTeam(data.Home or { Name = homeName })
+				data.Away = graphicTeam(data.Away or { Name = awayName })
+			end
+		elseif data and story.PreviewKind == "Transfer" then
+			local fromName = type(data.From) == "table" and (data.From.Name or data.From.TeamName) or ""
+			local toName = type(data.To) == "table" and (data.To.Name or data.To.TeamName) or ""
+			local transfer = transfersByRoute[string.lower(tostring(fromName) .. ":" .. tostring(toName) .. ":" .. tostring(data.PlayerName or ""))]
+			if transfer then
+				data.From = graphicTeam(transfer.FromGraphic or { TeamId = transfer.FromTeamId, Name = transfer.From, Country = transfer.FromCountry })
+				data.To = graphicTeam(transfer.ToGraphic or { TeamId = transfer.ToTeamId, Name = transfer.To, Country = transfer.ToCountry })
+			else
+				data.From = graphicTeam(data.From or { Name = fromName })
+				data.To = graphicTeam(data.To or { Name = toName })
+			end
+		end
+	end
+end
+
 function Service.Generate(profile: any, day: number)
 	day = math.max(1, math.floor(tonumber(day) or 1)) profile.ClubMode.WorldNews = type(profile.ClubMode.WorldNews) == "table" and profile.ClubMode.WorldNews or {}
 	local simulation = simulate(profile, day) local existing = {} for _, story in profile.ClubMode.WorldNews do local definition=Catalog.ById[tostring(story.TypeId or"")];if definition then story.PreviewKind=definition.PreviewKind end;existing[tostring(story.StableId)] = true end
+	refreshStoredGraphics(profile, simulation)
 	for _, collection in { clubStories(profile, day), nationStories(profile, simulation, day), globalStories(profile, simulation, day) } do for _, story in collection do if not existing[story.StableId] then table.insert(profile.ClubMode.WorldNews, story) existing[story.StableId] = true end end end
 	table.sort(profile.ClubMode.WorldNews, function(a, b) if (a.Day or 0) ~= (b.Day or 0) then return (a.Day or 0) > (b.Day or 0) end if (a.Priority or 0) ~= (b.Priority or 0) then return (a.Priority or 0) > (b.Priority or 0) end return tostring(a.StableId) < tostring(b.StableId) end)
 	while #profile.ClubMode.WorldNews > 260 do table.remove(profile.ClubMode.WorldNews) end

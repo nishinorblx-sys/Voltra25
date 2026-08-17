@@ -1,17 +1,12 @@
 --!strict
 
 local PlayerDatabase = require(script.Parent.PlayerDatabase)
+local TeamLogoGenerator = require(script.Parent.TeamLogoGenerator)
 
 local MINIMUM_TEAMS_PER_COUNTRY = 18
 local MAX_ROSTER_SIZE = 25
 local DEFAULT_FORMATION = "4-3-3"
 
-local palette = {
-	{ "B7FF1A", "050505", "D9D9D9" }, { "245BFF", "F5F7F2", "FFCB45" },
-	{ "D91E36", "F5F7F2", "111111" }, { "7D2CFF", "111111", "B7FF1A" },
-	{ "FF7A18", "050505", "F5F7F2" }, { "17C3B2", "111111", "D9D9D9" },
-	{ "F5D547", "192A56", "F5F7F2" }, { "D9D9D9", "1B1B1B", "9FFF00" },
-}
 local generatedNames = {
 	"Apex", "Athletic", "City", "Comets", "Dynamos", "Eclipse", "Forge", "Guardians", "Metro",
 	"Neon", "Nova", "Olympic", "Pulse", "Rangers", "Rovers", "Storm", "Titans", "United",
@@ -104,8 +99,9 @@ local function register(teamList: { any }, idMap: { [string]: any }, countryMap:
 	local starting = {}
 	for index = 1, math.min(11, #roster) do table.insert(starting, roster[index]) end
 	local index = #teamList + 1
-	local colors = palette[(index - 1) % #palette + 1]
 	local id = string.format("%s_%s_%03d", slug(country), slug(teamName), index)
+	local logoIdentity = TeamLogoGenerator.Generate(teamName, country, league, generated)
+	local colors = { logoIdentity.Colors.Primary, logoIdentity.Colors.Secondary, logoIdentity.Colors.Accent }
 	local forwards = { ST = true, CF = true, LW = true, RW = true, LM = true, RM = true }
 	local midfielders = { CM = true, CDM = true, CAM = true, LM = true, RM = true }
 	local defenders = { GK = true, CB = true, LB = true, RB = true, LWB = true, RWB = true }
@@ -114,8 +110,9 @@ local function register(teamList: { any }, idMap: { [string]: any }, countryMap:
 		overall = mean(starting), attack = mean(starting, function(p) return forwards[p.bestPosition] == true end),
 		midfield = mean(starting, function(p) return midfielders[p.bestPosition] == true end),
 		defense = mean(starting, function(p) return defenders[p.bestPosition] == true end),
-		formation = DEFAULT_FORMATION, badgePreset = generated and "GeneratedHex" or "ClubShield",
-		logo = string.upper(string.sub(teamName:gsub("[^%a]", ""), 1, 2)), generated = generated,
+		formation = DEFAULT_FORMATION, badgePreset = logoIdentity.BadgeIdentity.BadgePreset,
+		logo = logoIdentity.Abbreviation, generated = generated,
+		BadgeIdentity = logoIdentity.BadgeIdentity, badgeIdentity = logoIdentity.BadgeIdentity,
 		colors = { Primary = colors[1], Secondary = colors[2], Accent = colors[3] },
 		kits = {
 			Home = { Name = "Home", Primary = colors[1], Secondary = colors[2], Accent = colors[3], Style = "Vertical Stripes", NumberColor = colors[3] },
