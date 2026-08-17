@@ -65,6 +65,37 @@ function Tests.Run():any
 			screen:Destroy()
 		end)
 	end
+	test("newsroom uses editorial tiles desk filters article detail and player viewports",function()
+		local screen=Instance.new("ScreenGui");screen.Name="WorldNewsBoardUITest";screen.IgnoreGuiInset=true;screen.Parent=CoreGui
+		local host=Instance.new("Frame");host.BackgroundTransparency=1;host.Size=UDim2.fromOffset(1200,900);host.Parent=screen
+		local player=fakeState().Management.OfficialSquad.Players[1]
+		local portrait={playerId=player.CardInstanceId,displayName=player.Name,bestPosition=player.Position,overall=player.Overall,portraitSeed=player.PortraitSeed,appearance=player.Appearance}
+		local stories={}
+		for index=1,9 do
+			local scope=index<=3 and"Club"or index<=6 and"Nation"or"Global"
+			table.insert(stories,{StableId="newsroom:"..index,TypeId=string.lower(scope)..".player_interview.interview",Scope=scope,Category=index==1 and"WORLD INTERVIEW"or"MATCH REPORT",Reporter="VOLTRA NEWS",Headline="DETAILED FOOTBALL HEADLINE "..index,CardTitle="SIMPLE STORY TITLE "..index,Summary="The concise report summary is shown here.",Detail="This longer article explanation records the simulated event and gives the player the full context requested.",Quote=index==1 and"We earned the moment together."or nil,Day=3,Priority=10-index,PreviewKind=index==1 and"Interview"or index%3==0 and"Trophy"or"Match",Player=index==1 and portrait or nil})
+		end
+		local component=require(StarterPlayer.StarterPlayerScripts.VTRClient.Components.WorldNewsWorkspace)
+		local board=component.new(host,{Stories=stories,Mobile=false});task.wait()
+		expect(board.Name=="WorldNewsWorkspace"and board:FindFirstChild("NewsBoard")~=nil,"Editorial newsroom shell is missing")
+		for _,scope in{"All","Club","Nation","Global"}do local tab=board:FindFirstChild("News"..scope.."Tab",true);expect(tab~=nil and tab:IsA("TextButton")and tab:GetAttribute("VTRNewsScope")==scope,"News desk filter is missing: "..scope)end
+		local cards={}
+		for _,item in board:GetDescendants()do if item.Name=="NewsStoryCard"then table.insert(cards,item);expect(item:IsA("TextButton")and item:GetAttribute("VTRStoryId")~="","News tile is not an accessible story action");local viewport=item:FindFirstChild("NewsPreviewViewport");expect(viewport~=nil and viewport:IsA("ViewportFrame")and viewport:FindFirstChild("NewsPreviewWorld")~=nil,"News tile is missing its code-native Viewport preview")end end
+		expect(#cards==9,"The editorial grid did not render every available report")
+		local featured=board:FindFirstChild("NewsStoryCard",true);expect(featured~=nil,"Featured story is missing")
+		local interviewModel=featured:FindFirstChild("NewsPreviewWorld",true)and featured:FindFirstChild("NewsPreviewWorld",true):FindFirstChildWhichIsA("Model")
+		expect(interviewModel~=nil and string.find(interviewModel.Name,"CardPortraitPlayer_",1,true)~=nil,"Interview preview does not use the actual player model")
+		local open=featured:FindFirstChild("OpenArticle");expect(open~=nil and open:IsA("BindableEvent"),"News tile has no article-open contract");open:Fire();task.wait()
+		local detail=board:FindFirstChild("NewsStoryDetail");expect(detail~=nil and detail:FindFirstChild("ArticleHeadline",true)~=nil and detail:FindFirstChild("ArticleDetail",true)~=nil and detail:FindFirstChild("ArticlePreview",true)~=nil,"Clicking a news tile does not open the detailed article treatment")
+		local close=detail:FindFirstChild("CloseNewsArticleButton",true);expect(close~=nil and close:IsA("TextButton"),"Detailed article cannot be closed")
+
+		local mobileHost=Instance.new("Frame");mobileHost.BackgroundTransparency=1;mobileHost.Size=UDim2.fromOffset(390,950);mobileHost.Position=UDim2.fromOffset(1210,0);mobileHost.Parent=screen
+		local mobileBoard=component.new(mobileHost,{Stories=stories,Mobile=true});task.wait()
+		local mobileCards={};for _,item in mobileBoard:GetDescendants()do if item.Name=="NewsStoryCard"then table.insert(mobileCards,item)end end
+		table.sort(mobileCards,function(a,b)return a.AbsolutePosition.Y<b.AbsolutePosition.Y end)
+		expect(#mobileCards==9 and mobileCards[1].AbsolutePosition.Y+mobileCards[1].AbsoluteSize.Y<mobileCards[2].AbsolutePosition.Y,"Mobile news tiles overlap instead of using a readable single-column feed")
+		screen:Destroy()
+	end)
 	test("calendar renders live action progress for roles and captain",function()
 		local screen=Instance.new("ScreenGui");screen.Name="ClubTaskProgressUITest";screen.IgnoreGuiInset=true;screen.Parent=CoreGui
 		local host=Instance.new("Frame");host.BackgroundTransparency=1;host.Size=UDim2.fromOffset(1200,760);host.Parent=screen

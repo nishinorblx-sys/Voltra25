@@ -133,12 +133,7 @@ function Shell.new(context:any):Frame
 			local revealKey=tostring(matchday.RevealKey or matchday.FixtureId or matchday.Day or"matchday")
 			if not context.DisableMatchdayReveal and not revealedMatchdays[revealKey]then revealedMatchdays[revealKey]=true;task.defer(function()if alive and group.Parent then MatchdayTakeover.Reveal(group,matchday)end end)end
 		else CalendarView.new(parent,{Month=management.CalendarMonth,Mobile=mobile(),OnAdvance=function()perform(function()return service:AdvanceDay()end)end,OnSelectDay=function(day:number)perform(function()return service:SelectCalendarDay(day)end)end,OnEvent=openCalendarEvent})end
-		local headline=Visual.CutCornerSurface(parent,UDim2.new(1,0,0,124),Theme.Colors.Warning)
-		local story=management.WorldNews and management.WorldNews[1]
-		Visual.Label(headline,"WORLD FOOTBALL NETWORK",UDim2.fromOffset(18,12),UDim2.new(1,-36,0,18),8,Theme.Colors.Electric,Theme.Fonts.Strong)
-		Visual.Label(headline,story and story.Headline or"WORLD NEWS DESK INITIALISING",UDim2.fromOffset(18,36),UDim2.new(1,-36,0,30),17,Theme.Colors.White,Theme.Fonts.Display).TextTruncate=Enum.TextTruncate.AtEnd
-		local summary=Visual.Label(headline,story and story.Summary or"The football world is preparing its first reports.",UDim2.fromOffset(18,72),UDim2.new(1,-36,0,36),8,Theme.Colors.Silver,Theme.Fonts.Body);summary.TextWrapped=true
-		WorldNewsWorkspace.new(parent,management.WorldNews)
+		WorldNewsWorkspace.new(parent,{Stories=management.WorldNews,Mobile=mobile()})
 	end
 	local function renderSquad(parent:Instance)
 		if selectedId and playerData then

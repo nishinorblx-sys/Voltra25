@@ -14,6 +14,7 @@ local Preseason = require(script.Parent.Parent.Services.PreseasonService)
 local Matchday = require(script.Parent.Parent.Services.ClubMatchdayService)
 local Ascension = require(script.Parent.Parent.Services.CampaignAscensionService)
 local TeamDatabase = require(script.Parent.Parent.Data.TeamDatabase)
+local WorldNewsCatalog = require(script.Parent.Parent.Data.WorldNewsCatalog)
 local Resolver = require(game:GetService("ReplicatedStorage").VTR.Shared.CardProgressionResolver)
 local Tests = {}
 
@@ -211,12 +212,45 @@ function Tests.Run(): any
 		expect(#value.ClubMode.AcademyMonthlyReports >= 1, "Monthly Academy Report was not generated")
 	end)
 
-	test("world news has ten unique meaningful stories", function()
+	test("world news catalog simulation and factual desk contracts", function()
 		local value = profile()
+		local appearance = { skinTone = "Brown", faceShape = "Oval", eyeType = "Focused", eyebrowType = "Straight", noseType = "Straight", mouthType = "Neutral", hairStyle = "BuzzCut", hairColor = "Black", facialHair = "None", facialHairColor = "None", bodyBuild = "Balanced", heightClass = "Average", portraitExpression = "Focused", specialPortrait = false, accessoryType = "None", accessoryColor = "Black", avatarVersion = "R6", cardPose = "Standard", celebrationStyle = "Calm", walkStyle = "Balanced" }
+		for index, card in value.PlayerCardInventory do card.Appearance = appearance card.PortraitSeed = index end
+		local catalog = News.CatalogSummary()
+		expect(catalog.Count == WorldNewsCatalog.Count and catalog.Count >= 100, "World News does not expose at least 100 typed formats")
+		expect(catalog.ScopeCounts.Club >= 30 and catalog.ScopeCounts.Nation >= 30 and catalog.ScopeCounts.Global >= 30, "A news desk has insufficient editorial variety")
 		local stories = News.Public(value)
-		local ids = {}
-		for _, story in stories do expect(not ids[story.StableId], "World News duplicated a stable event") ids[story.StableId] = true expect(story.Headline ~= "" and story.Summary ~= "", "World News story is empty") end
+		local ids, counts = {}, { Club = 0, Nation = 0, Global = 0 }
+		for _, story in stories do
+			expect(not ids[story.StableId], "World News duplicated a stable event") ids[story.StableId] = true
+			expect(story.Headline ~= "" and story.CardTitle ~= "" and story.Summary ~= "" and story.Detail ~= "" and story.TypeId ~= "", "World News story is missing editorial content")
+			expect(WorldNewsCatalog.ById[story.TypeId] ~= nil, "World News used an unregistered story type")
+			counts[story.Scope] += 1
+			if story.Scope == "Club" then expect(not string.find(string.upper(story.Headline .. " " .. story.Detail), "INJUR", 1, true), "Club News fabricated an injury") end
+		end
 		expect(#stories >= 10, "World News contains fewer than ten stories")
+		expect(counts.Club >= 5 and counts.Club <= 15 and counts.Nation > 0 and counts.Global > 0, "World News desks did not publish the required daily mix")
+		local secondRead = News.Public(value)
+		expect(#secondRead == #stories and secondRead[1].StableId == stories[1].StableId, "Repeated World News reads duplicated or reordered reports")
+
+		News.Generate(value, 2)
+		local clubInterviews = 0
+		for _, story in value.ClubMode.WorldNews do
+			if story.Day == 2 and story.Scope == "Club" and story.PreviewKind == "Interview" then
+				clubInterviews += 1
+				expect(story.Player and type(story.Player.appearance) == "table" and type(story.Player.portraitSeed) == "number", "Club interview does not include the real saved player model data")
+			end
+		end
+		expect(clubInterviews >= 2, "The every-two-days club interview cadence did not publish")
+
+		News.Generate(value, 3)
+		local simulation = value.ClubMode.WorldSimulation
+		local countryCount, resultCountries = 0, {}
+		for country in simulation.Leagues do countryCount += 1 resultCountries[country] = false end
+		expect(countryCount == #TeamDatabase.GetCountries(), "Not every supported national league is being simulated")
+		for _, result in simulation.Results do resultCountries[result.Country] = true end
+		for country, simulated in resultCountries do expect(simulated, country .. " has no persisted simulated results") end
+		expect(#simulation.Transfers > 0 and simulation.Transfers[1].OpenedDay == 3, "The cross-league transaction simulation did not advance with the calendar")
 	end)
 
 	test("every preparation task has a briefing and valid destination", function()

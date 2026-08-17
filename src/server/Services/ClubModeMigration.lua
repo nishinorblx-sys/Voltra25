@@ -30,7 +30,7 @@ local function defaults(now: number): any
 		PlayerRelationships = {}, PlayerContracts = {}, RolePromises = {}, PlayerMood = {}, ConversationHistory = {}, AgentProfiles = {}, ContractNegotiations = {},
 		TrainingCredits = 120, CoachingStaff = {}, TrainingSchedule = {}, TrainingProcessingLedger = {},
 		ScoutAssignments = {}, ScoutingReports = {}, AcademyRoster = {}, AcademyMonthlyReports = {},
-		WorldSimulation = { Seed = 77125, Day = 1, Clubs = {}, Results = {}, Table = {}, TopScorers = {} }, WorldNews = {},
+		WorldSimulation = { Seed = 77125, Day = 1, LastProcessedDay = 0, Leagues = {}, Results = {}, Transfers = {}, Trophies = {}, TopScorers = {} }, WorldNews = {},
 		LeagueSelection = { LeagueId = "", Locked = false, SelectedAt = 0 },
 		Preseason = { TournamentId = "", Selected = false, Fixtures = {}, Completed = false, RewardLedger = {} },
 		IncomingTransfers = {}, IndividualBoosters = { Inventory = { pace = 1, shooting = 1, passing = 1, dribbling = 1, defending = 1, physical = 1, confidence = 1, fitness_protection = 1 }, ApplicationLedger = {} },
