@@ -99,12 +99,23 @@ function Tests.Run():any
 		player.Relationship={History={{Day=1,Manager="Your recent form has lifted the team.",Player="I appreciate that, boss."}},Relationship={ManagerSessionsThisWeek=0},Mood={State="Happy",Emoji="🙂",Modifier=1}}
 		player.RolePromise=player.Promise
 		player.ContractMatches=player.Contract.MatchesRemaining
-		player.ContractNegotiation={Agent=player.Agent,Contract=player.Contract}
-		player.Boosters={Definitions={},Inventory={}}
+		player.ContractNegotiation={Agent=player.Agent,Contract=player.Contract,MaximumRounds=4,Negotiation={Status="AgentNegotiation",Round=1,PlayerAcceptance=70,AgentAcceptance=45,Desired={PromisedRole="Important Player",WeeklyWage=1710,LengthMatches=24,SigningBonus=4200,AppearanceBonus=210,ReleaseClause=137000,PerformanceBonus=430,AgentFee=2050,QualificationBonus=0}}}
+		player.Boosters={Definitions={physical={Name="PHYSICAL"},defending={Name="DEFENDING"},fitness_protection={Name="FITNESS PROTECTION"}},Inventory={physical=1,defending=1,fitness_protection=1},PlayerState={Active={}}}
 		local workspace=require(StarterPlayer.StarterPlayerScripts.VTRClient.Components.PlayerManagementWorkspace).new(host,{Player=player,OnConversation=function()end,OnRole=function()end,OnCaptain=function()end,OnStartNegotiation=function()end,OnContractConversation=function()end,OnContractOffer=function()end,OnSignContract=function()end,OnBooster=function()end})
 		task.wait()
 		local captainAction=workspace:FindFirstChild("SetCaptainButton",true)
 		expect(captainAction~=nil and captainAction:IsA("TextButton")and captainAction:GetAttribute("VTRCaptainSelected")==true,"Player dossier does not expose persisted captain selection")
+		local contract=workspace:FindFirstChild("ContractNegotiationSection",true)
+		local development=workspace:FindFirstChild("PlayerDevelopmentSection",true)
+		expect(contract~=nil and development~=nil,"Contract and development sections are not separated")
+		local expectedTerms={PromisedRole=true,WeeklyWage=true,LengthMatches=true,SigningBonus=true,AppearanceBonus=true,ReleaseClause=true,PerformanceBonus=true,AgentFee=true}
+		local termCount=0
+		local termCards={}
+		for _,item in contract:GetDescendants()do if item.Name=="ContractTermCard"then local key=tostring(item:GetAttribute("VTRContractTerm")or"");expect(expectedTerms[key]==true,"Unexpected contract category "..key);expectedTerms[key]=nil;termCount+=1;table.insert(termCards,item) elseif item:IsA("TextButton")then expect(item:GetAttribute("VTRBoosterId")==nil,"Development booster leaked into contract negotiation")end end
+		expect(termCount==8 and next(expectedTerms)==nil,"Contract negotiation does not expose all eight real terms")
+		for first=1,#termCards-1 do for second=first+1,#termCards do local a,b=termCards[first],termCards[second];local overlapX=a.AbsolutePosition.X<b.AbsolutePosition.X+b.AbsoluteSize.X and b.AbsolutePosition.X<a.AbsolutePosition.X+a.AbsoluteSize.X;local overlapY=a.AbsolutePosition.Y<b.AbsolutePosition.Y+b.AbsoluteSize.Y and b.AbsolutePosition.Y<a.AbsolutePosition.Y+a.AbsoluteSize.Y;expect(not(overlapX and overlapY),"Contract term controls overlap")end end
+		expect(development.AbsolutePosition.Y>=contract.AbsolutePosition.Y+contract.AbsoluteSize.Y,"Player Development overlaps contract negotiation")
+		for _,boosterId in{"physical","defending","fitness_protection"}do local found=false;for _,item in development:GetDescendants()do if item:IsA("TextButton")and item:GetAttribute("VTRBoosterId")==boosterId then found=true break end end;expect(found,boosterId.." is missing from Player Development")end
 		local rows=0
 		local avatars=0
 		for _,item in workspace:GetDescendants()do if item.Name=="ChatMessageRow"then rows+=1 elseif item.Name=="ChatAvatar"then avatars+=1 end end

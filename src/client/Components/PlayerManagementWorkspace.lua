@@ -12,11 +12,24 @@ local function action(parent: Instance, text: string, x: number, y: number, call
 	local item = Button.new({ Text = text, Variant = primary and "Primary" or "Secondary", Size = UDim2.fromOffset(142, 36), OnActivated = callback }) item.Position = UDim2.fromOffset(x, y) item.Parent = parent return item
 end
 
+local ROLE_OPTIONS = { "Backup", "Prospect", "Role Player", "Important Player", "Key Player", "Club Star" }
+local TERM_LIMITS = {
+	LengthMatches = { 6, 60 }, WeeklyWage = { 0, 10000000 }, SigningBonus = { 0, 100000000 },
+	AppearanceBonus = { 0, 10000000 }, ReleaseClause = { 0, 1000000000 }, PerformanceBonus = { 0, 10000000 }, AgentFee = { 0, 100000000 },
+}
+
+local function money(value: any): string
+	local amount = math.max(0, math.floor(tonumber(value) or 0))
+	local formatted = tostring(amount)
+	repeat formatted, amount = string.gsub(formatted, "^(-?%d+)(%d%d%d)", "%1,%2") until amount == 0
+	return formatted
+end
+
 function Workspace.new(parent: Instance, props: any): ScrollingFrame
 	local player = props.Player
 	local profile = ResponsiveLayoutService.GetProfile(parent)
 	local narrow = profile.IsNarrow or profile.UsableSize.X < 760
-	local root = Instance.new("ScrollingFrame") root.Name = "PlayerManagementWorkspace" root.BackgroundTransparency = 1 root.BorderSizePixel = 0 root.Size = UDim2.new(1, 0, 0, narrow and 1380 or 1010) root.AutomaticCanvasSize = Enum.AutomaticSize.Y root.CanvasSize = UDim2.new() root.ScrollBarThickness = 3 root.Parent = parent
+	local root = Instance.new("ScrollingFrame") root.Name = "PlayerManagementWorkspace" root.BackgroundTransparency = 1 root.BorderSizePixel = 0 root.Size = UDim2.new(1, 0, 0, narrow and 1920 or 1284) root.AutomaticCanvasSize = Enum.AutomaticSize.Y root.CanvasSize = UDim2.new() root.ScrollBarThickness = 3 root.Parent = parent
 	local hero = Visual.CutCornerSurface(root, UDim2.new(1, -6, 0, 250), Theme.Colors.Electric)
 	local portrait = PlayerPortrait.new({ Parent = hero, Player = { Name = player.Name, displayName = player.Name, appearance = player.Appearance, portraitSeed = player.PortraitSeed }, Size = UDim2.fromOffset(190, 210), Circular = false }) portrait.Position = UDim2.fromOffset(18, 20)
 	Visual.Label(hero, string.upper(player.Name), UDim2.fromOffset(230, 24), UDim2.new(1, -250, 0, 38), 28, Theme.Colors.White, Theme.Fonts.Display)
@@ -73,7 +86,7 @@ function Workspace.new(parent: Instance, props: any): ScrollingFrame
 	local replyLayout = Instance.new("UIGridLayout") replyLayout.CellSize = UDim2.new(.5, -5, 0, 42) replyLayout.CellPadding = UDim2.fromOffset(10, 10) replyLayout.FillDirectionMaxCells = 2 replyLayout.Parent = replyGrid
 	local topics = { { "PRAISE FORM", "praise_form" }, { "ENCOURAGE", "encourage" }, { "PROMISE MINUTES", "promise_minutes" }, { "DISCUSS ROLE", "discuss_role" }, { "DISCUSS CONTRACT", "discuss_contract" }, { "REASSURE", "reassure_injury" } }
 	for index, topic in topics do local button = Button.new({Text = topic[1], Variant = index == 1 and "Primary" or "Secondary", Disabled = remainingSessions <= 0, Size = UDim2.new(1, 0, 1, 0), OnActivated = function() props.OnConversation(topic[2]) end}) button.Name = "QuickReply" .. topic[2]:gsub("%W", "") button.LayoutOrder = index button.Parent = replyGrid end
-	local contract = Visual.ContractDocument(root, narrow and UDim2.new(1, -6, 0, 356) or UDim2.new(.44, -6, 0, 552), Color3.fromRGB(225, 229, 214)) contract.Position = narrow and UDim2.fromOffset(0, 1010) or UDim2.new(.56, 6, 0, 444)
+	local contract = Visual.ContractDocument(root, narrow and UDim2.new(1, -6, 0, 552) or UDim2.new(.44, -6, 0, 552), Color3.fromRGB(225, 229, 214)) contract.Name = "ContractNegotiationSection" contract.Position = narrow and UDim2.fromOffset(0, 1010) or UDim2.new(.56, 6, 0, 444)
 	Visual.Label(contract, "CONTRACT NEGOTIATION", UDim2.fromOffset(18, 14), UDim2.new(1, -36, 0, 22), 12, Theme.Colors.White, Theme.Fonts.Display)
 	local negotiation = contractData.Negotiation
 	local stage = negotiation and negotiation.Status or "NotStarted"
@@ -83,14 +96,70 @@ function Workspace.new(parent: Instance, props: any): ScrollingFrame
 	Visual.CircularStatusMeter(contract, playerMeter, "PLAYER", UDim2.fromOffset(18, 73), 80, Theme.Colors.Electric)
 	Visual.CircularStatusMeter(contract, agentMeter, "AGENT", UDim2.fromOffset(110, 73), 80, Theme.Colors.Warning)
 	local desired = negotiation and negotiation.Desired or contractData.Contract or {}
-	Visual.Label(contract, "LENGTH  " .. tostring(desired.LengthMatches or desired.MatchesRemaining or "--") .. "  •  WAGE  " .. tostring(desired.WeeklyWage or "--") .. "\nSIGNING  " .. tostring(desired.SigningBonus or "--") .. "  •  AGENT FEE  " .. tostring(desired.AgentFee or "--") .. "\nROLE  " .. string.upper(tostring(desired.PromisedRole or promise.Role or "--")), UDim2.fromOffset(207, 73), UDim2.new(1, -225, 0, 88), 8, Theme.Colors.Silver, Theme.Fonts.Strong).TextWrapped = true
-	if stage == "NotStarted" or stage == "Signed" or stage == "CoolingOff" then action(contract, "MEET PLAYER", 18, 174, props.OnStartNegotiation, true)
-	elseif stage == "PlayerConversation" then action(contract, "COMMIT ROLE", 18, 174, function() props.OnContractConversation("CommitRole") end, true) action(contract, "EXPLAIN AMBITION", 170, 174, function() props.OnContractConversation("ExplainAmbition") end)
-	elseif stage == "AgentNegotiation" then action(contract, "SUBMIT TERMS", 18, 174, function() props.OnContractOffer(desired) end, true)
-	elseif stage == "FinalApproval" then action(contract, "SIGN CONTRACT", 18, 174, props.OnSignContract, true) end
+	local source = negotiation and negotiation.Offer or desired
+	local offer = table.clone(source)
+	offer.PromisedRole = tostring(offer.PromisedRole or promise.Role or "Prospect")
+	offer.LengthMatches = tonumber(offer.LengthMatches or offer.MatchesRemaining) or 24
+	for _, key in { "WeeklyWage", "SigningBonus", "AppearanceBonus", "ReleaseClause", "PerformanceBonus", "AgentFee", "QualificationBonus" } do offer[key] = tonumber(offer[key]) or 0 end
+	Visual.Label(contract, "NEGOTIABLE TERMS\nROUND  " .. tostring(negotiation and negotiation.Round or 0) .. "/" .. tostring(contractData.MaximumRounds or 4) .. "\nADJUST THE OFFER BEFORE SUBMITTING", UDim2.fromOffset(207, 77), UDim2.new(1, -225, 0, 76), 7, Theme.Colors.Silver, Theme.Fonts.Strong).TextWrapped = true
+	local editable = stage == "AgentNegotiation"
+	local terms = {
+		{ Key = "PromisedRole", Label = "ROLE PROMISE", Kind = "Role" }, { Key = "WeeklyWage", Label = "WAGE", Kind = "Money" },
+		{ Key = "LengthMatches", Label = "CONTRACT LENGTH", Kind = "Length" }, { Key = "SigningBonus", Label = "SIGNING BONUS", Kind = "Money" },
+		{ Key = "AppearanceBonus", Label = "APPEARANCE BONUS", Kind = "Money" }, { Key = "ReleaseClause", Label = "RELEASE CLAUSE", Kind = "Money" },
+		{ Key = "PerformanceBonus", Label = "PERFORMANCE BONUS", Kind = "Money" }, { Key = "AgentFee", Label = "AGENT FEE", Kind = "Money" },
+	}
+	local termGrid = Instance.new("Frame") termGrid.Name = "ContractTermGrid" termGrid.BackgroundTransparency = 1 termGrid.Position = UDim2.fromOffset(18, 170) termGrid.Size = UDim2.new(1, -36, 0, 248) termGrid.Parent = contract
+	local termLayout = Instance.new("UIGridLayout") termLayout.CellSize = UDim2.new(.5, -5, 0, 56) termLayout.CellPadding = UDim2.fromOffset(10, 8) termLayout.FillDirectionMaxCells = 2 termLayout.Parent = termGrid
+	local function stepFor(key: string): number
+		if key == "LengthMatches" then return 6 end
+		local basis = math.max(tonumber(offer[key]) or 0, tonumber(desired[key]) or 0)
+		if key == "ReleaseClause" then return math.max(1000, math.floor(basis * .1 / 100) * 100) end
+		return math.max(10, math.floor(basis * .1 / 10) * 10)
+	end
+	for index, term in terms do
+		local cell = Instance.new("Frame") cell.Name = "ContractTermCard" cell:SetAttribute("VTRContractTerm", term.Key) cell.LayoutOrder = index cell.BackgroundColor3 = Color3.fromRGB(20, 27, 23) cell.BorderSizePixel = 0 cell.Parent = termGrid
+		local cellCorner = Instance.new("UICorner") cellCorner.CornerRadius = UDim.new(0, 8) cellCorner.Parent = cell
+		Visual.Label(cell, term.Label, UDim2.fromOffset(9, 5), UDim2.new(1, -70, 0, 16), 6, Theme.Colors.Muted, Theme.Fonts.Strong)
+		local value = Visual.Label(cell, "", UDim2.fromOffset(9, 24), UDim2.new(1, -70, 0, 23), 8, Theme.Colors.White, Theme.Fonts.Display) value.TextTruncate = Enum.TextTruncate.AtEnd
+		local function updateValue() value.Text = term.Kind == "Role" and string.upper(tostring(offer[term.Key])) or term.Kind == "Length" and (tostring(math.floor(offer[term.Key])) .. " MATCHES") or money(offer[term.Key]) end
+		local function adjust(direction: number)
+			if not editable then return end
+			if term.Kind == "Role" then
+				local roleIndex = table.find(ROLE_OPTIONS, offer.PromisedRole) or 1
+				offer.PromisedRole = ROLE_OPTIONS[(roleIndex - 1 + direction) % #ROLE_OPTIONS + 1]
+			else
+				local limits = TERM_LIMITS[term.Key]
+				offer[term.Key] = math.clamp(math.floor((tonumber(offer[term.Key]) or 0) + stepFor(term.Key) * direction), limits[1], limits[2])
+			end
+			updateValue()
+		end
+		local minus = Button.new({ Text = "−", Variant = "Secondary", Disabled = not editable, Size = UDim2.fromOffset(24, 24), OnActivated = function() adjust(-1) end }) minus.Name = "Decrease" .. term.Key minus.Position = UDim2.new(1, -56, 0, 16) minus.Parent = cell
+		local plus = Button.new({ Text = "+", Variant = "Secondary", Disabled = not editable, Size = UDim2.fromOffset(24, 24), OnActivated = function() adjust(1) end }) plus.Name = "Increase" .. term.Key plus.Position = UDim2.new(1, -28, 0, 16) plus.Parent = cell
+		updateValue()
+	end
+	if stage == "NotStarted" or stage == "Signed" or stage == "CoolingOff" then action(contract, "MEET PLAYER", 18, 438, props.OnStartNegotiation, true)
+	elseif stage == "PlayerConversation" then action(contract, "COMMIT ROLE", 18, 438, function() props.OnContractConversation("CommitRole") end, true) action(contract, "EXPLAIN AMBITION", 170, 438, function() props.OnContractConversation("ExplainAmbition") end)
+	elseif stage == "AgentNegotiation" then action(contract, "SUBMIT OFFER", 18, 438, function() props.OnContractOffer(table.clone(offer)) end, true)
+	elseif stage == "FinalApproval" then action(contract, "SIGN CONTRACT", 18, 438, props.OnSignContract, true) end
+	Visual.Label(contract, editable and "ALL EIGHT TERMS AFFECT THE NEGOTIATION" or "TERMS UNLOCK DURING THE AGENT NEGOTIATION STAGE", UDim2.fromOffset(18, 482), UDim2.new(1, -36, 0, 18), 6, editable and Theme.Colors.Electric or Theme.Colors.Muted, Theme.Fonts.Strong)
 	local boosters = player.Boosters or {}
-	local bx = 18
-	for id, definition in boosters.Definitions or {} do if (boosters.Inventory and boosters.Inventory[id] or 0) > 0 then local button = action(contract, definition.Name, bx, 224, function() props.OnBooster(id) end) button.Size = UDim2.fromOffset(118, 34) bx += 126 if bx > 280 then break end end end
+	local developmentHeight = narrow and 330 or 260
+	local development = Visual.CutCornerSurface(root, UDim2.new(1, -6, 0, developmentHeight), Theme.Colors.Electric) development.Name = "PlayerDevelopmentSection" development.Position = narrow and UDim2.fromOffset(0, 1576) or UDim2.fromOffset(0, 1010)
+	Visual.Label(development, "PLAYER DEVELOPMENT & TRAINING", UDim2.fromOffset(18, 13), UDim2.new(1, -36, 0, 24), 14, Theme.Colors.White, Theme.Fonts.Display)
+	local activeBoosters = boosters.PlayerState and boosters.PlayerState.Active or {}
+	Visual.Label(development, "TEMPORARY INDIVIDUAL PROGRAMMES  •  " .. tostring(#activeBoosters) .. "/2 ACTIVE", UDim2.fromOffset(18, 40), UDim2.new(1, -36, 0, 18), 7, Theme.Colors.Electric, Theme.Fonts.Strong)
+	local boosterGrid = Instance.new("Frame") boosterGrid.Name = "DevelopmentBoosterGrid" boosterGrid.BackgroundTransparency = 1 boosterGrid.Position = UDim2.fromOffset(18, 70) boosterGrid.Size = UDim2.new(1, -36, 1, -86) boosterGrid.Parent = development
+	local boosterLayout = Instance.new("UIGridLayout") boosterLayout.CellSize = UDim2.new(narrow and .5 or .25, narrow and -5 or -8, 0, 48) boosterLayout.CellPadding = UDim2.fromOffset(10, 10) boosterLayout.FillDirectionMaxCells = narrow and 2 or 4 boosterLayout.Parent = boosterGrid
+	local boosterOrder = { "pace", "shooting", "passing", "dribbling", "defending", "physical", "confidence", "fitness_protection" }
+	for index, id in boosterOrder do
+		local definition = boosters.Definitions and boosters.Definitions[id]
+		if definition then
+			local quantity = tonumber(boosters.Inventory and boosters.Inventory[id]) or 0
+			local button = Button.new({ Text = tostring(definition.Name) .. "  ×" .. tostring(quantity), Variant = "Secondary", Disabled = quantity <= 0 or #activeBoosters >= 2, Size = UDim2.new(1, 0, 1, 0), OnActivated = function() props.OnBooster(id) end })
+			button.Name = "DevelopmentBoosterButton" button:SetAttribute("VTRBoosterId", id) button.LayoutOrder = index button.Parent = boosterGrid
+		end
+	end
 	return root
 end
 

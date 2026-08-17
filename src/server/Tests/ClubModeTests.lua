@@ -161,6 +161,18 @@ function Tests.Run(): any
 		expect(Contracts.Sign(value, cardId, "sign:1"), "Repeated signing was not recoverable")
 		expect(value.Currency.Coins == after and after < coins, "Repeated signature duplicated deductions")
 		expect(negotiation.Round <= Contracts.MaximumRounds, "Round limit was exceeded")
+		local signed = value.ClubMode.PlayerContracts[cardId]
+		for _, key in { "PromisedRole", "WeeklyWage", "LengthMatches", "SigningBonus", "AppearanceBonus", "ReleaseClause", "PerformanceBonus", "AgentFee" } do expect(signed[key] == negotiation.Desired[key], "Signed contract lost negotiated category " .. key) end
+		local reduced = profile()
+		OfficialSquad.AutoRegister(reduced)
+		local reducedId = reduced.ClubMode.OfficialSquad.Registered[1]
+		expect(Contracts.Start(reduced, reducedId, "open:reduced"), "Reduced negotiation did not start")
+		expect(Contracts.PlayerConversation(reduced, reducedId, "CommitRole"), "Reduced negotiation conversation failed")
+		local reducedNegotiation = reduced.ClubMode.ContractNegotiations[reducedId]
+		local reducedOffer = table.clone(reducedNegotiation.Desired)
+		reducedOffer.AppearanceBonus = 0 reducedOffer.ReleaseClause = 0 reducedOffer.PerformanceBonus = 0 reducedOffer.AgentFee = 0
+		expect(Contracts.Offer(reduced, reducedId, reducedOffer), "Reduced offer could not be evaluated")
+		expect(reducedNegotiation.AgentAcceptance < negotiation.AgentAcceptance, "Appearance, release, performance, and agent-fee terms do not affect acceptance")
 	end)
 
 	test("coach hiring deducts Training Credits once and training processes once", function()

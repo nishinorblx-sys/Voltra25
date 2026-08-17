@@ -57,10 +57,16 @@ function Service.Offer(profile: any, cardId: string, offer: any): (boolean, stri
 	local sanitized = { LengthMatches = math.clamp(math.floor(tonumber(offer.LengthMatches) or 0), 6, 60), WeeklyWage = math.clamp(math.floor(tonumber(offer.WeeklyWage) or 0), 0, 10000000), SigningBonus = math.clamp(math.floor(tonumber(offer.SigningBonus) or 0), 0, 100000000), AgentFee = math.clamp(math.floor(tonumber(offer.AgentFee) or 0), 0, 100000000), PromisedRole = tostring(offer.PromisedRole or ""), AppearanceBonus = math.clamp(math.floor(tonumber(offer.AppearanceBonus) or 0), 0, 10000000), PerformanceBonus = math.clamp(math.floor(tonumber(offer.PerformanceBonus) or 0), 0, 10000000), ReleaseClause = math.clamp(math.floor(tonumber(offer.ReleaseClause) or 0), 0, 1000000000), QualificationBonus = math.clamp(math.floor(tonumber(offer.QualificationBonus) or 0), 0, 10000000) }
 	negotiation.Round += 1
 	negotiation.Offer = sanitized
-	local financial = math.min(1.2, sanitized.WeeklyWage / math.max(1, desired.WeeklyWage)) * 38 + math.min(1.2, sanitized.SigningBonus / math.max(1, desired.SigningBonus)) * 15 + math.min(1.2, sanitized.AgentFee / math.max(1, desired.AgentFee)) * 20
-	local role = sanitized.PromisedRole == desired.PromisedRole and 17 or 2
-	local length = 10 - math.abs(sanitized.LengthMatches - desired.LengthMatches) * .25
-	negotiation.AgentAcceptance = math.clamp(math.floor(financial + role + length), 0, 100)
+	local function ratio(key: string): number return math.clamp((tonumber(sanitized[key]) or 0) / math.max(1, tonumber(desired[key]) or 0), 0, 1.2) end
+	local function fit(key: string): number
+		local wanted = tonumber(desired[key]) or 0
+		return math.clamp(1 - math.abs((tonumber(sanitized[key]) or 0) - wanted) / math.max(1, wanted), 0, 1)
+	end
+	local financial = ratio("WeeklyWage") * 26 + ratio("SigningBonus") * 10 + ratio("AppearanceBonus") * 8 + ratio("PerformanceBonus") * 8 + ratio("AgentFee") * 12
+	local role = sanitized.PromisedRole == desired.PromisedRole and 15 or 2
+	local length = fit("LengthMatches") * 10
+	local releaseClause = fit("ReleaseClause") * 8
+	negotiation.AgentAcceptance = math.clamp(math.floor(financial + role + length + releaseClause), 0, 100)
 	if negotiation.AgentAcceptance >= 72 and negotiation.PlayerAcceptance >= 55 then negotiation.Stage = 3 negotiation.Status = "FinalApproval" return true, "The agent recommends acceptance.", negotiation end
 	if negotiation.Round >= negotiation.MaximumRounds then negotiation.Status = "CoolingOff" negotiation.CoolingOffUntilDay = profile.ClubMode.ClubCalendar.CurrentDay + 7 return false, "The offer was rejected. Talks are cooling off for seven days.", negotiation end
 	return true, "The agent expects an improved offer.", negotiation
