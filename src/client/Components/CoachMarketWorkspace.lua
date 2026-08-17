@@ -36,7 +36,7 @@ end
 local function addPortrait(card:Frame,coach:any,index:number)
 	local name=tostring(coach.Name or"COACH")
 	local ok,portrait=pcall(function()
-		return PlayerPortrait.new({Parent=card,Player={Name=name,displayName=name,appearance=portraitAppearance(coach,index),portraitSeed=tonumber(coach.PortraitSeed)or(8800+index*97)},Size=UDim2.fromOffset(58,58),Circular=true})
+		return PlayerPortrait.new({Parent=card,Player={Name=name,displayName=name,appearance=portraitAppearance(coach,index),portraitSeed=tonumber(coach.PortraitSeed)or(8800+index*97),PortraitRole="Coach",PortraitKit={Primary="18202A",Secondary="0B1016",Accent="B9FF38"}},Size=UDim2.fromOffset(58,58),Circular=true})
 	end)
 	if ok and portrait then portrait.Position=UDim2.fromOffset(12,12);portrait.Name="CoachPortrait";return end
 	local fallback=Instance.new("Frame");fallback.Name="CoachPortraitFallback";fallback.BackgroundColor3=Color3.fromRGB(35,42,38);fallback.BorderSizePixel=0;fallback.Position=UDim2.fromOffset(12,12);fallback.Size=UDim2.fromOffset(58,58);fallback.Parent=card
@@ -55,7 +55,8 @@ function Workspace.new(parent:Instance,props:any):Frame
 		local card=Visual.CoachCard(list,UDim2.fromOffset(1,218),Theme.Colors.Warning);card.Name="CoachCard"..tostring(index);card.LayoutOrder=index;card:SetAttribute("VTRCoachId",tostring(coach.CoachId or""))
 		addPortrait(card,coach,index)
 		Visual.Label(card,tostring(coach.Name or"COACH"),UDim2.fromOffset(80,12),UDim2.new(1,-92,0,22),10,Theme.Colors.White,Theme.Fonts.Display)
-		Visual.Label(card,tostring(coach.Nationality or"INTERNATIONAL").."  •  "..string.rep("★",math.clamp(tonumber(coach.StarRating)or 1,1,5)),UDim2.fromOffset(80,38),UDim2.new(1,-92,0,18),7,Theme.Colors.Electric,Theme.Fonts.Strong)
+		Visual.Label(card,tostring(coach.Nationality or"INTERNATIONAL"),UDim2.fromOffset(80,35),UDim2.new(1,-92,0,14),7,Theme.Colors.Electric,Theme.Fonts.Strong)
+		local stars=Visual.Label(card,string.rep("★ ",math.clamp(tonumber(coach.StarRating)or 1,1,5)),UDim2.fromOffset(80,48),UDim2.new(1,-92,0,20),13,Theme.Colors.Warning,Theme.Fonts.Display);stars.Name="CoachStarRating";stars:SetAttribute("VTRStarCount",math.clamp(tonumber(coach.StarRating)or 1,1,5))
 		local detail=Visual.Label(card,string.upper(tostring(coach.Specialisation or"GENERAL")).."  •  "..tostring(coach.Rating or"—").." RATING\n"..tostring(coach.DevelopmentStyle or"Balanced coaching").."  •  CAPACITY "..tostring(coach.Capacity or"—").."\n+ "..tostring(coach.PositiveTrait or"Development focus").."  /  − "..tostring(coach.Limitation or"No listed limitation"),UDim2.fromOffset(12,80),UDim2.new(1,-24,0,62),7,Theme.Colors.Silver,Theme.Fonts.Strong);detail.TextWrapped=true
 		local employed=false;for _,member in data.Staff or{}do if member.CoachId==coach.CoachId then employed=true break end end
 		local credit=Button.new({Text=employed and"EMPLOYED"or tostring(coach.Cost).." CREDITS",Variant=employed and"Secondary"or"Primary",Size=UDim2.new(.5,-17,0,34),OnActivated=function()if not employed then props.OnHire(coach,"TrainingCredits")end end});credit.Position=UDim2.fromOffset(12,166);credit.Parent=card

@@ -13,11 +13,17 @@ function Components.Label(parent: Instance, text: string, position: UDim2, size:
 	local item = Instance.new("TextLabel") item.BackgroundTransparency = 1 item.Position = position item.Size = size item.Text = text item.TextColor3 = color or Theme.Colors.White item.TextSize = textSize item.Font = font or Theme.Fonts.Body item.TextXAlignment = Enum.TextXAlignment.Left item.Parent = parent return item
 end
 
-function Components.CutCornerSurface(parent: Instance, size: UDim2, accent: Color3?): Frame
+function Components.CutCornerSurface(parent: Instance, size: UDim2, accent: Color3?, showAccentSlash: boolean?): Frame
 	local root = Instance.new("Frame") root.Name = "CutCornerSurface" root.BackgroundColor3 = Color3.fromRGB(14, 17, 16) root.BorderSizePixel = 0 root.Size = size root.ClipsDescendants = true root.Parent = parent corner(root, 10)
-	local slash = Instance.new("Frame") slash.BackgroundColor3 = accent or Theme.Colors.Electric slash.BorderSizePixel = 0 slash.Position = UDim2.new(1, -54, 0, -18) slash.Size = UDim2.fromOffset(74, 32) slash.Rotation = 28 slash.Parent = root
+	if showAccentSlash ~= false then
+		local slash = Instance.new("Frame") slash.Name = "CutCornerAccent" slash.BackgroundColor3 = accent or Theme.Colors.Electric slash.BorderSizePixel = 0 slash.Position = UDim2.new(1, -54, 0, -18) slash.Size = UDim2.fromOffset(74, 32) slash.Rotation = 28 slash.Parent = root
+	end
 	local stroke = Instance.new("UIStroke") stroke.Color = Color3.fromRGB(52, 59, 55) stroke.Thickness = 1 stroke.Parent = root
 	return root
+end
+
+function Components.CoachCard(parent: Instance, size: UDim2, accent: Color3?): Frame
+	return Components.CutCornerSurface(parent, size, accent, false)
 end
 
 function Components.TicketSurface(parent: Instance, size: UDim2, accent: Color3?): Frame
@@ -93,7 +99,6 @@ Components.AgentCard = Components.TicketSurface
 Components.TimelineNode = Components.CutCornerSurface
 Components.DossierCard = Components.TicketSurface
 Components.MapPin = Components.MoodIndicator
-Components.CoachCard = Components.CutCornerSurface
 Components.EventChip = Components.TicketSurface
 Components.InterviewQuoteCard = Components.NewsHeadlineCard
 Components.TransferTicker = Components.NewsHeadlineCard

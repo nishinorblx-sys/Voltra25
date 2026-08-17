@@ -21,7 +21,7 @@ end
 local function cacheKey(playerData:any):string
 	local appearance=playerData.appearance or {}
 	local kit=portraitKit(playerData)
-	return portraitId(playerData).."|"..tostring(playerData.portraitSeed or playerData.PortraitSeed or 0).."|"..tostring(appearance.skinTone or "").."|"..tostring(appearance.hairStyle or "").."|"..tostring(appearance.hairColor or "").."|"..tostring(appearance.faceShape or "").."|"..tostring(appearance.cardPose or "").."|"..tostring(kit.Primary or kit.primaryColor or "").."|"..tostring(kit.Secondary or kit.secondaryColor or "").."|"..tostring(kit.Accent or kit.accentColor or "")
+	return portraitId(playerData).."|"..tostring(playerData.portraitSeed or playerData.PortraitSeed or 0).."|"..tostring(playerData.PortraitRole or playerData.portraitRole or "Player").."|"..tostring(appearance.skinTone or "").."|"..tostring(appearance.hairStyle or "").."|"..tostring(appearance.hairColor or "").."|"..tostring(appearance.faceShape or "").."|"..tostring(appearance.cardPose or "").."|"..tostring(kit.Primary or kit.primaryColor or "").."|"..tostring(kit.Secondary or kit.secondaryColor or "").."|"..tostring(kit.Accent or kit.accentColor or "")
 end
 local function cameraFor(size:UDim2?,special:boolean):(number,Vector3,Vector3)
 	local height=size and math.abs(size.Y.Offset) or 0
@@ -138,8 +138,9 @@ local function buildR6Model(playerData: any): Model
 	local skin = Color3.fromHex(assert(skinColors[source.skinTone],"Invalid CSV skin tone"))
 	local hair = Color3.fromHex(assert(hairColors[source.hairColor],"Invalid CSV hair color"))
 	local kit=portraitKit(playerData)
-	local shirt=colorValue(kit.Primary or kit.primaryColor or kit.PrimaryColor,Color3.fromHex("111111"))
-	local shorts=colorValue(kit.Secondary or kit.secondaryColor or kit.SecondaryColor,Color3.fromHex("111111"))
+	local isCoach=tostring(playerData.PortraitRole or playerData.portraitRole or"")=="Coach"
+	local shirt=colorValue(kit.Primary or kit.primaryColor or kit.PrimaryColor,isCoach and Color3.fromHex("18202A")or Color3.fromHex("111111"))
+	local shorts=colorValue(kit.Secondary or kit.secondaryColor or kit.SecondaryColor,isCoach and Color3.fromHex("0B1016")or Color3.fromHex("111111"))
 	local sleeves=shirt
 	local trim=colorValue(kit.Accent or kit.accentColor or kit.AccentColor,Color3.fromHex("B7FF1A"))
 	local accessory=source.accessoryColor=="ClubPrimary"and shirt or source.accessoryColor=="ClubSecondary"and shorts or Color3.fromHex(accessoryColors[source.accessoryColor]or"111111")
@@ -154,6 +155,7 @@ local function buildR6Model(playerData: any): Model
 	local rightArm = bodyPart(model, "Right Arm", Vector3.new(1, 2, 1), Vector3.new(1.5, 0, 0), skin)
 	local leftLeg = bodyPart(model, "Left Leg", Vector3.new(1, 2, 1), Vector3.new(-0.5, -2, 0), shorts)
 	local rightLeg = bodyPart(model, "Right Leg", Vector3.new(1, 2, 1), Vector3.new(0.5, -2, 0), shorts)
+	if isCoach then leftArm.Color=shirt;rightArm.Color=shirt end
 	model.PrimaryPart = root
 
 	local humanoid = Instance.new("Humanoid")
@@ -167,11 +169,23 @@ local function buildR6Model(playerData: any): Model
 	motor(torso, "Left Hip", torso, leftLeg, CFrame.new(-0.5, -1, 0), CFrame.new(0, 1, 0))
 	motor(torso, "Right Hip", torso, rightLeg, CFrame.new(0.5, -1, 0), CFrame.new(0, 1, 0))
 
-	-- Football shirt overlays preserve the classic one-piece R6 arms underneath.
+	-- Clothing overlays preserve the classic one-piece R6 arms underneath.
 	local leftSleeve=bodyPart(model, "Left Sleeve", Vector3.new(1.04, 0.56, 1.04), Vector3.new(-1.5, 0.72, 0), sleeves)
 	local rightSleeve=bodyPart(model, "Right Sleeve", Vector3.new(1.04, 0.56, 1.04), Vector3.new(1.5, 0.72, 0), sleeves)
-	bodyPart(model, "ChestTrim", Vector3.new(1.84, 0.18, 0.045), Vector3.new(0, 0.34, -0.525), trim)
-	bodyPart(model, "Collar", Vector3.new(0.68, 0.14, 0.045), Vector3.new(0, 0.9, -0.525), trim)
+	if isCoach then
+		local dressShirt=Color3.fromHex("F2F0E8")
+		bodyPart(model,"CoachDressShirt",Vector3.new(.7,1.65,.055),Vector3.new(0,.08,-.53),dressShirt)
+		facePart(model,"CoachLeftLapel",Vector3.new(.46,1.18,.06),Vector3.new(-.34,.29,-.57),shirt,20)
+		facePart(model,"CoachRightLapel",Vector3.new(.46,1.18,.06),Vector3.new(.34,.29,-.57),shirt,-20)
+		facePart(model,"CoachLeftCollar",Vector3.new(.34,.3,.065),Vector3.new(-.18,.69,-.602),dressShirt,-28)
+		facePart(model,"CoachRightCollar",Vector3.new(.34,.3,.065),Vector3.new(.18,.69,-.602),dressShirt,28)
+		bodyPart(model,"CoachTie",Vector3.new(.15,.82,.07),Vector3.new(0,.19,-.62),trim)
+		facePart(model,"CoachTieKnot",Vector3.new(.22,.19,.075),Vector3.new(0,.66,-.625),trim,45)
+		bodyPart(model,"CoachPocketSquare",Vector3.new(.28,.1,.07),Vector3.new(.66,.32,-.6),trim)
+	else
+		bodyPart(model, "ChestTrim", Vector3.new(1.84, 0.18, 0.045), Vector3.new(0, 0.34, -0.525), trim)
+		bodyPart(model, "Collar", Vector3.new(0.68, 0.14, 0.045), Vector3.new(0, 0.9, -0.525), trim)
+	end
 
 	createFace(model, head, appearance)
 	createHair(model, appearance.hairStyle, hair)
@@ -228,6 +242,7 @@ function AvatarPortraitGenerator.new(parent: Instance, playerData: any, size: UD
 	viewport.BackgroundTransparency = 1
 	viewport.BorderSizePixel = 0
 	viewport.ClipsDescendants = true
+	viewport:SetAttribute("VTRPortraitRole",tostring(playerData.PortraitRole or playerData.portraitRole or"Player"))
 	viewport.Size = size or UDim2.fromScale(1, 1)
 	viewport.Ambient = special and Color3.fromHex("F1FFD7")or Color3.fromHex("DCE3D6")
 	viewport.LightColor = special and Color3.fromHex("F3FFC9")or Color3.fromHex("FFFFFF")
