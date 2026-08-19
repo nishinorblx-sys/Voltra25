@@ -87,6 +87,8 @@ function Service:SetSquadRole(cardInstanceId: string, role: string): any return 
 function Service:SetCaptain(cardInstanceId: string): any return request("SetClubCaptain", { CardInstanceId = cardInstanceId }) end
 function Service:GetPlayerWorkspace(cardInstanceId: string): any return request("GetClubPlayerWorkspace", { CardInstanceId = cardInstanceId }) end
 function Service:AutoRegisterOfficialSquad(): any return request("AutoRegisterOfficialSquad") end
+function Service:CallUpAcademyPlayer(youthId: string): any return request("CallUpAcademyPlayer", { YouthId = youthId }) end
+function Service:ReleaseAcademyPlayer(youthId: string): any return request("ReleaseAcademyPlayer", { YouthId = youthId }) end
 function Service:StartConversation(cardInstanceId: string, topicId: string, initiatedByPlayer: boolean?): any return request("StartPlayerConversation", { CardInstanceId = cardInstanceId, TopicId = topicId, InitiatedByPlayer = initiatedByPlayer == true }) end
 function Service:StartContractNegotiation(cardInstanceId: string): any return request("StartContractNegotiation", { CardInstanceId = cardInstanceId, RequestId = HttpService:GenerateGUID(false) }) end
 function Service:ContinueContractConversation(cardInstanceId: string, response: string): any return request("ContinueContractConversation", { CardInstanceId = cardInstanceId, Response = response }) end

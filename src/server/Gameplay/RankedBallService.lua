@@ -1186,7 +1186,9 @@ function Service:_stepKinematicFlight(dt: number): boolean
 		local ok, result = pcall(function() return workspace:Spherecast(previous, radius, delta, self.Raycast) end)
 		if ok then hit = result end
 	end
-	if hit and (hit.Normal.Y > 0.55 or isGoalDetectorPart(hit.Instance) or active.Kind == "Shot" and isGoalNetOrBackstop(hit.Instance)) then hit = nil end
+	-- Do not let query-only goal volumes terminate either pass or shot
+	-- trajectories before the swept goal-line check can register the crossing.
+	if hit and (hit.Normal.Y > 0.55 or isGoalDetectorPart(hit.Instance) or isGoalNetOrBackstop(hit.Instance)) then hit = nil end
 	if hit then
 		self:_finishKinematicFlight(hit.Position, velocity, "Collision")
 		return true

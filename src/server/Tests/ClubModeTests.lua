@@ -102,9 +102,9 @@ function Tests.Run(): any
 		local value = profile()
 		while #value.PlayerCardInventory > 10 do table.remove(value.PlayerCardInventory) end
 		local ok, _, recovery = OfficialSquad.AutoRegister(value)
-		expect(not ok and recovery and recovery.Navigate == "Store" and recovery.Shortfall == 4, "Registration did not return the player-pack recovery route")
+		expect(not ok and recovery and recovery.Navigate == "Store" and recovery.Shortfall == 9, "Registration did not return the player-pack recovery route")
 		local public = OfficialSquad.Public(value)
-		expect(public.OwnedPlayerCount == 18 and public.NeededFor22 == 4 and public.RequiresPack == true, "Public registration state does not expose the remaining pack shortfall")
+		expect(public.OwnedPlayerCount == 13 and public.NeededFor22 == 9 and public.RequiresPack == true, "Public registration state does not expose the remaining pack shortfall")
 	end)
 
 	test("role caps and measurable promises are enforced", function()
@@ -119,7 +119,7 @@ function Tests.Run(): any
 		expect(value.ClubMode.RolePromises[firstId].ExpectedStartRate == OfficialSquad.RoleRates["Club Star"], "Role promise has no measurable start rate")
 	end)
 
-	test("role and captain checklist tasks require persisted squad actions", function()
+	test("day three only requires captain selection after squad registration", function()
 		local value = profile()
 		value.ClubMode.ClubCalendar.CurrentDay = 3
 		expect(OfficialSquad.AutoRegister(value), "Could not prepare registered squad for leadership tasks")
@@ -127,14 +127,10 @@ function Tests.Run(): any
 			for _, task in Calendar.Tasks(value, 3) do if task.TaskId == taskId then return task end end
 			return nil
 		end
-		local roles = taskById("assign_roles")
 		local captain = taskById("choose_captain")
-		expect(roles and roles.Completed == false and roles.CanAcknowledge == false and roles.ProgressCurrent == 0 and roles.ProgressRequired == 3, "Role task is not a real 0/3 action")
+		expect(taskById("assign_roles") == nil, "Day three still includes the removed Assign roles task")
 		expect(captain and captain.Completed == false and captain.CanAcknowledge == false and captain.ProgressCurrent == 0 and captain.ProgressRequired == 1, "Captain task is not a real 0/1 action")
-		expect(not Calendar.AcknowledgeTask(value, "assign_roles", 3) and not Calendar.AcknowledgeTask(value, "choose_captain", 3), "Leadership tasks can still be completed by opening them")
-		for index = 1, 3 do expect(OfficialSquad.SetRole(value, value.ClubMode.OfficialSquad.Registered[index], "Backup"), "Could not assign tracked squad role") end
-		roles = taskById("assign_roles")
-		expect(roles.Completed == true and roles.ProgressCurrent == 3, "Three distinct role assignments did not complete the role task")
+		expect(not Calendar.AcknowledgeTask(value, "choose_captain", 3), "Captain task can still be completed by opening it")
 		local captainId = value.ClubMode.OfficialSquad.Registered[1]
 		expect(OfficialSquad.SetCaptain(value, captainId), "Could not select registered captain")
 		captain = taskById("choose_captain")
@@ -311,8 +307,15 @@ function Tests.Run(): any
 		expect(Scouts.Sign(value, candidate.CandidateId, "scout:open") and #value.PlayerCardInventory == inventoryBefore + 1 and value.CampaignProgress.Management.Finance.ClubBalance == paidBalance, "Repeated scouted signing duplicated the player or payment")
 		Academy.Ensure(value)
 		local youth = value.ClubMode.AcademyRoster[1]
-		expect(youth.Age >= 15 and youth.Age <= 18 and youth.Overall < 75, "Academy age or OVR range is invalid")
+		expect(#value.ClubMode.AcademyRoster == 3 and youth.Age >= 15 and youth.Age <= 18 and youth.Overall < 75 and type(youth.Appearance) == "table" and type(youth.PortraitSeed) == "number", "Academy intake does not contain three face-ready prospects in the valid range")
 		expect(#value.ClubMode.AcademyMonthlyReports >= 1, "Monthly Academy Report was not generated")
+		local releasedId = youth.YouthId
+		expect(Academy.Release(value, releasedId) and #value.ClubMode.AcademyRoster == 2, "Academy release did not create an open intake place")
+		Academy.ProcessDay(value, 31)
+		expect(#value.ClubMode.AcademyRoster == 3 and value.ClubMode.AcademyRoster[3].YouthId ~= releasedId, "Next monthly intake did not refill the released academy place")
+		local inventoryBeforeCallUp = #value.PlayerCardInventory
+		expect(OfficialSquad.CallUpAcademyPlayer(value, value.ClubMode.AcademyRoster[1].YouthId), "Academy call-up failed")
+		expect(#value.PlayerCardInventory == inventoryBeforeCallUp + 1 and #value.ClubMode.AcademyRoster == 2 and value.PlayerCardInventory[#value.PlayerCardInventory].AcademyGenerated == true, "Academy call-up did not move the prospect into the real first-team player pool")
 	end)
 
 	test("world news catalog simulation and factual desk contracts", function()
@@ -463,6 +466,7 @@ function Tests.Run(): any
 		local deadline = TransferWindow.BoundaryEvent(28)
 		expect(closedWindow.Open == false and closedWindow.NextOpenDay == 150 and secondWindow.Open == true and secondWindow.CloseDay == 178 and deadline and deadline.Kind == "TransferDeadline", "Transfer-window start and end boundaries are inaccurate")
 		expect(month.CanAdvance == false and #month.PendingTasks == 4, "Day one did not expose its required checklist")
+		expect(not Calendar.SelectDay(value, value.ClubMode.ClubCalendar.CurrentDay + 1), "Calendar accepted a future date")
 		expect(not Calendar.Advance(value, "blocked:tasks"), "Calendar advanced before required tasks were complete")
 		local function acknowledge(taskId: string) expect(Calendar.AcknowledgeTask(value, taskId), "Could not acknowledge " .. taskId) end
 		local function completeCurrentDay()
@@ -481,7 +485,7 @@ function Tests.Run(): any
 			elseif day == 5 then
 				expect(Coaches.Schedule(value, { CoachId = "finishing_varga", Intensity = "Normal", PlayerIds = { "official:1" } }), "Calendar training task failed") expect(Relationships.Converse(value, "official:1", "encourage", false), "Calendar conversation task failed") acknowledge("review_academy")
 			elseif day == 6 then
-				expect(Preseason.Select(value, "elite"), "Calendar preseason task failed") acknowledge("analyse_opponent") acknowledge("team_meeting")
+				expect(Preseason.Select(value, "elite"), "Calendar preseason task failed") acknowledge("analyse_opponent")
 			end
 			local ready = Calendar.Month(value)
 			expect(ready.CanAdvance == true and #ready.PendingTasks == 0, "Completed checklist did not unlock Advance Day " .. tostring(day))
@@ -537,7 +541,6 @@ function Tests.Run(): any
 		expect(OfficialSquad.AutoRegister(value), "Could not register the matchday squad")
 		expect(Preseason.Select(value, "regional"), "Could not choose the preseason schedule")
 		expect(Calendar.AcknowledgeTask(value, "analyse_opponent", 6), "Could not complete opponent analysis")
-		expect(Calendar.AcknowledgeTask(value, "team_meeting", 6), "Could not complete the team meeting")
 		expect(#Calendar.PendingTasks(value, 6) == 0, "Day six setup was not complete")
 		local profiles: any = {}
 		function profiles:GetProfile(_player: any): any return value end

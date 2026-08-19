@@ -111,8 +111,14 @@ function Service.SyncCalendarSchedule(profile: any, season: any): number
 		scheduled.Opponent = fixture.OpponentTeamName
 		scheduled.OpponentTeamId = fixture.OpponentTeamId
 		scheduled.OpponentOverall = fixture.OpponentOverall
+		scheduled.OpponentBadgeIdentity = copy(fixture.OpponentBadgeIdentity)
+		scheduled.OpponentColors = copy(fixture.OpponentColors)
+		scheduled.Formation = fixture.Formation
 		scheduled.TacticLabel = fixture.TacticLabel
 		scheduled.StarPlayerName = fixture.StarPlayerName
+		scheduled.KeyPlayer = copy(fixture.KeyPlayer)
+		scheduled.Strengths = copy(fixture.Strengths)
+		scheduled.Weaknesses = copy(fixture.Weaknesses)
 		scheduled.ScoutSummary = fixture.Strength and ("Primary strength: " .. tostring(fixture.Strength) .. ". Vulnerability: " .. tostring(fixture.Weakness or "balanced defensive spacing") .. ".") or scheduled.ScoutSummary
 		scheduled.CampaignFixtureId = fixture.FixtureId
 		synced += 1

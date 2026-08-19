@@ -1373,7 +1373,9 @@ function Service:_stepKinematicFlight(dt: number): boolean
 		local ok, result = pcall(function() return workspace:Spherecast(previous, radius, delta, self.Raycast) end)
 		if ok then hit = result end
 	end
-	if hit and (hit.Normal.Y > 0.55 or isGoalDetectorPart(hit.Instance) or active.Kind == "Shot" and isGoalNetOrBackstop(hit.Instance)) then hit = nil end
+	-- Goal sensors and nets are pass-through while a pass or shot is live. The
+	-- physical net only becomes relevant after GoalService marks a ScoredBall.
+	if hit and (hit.Normal.Y > 0.55 or isGoalDetectorPart(hit.Instance) or isGoalNetOrBackstop(hit.Instance)) then hit = nil end
 	if hit then
 		local collisionPosition=hit.Position
 		local collisionVelocity=velocity

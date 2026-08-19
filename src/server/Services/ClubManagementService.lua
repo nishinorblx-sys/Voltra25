@@ -508,6 +508,8 @@ function Service.Handle(profile: any, action: string, payload: any, season: any?
 	payload = type(payload) == "table" and payload or {}
 	if action == "SelectClubWorldLeague" then return Service.SelectLeague(profile, tostring(payload.LeagueId or ""), season)
 	elseif action == "AutoRegisterOfficialSquad" then return OfficialSquadService.AutoRegister(profile)
+	elseif action == "CallUpAcademyPlayer" then return OfficialSquadService.CallUpAcademyPlayer(profile, tostring(payload.YouthId or ""))
+	elseif action == "ReleaseAcademyPlayer" then return AcademyService.Release(profile, tostring(payload.YouthId or ""))
 	elseif action == "RegisterOfficialSquad" then return OfficialSquadService.Register(profile, payload.CardInstanceIds)
 	elseif action == "SetClubSquadRole" then return OfficialSquadService.SetRole(profile, tostring(payload.CardInstanceId or ""), tostring(payload.Role or ""))
 	elseif action == "SetClubCaptain" then return OfficialSquadService.SetCaptain(profile, tostring(payload.CardInstanceId or ""))

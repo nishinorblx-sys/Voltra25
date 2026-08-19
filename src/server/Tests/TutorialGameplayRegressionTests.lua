@@ -1,7 +1,9 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local PhysicsService = game:GetService("PhysicsService")
 
 local AIGoalkeeperService = require(script.Parent.Parent.Gameplay.AIGoalkeeperService)
 local BallCollisionService = require(script.Parent.Parent.Gameplay.BallCollisionService)
+local GoalService = require(script.Parent.Parent.Gameplay.GoalService)
 local KickoffPositionService = require(script.Parent.Parent.Gameplay.KickoffPositionService)
 local PitchConfig = require(script.Parent.Parent.Gameplay.PitchConfig)
 local PossessionService = require(script.Parent.Parent.Gameplay.PossessionService)
@@ -72,7 +74,7 @@ function Tests.Run(): any
 	test("legacy goal detection parts never collide with shots", function()
 		local folder = Instance.new("Folder")
 		folder.Parent = workspace
-		for _, name in {"HomeDetection", "AwayDetection"} do
+		for _, name in {"HomeDetection", "AwayDetection", "HomeGoalRegister", "AwayGoalSensor", "GoalTrigger", "ScoringZone"} do
 			local detector = Instance.new("Part")
 			detector.Name = name
 			detector.CanCollide = true
@@ -81,8 +83,47 @@ function Tests.Run(): any
 		end
 		BallCollisionService.ApplyWorld(folder)
 		for _, detector in folder:GetChildren() do
-			expect(detector:IsA("BasePart") and detector.CanCollide == false and detector.CanQuery == true and detector:GetAttribute("VTRGoalDetector") == true, detector.Name .. " remained physical")
+			expect(detector:IsA("BasePart") and detector.CanCollide == false and detector.CanQuery == true and detector.CollisionGroup == "GoalDetector" and detector:GetAttribute("VTRGoalDetector") == true, detector.Name .. " remained physical")
 		end
+		folder:Destroy()
+	end)
+
+	test("live shots cross the net before scored-ball rebound collision", function()
+		BallCollisionService.Configure()
+		expect(PhysicsService:CollisionGroupsAreCollidable("Ball", "GoalDetector") == false, "Live ball still collides with the goal detector")
+		expect(PhysicsService:CollisionGroupsAreCollidable("Ball", "GoalNet") == false, "Live ball can bounce from the net before the goal is registered")
+		expect(PhysicsService:CollisionGroupsAreCollidable("ScoredBall", "GoalNet") == true, "Scored ball no longer rebounds from the net")
+	end)
+
+	test("long-range high-speed shot registers by swept goal-line crossing", function()
+		local folder = Instance.new("Folder")
+		folder.Name = "SweptGoalRegression"
+		folder.Parent = workspace
+		local halfLength = PitchConfig.PITCH_LENGTH * 0.5
+		for name, z in {AwayDetection = -halfLength, HomeDetection = halfLength} do
+			local detector = Instance.new("Part")
+			detector.Name = name
+			detector.Size = Vector3.new(24, 10, 2)
+			detector.CFrame = CFrame.new(0, 5, z)
+			detector.Anchored = true
+			detector.Parent = folder
+		end
+		BallCollisionService.ApplyWorld(folder)
+		local ball = Instance.new("Part")
+		ball.Name = "Ball"
+		ball.Shape = Enum.PartType.Ball
+		ball.Size = Vector3.new(2, 2, 2)
+		ball.CFrame = CFrame.new(0, 3, -halfLength + 150)
+		ball.Anchored = true
+		ball:SetAttribute("VTRMotionKind", "Shot")
+		ball.Parent = folder
+		local scoredSide: string? = nil
+		local goals = GoalService.new(ball, CFrame.new(), PitchConfig.PITCH_WIDTH, PitchConfig.PITCH_LENGTH, function(side)
+			scoredSide = side
+		end, folder)
+		ball.CFrame = CFrame.new(0, 3, -halfLength - 20)
+		goals:Step()
+		expect(scoredSide == "Home", "A long-range shot crossed the mouth without registering a goal")
 		folder:Destroy()
 	end)
 

@@ -2,18 +2,31 @@
 local PhysicsService = game:GetService("PhysicsService")
 
 local Service = {}
-local GROUPS = {"Players", "Ball", "ScoredBall", "PlayBall", "Pitch", "Goal", "GoalNet", "Stadium", "BounceWalls"}
+local GROUPS = {"Players", "Ball", "ScoredBall", "PlayBall", "Pitch", "Goal", "GoalDetector", "GoalNet", "Stadium", "BounceWalls"}
+
+local function detectorIdentity(instance: Instance): boolean
+	local name = string.lower(instance.Name)
+	return instance:GetAttribute("VTRGoalDetector") == true or instance:GetAttribute("VTRGoalRegister") == true
+		or instance.Name == "HomeGoal" or instance.Name == "AwayGoal" or instance.Name == "HomeDetection" or instance.Name == "AwayDetection"
+		or string.find(name, "goaldetector", 1, true) ~= nil or string.find(name, "goaldetection", 1, true) ~= nil
+		or string.find(name, "goalhitbox", 1, true) ~= nil or string.find(name, "goallinevolume", 1, true) ~= nil
+		or string.find(name, "goalregister", 1, true) ~= nil or string.find(name, "goalsensor", 1, true) ~= nil
+		or string.find(name, "goaltrigger", 1, true) ~= nil or string.find(name, "scoringzone", 1, true) ~= nil
+		or string.find(name, "scorezone", 1, true) ~= nil
+end
 
 local function isGoalDetector(instance: Instance): boolean
-	local name = string.lower(instance.Name)
-	return instance:GetAttribute("VTRGoalDetector") == true
-		or instance.Name == "HomeGoal"
-		or instance.Name == "AwayGoal"
-		or instance.Name == "HomeDetection"
-		or instance.Name == "AwayDetection"
-		or string.find(name, "goaldetector", 1, true) ~= nil
-		or string.find(name, "goalhitbox", 1, true) ~= nil
-		or string.find(name, "goallinevolume", 1, true) ~= nil
+	if detectorIdentity(instance) then return true end
+	local current: Instance? = instance.Parent
+	while current and current ~= workspace do
+		local name = string.lower(current.Name)
+		if current:GetAttribute("VTRGoalDetector") == true or current:GetAttribute("VTRGoalRegister") == true
+			or string.find(name, "goaldetection", 1, true) ~= nil or string.find(name, "goaldetector", 1, true) ~= nil
+			or string.find(name, "goalregister", 1, true) ~= nil or string.find(name, "goalsensor", 1, true) ~= nil
+			or string.find(name, "goaltrigger", 1, true) ~= nil or string.find(name, "scoringzone", 1, true) ~= nil then return true end
+		current = current.Parent
+	end
+	return false
 end
 
 local function isFieldMarking(instance: BasePart): boolean
@@ -35,7 +48,7 @@ local function isFieldMarking(instance: BasePart): boolean
 
 local function configureGoalDetector(part: BasePart)
 	part:SetAttribute("VTRGoalDetector", true)
-	part.CollisionGroup = "Goal"
+	part.CollisionGroup = "GoalDetector"
 	part.CanCollide = false
 	part.CanTouch = false
 	part.CanQuery = true
@@ -50,12 +63,17 @@ function Service.Configure()
 	PhysicsService:CollisionGroupSetCollidable("Ball", "Players", false)
 	PhysicsService:CollisionGroupSetCollidable("Ball", "Pitch", true)
 	PhysicsService:CollisionGroupSetCollidable("Ball", "Goal", true)
-	PhysicsService:CollisionGroupSetCollidable("Ball", "GoalNet", true)
+	PhysicsService:CollisionGroupSetCollidable("Ball", "GoalDetector", false)
+	-- A live ball must cross the scoring plane before any net/backstop can
+	-- affect it. GoalService changes it to ScoredBall after recording the
+	-- crossing, which turns net collision back on for the rebound animation.
+	PhysicsService:CollisionGroupSetCollidable("Ball", "GoalNet", false)
 	PhysicsService:CollisionGroupSetCollidable("Ball", "Stadium", true)
 	PhysicsService:CollisionGroupSetCollidable("Ball", "BounceWalls", true)
 	PhysicsService:CollisionGroupSetCollidable("ScoredBall", "Players", false)
 	PhysicsService:CollisionGroupSetCollidable("ScoredBall", "Pitch", true)
 	PhysicsService:CollisionGroupSetCollidable("ScoredBall", "Goal", false)
+	PhysicsService:CollisionGroupSetCollidable("ScoredBall", "GoalDetector", false)
 	PhysicsService:CollisionGroupSetCollidable("ScoredBall", "GoalNet", true)
 	PhysicsService:CollisionGroupSetCollidable("ScoredBall", "Stadium", true)
 	PhysicsService:CollisionGroupSetCollidable("ScoredBall", "BounceWalls", true)
@@ -66,6 +84,7 @@ function Service.Configure()
 	PhysicsService:CollisionGroupSetCollidable("PlayBall", "Pitch", true)
 	PhysicsService:CollisionGroupSetCollidable("PlayBall", "BounceWalls", true)
 	PhysicsService:CollisionGroupSetCollidable("PlayBall", "Goal", false)
+	PhysicsService:CollisionGroupSetCollidable("PlayBall", "GoalDetector", false)
 	PhysicsService:CollisionGroupSetCollidable("PlayBall", "GoalNet", false)
 	PhysicsService:CollisionGroupSetCollidable("PlayBall", "Stadium", false)
 	PhysicsService:CollisionGroupSetCollidable("Players", "Players", false)

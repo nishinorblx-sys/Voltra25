@@ -11,11 +11,15 @@ local OfficialSquadWorkspace=require(script.Parent.Parent.Components.OfficialSqu
 local PlayerManagementWorkspace=require(script.Parent.Parent.Components.PlayerManagementWorkspace)
 local WorldNewsWorkspace=require(script.Parent.Parent.Components.WorldNewsWorkspace)
 local ClubArchiveWorkspace=require(script.Parent.Parent.Components.ClubArchiveWorkspace)
+local AcademyReportWorkspace=require(script.Parent.Parent.Components.AcademyReportWorkspace)
 local TrainingGroundWorkspace=require(script.Parent.Parent.Components.TrainingGroundWorkspace)
 local CoachMarketWorkspace=require(script.Parent.Parent.Components.CoachMarketWorkspace)
 local ClubExpectationsWorkspace=require(script.Parent.Parent.Components.ClubExpectationsWorkspace)
 local ClubFinanceWorkspace=require(script.Parent.Parent.Components.ClubFinanceWorkspace)
 local ScoutingBoardWorkspace=require(script.Parent.Parent.Components.ScoutingBoardWorkspace)
+local OpponentScoutReportWorkspace=require(script.Parent.Parent.Components.OpponentScoutReportWorkspace)
+local LeagueStandingsWorkspace=require(script.Parent.Parent.Components.LeagueStandingsWorkspace)
+local NationalLeagueLaunchPresentation=require(script.Parent.Parent.Components.NationalLeagueLaunchPresentation)
 local NexusSurface=require(script.Parent.Parent.Components.NexusSurface)
 local LiveTicker=require(script.Parent.Parent.Components.LiveTicker)
 local ResponsiveLayoutService=require(script.Parent.Parent.Services.ResponsiveLayoutService)
@@ -57,6 +61,7 @@ function Shell.new(context:any):Frame
 	local focusAnchor:string?=nil
 	local focusedTask:any?=context.InitialFocusedTask
 	local revealedMatchdays:{[string]:boolean}={}
+	local revealedLeagueLaunches:{[string]:boolean}={}
 	local content=Instance.new("Frame");content.Name="ClubModeComposition";content.BackgroundTransparency=1;content.Size=UDim2.new(1,0,0,0);content.AutomaticSize=Enum.AutomaticSize.Y;content.Parent=scroll
 	local layout=Instance.new("UIListLayout");layout.Padding=UDim.new(0,12);layout.SortOrder=Enum.SortOrder.LayoutOrder;layout.Parent=content
 	local render:()->()
@@ -142,7 +147,7 @@ function Shell.new(context:any):Frame
 		local day=state.Management.CalendarMonth.CurrentDay or 1
 		local ticket=Visual.TicketSurface(parent,UDim2.new(1,0,0,128),day>=7 and Theme.Colors.Warning or Theme.Colors.Electric);ticket.Name="SeasonPreparationStrip"
 		Visual.Label(ticket,"SEASON PREPARATION  •  DAY "..tostring(day).."/7",UDim2.fromOffset(22,14),UDim2.new(1,-44,0,20),10,Theme.Colors.Electric,Theme.Fonts.Strong)
-		local text=day==1 and"Board welcome • League choice • Expectations • Budget"or day==2 and"Coach shortlist • Hiring • Training identity"or day==3 and"Register official 22 • Roles • Captain • Contracts"or day==4 and"Scout assignments • Watchlist • Transfer needs"or day==5 and"Training • Player messages • Mood • Academy"or day==6 and"Choose preseason • Matchday squad • Opponent analysis"or"MATCHDAY • Rival reveal ready"
+		local text=day==1 and"Board welcome • League choice • Expectations • Budget"or day==2 and"Coach shortlist • Hiring • Training identity"or day==3 and"Register official 22 • Captain • Contracts"or day==4 and"Scout assignments • Watchlist • Transfer needs"or day==5 and"Training • Player messages • Mood • Academy"or day==6 and"Choose preseason • Matchday squad • Opponent analysis"or"MATCHDAY • Rival reveal ready"
 		local detail=Visual.Label(ticket,text,UDim2.fromOffset(22,43),UDim2.new(1,-44,0,44),mobile()and 8 or 10,Theme.Colors.White,Theme.Fonts.Display);detail.TextWrapped=true
 		for index=1,7 do local node=Instance.new("Frame");node.BackgroundColor3=index<=day and Theme.Colors.Electric or Color3.fromRGB(52,59,55);node.BorderSizePixel=0;node.Position=UDim2.new((index-1)/7,22+(index-1)*2,0,98);node.Size=UDim2.new(1/7,-26,0,9);node.Parent=ticket end
 	end
@@ -175,6 +180,14 @@ function Shell.new(context:any):Frame
 		ScoutingBoardWorkspace.new(parent,{Network=network,Mobile=mobile(),OnAssign=function(payload:any)perform(function()return service:AssignScout(payload)end)end,OnMeet=function(candidateId:string)perform(function()return service:MeetScoutedCandidate(candidateId)end)end,OnOffer=function(candidateId:string,offer:any)perform(function()return service:SubmitScoutedCandidateOffer(candidateId,offer)end)end,OnSign=function(candidateId:string)perform(function()return service:SignScoutedCandidate(candidateId)end)end})
 	end
 	local function renderCompetitions(parent:Instance)
+		local activeSeason=state.ActiveSeason
+		if activeSeason then
+			LeagueStandingsWorkspace.new(parent,{Season=activeSeason,League=state.Management.League,Mobile=mobile()})
+		else
+			local unavailable=Visual.TicketSurface(parent,UDim2.new(1,0,0,100),Theme.Colors.Warning);unavailable.Name="LeagueStandingsWorkspace"
+			Visual.Label(unavailable,"NATIONAL LEAGUE STANDINGS",UDim2.fromOffset(20,14),UDim2.new(1,-40,0,18),10,Theme.Colors.Warning,Theme.Fonts.Strong)
+			Visual.Label(unavailable,"CHOOSE A LEAGUE AND OPEN YOUR SEASON TO GENERATE THE LIVE TABLE.",UDim2.fromOffset(20,42),UDim2.new(1,-40,0,35),10,Theme.Colors.White,Theme.Fonts.Display).TextWrapped=true
+		end
 		local preseason=state.Management.Preseason
 		local taskInfo=resolveFocusedTask()
 		local taskId=tostring(taskInfo and taskInfo.TaskId or"")
@@ -189,36 +202,40 @@ function Shell.new(context:any):Frame
 		if not preseasonState.Selected then for _,option in{preseason.Options.regional,preseason.Options.continental,preseason.Options.elite}do local card=Visual.TicketSurface(parent,UDim2.new(1,0,0,106),Theme.Colors.Electric);card.Name="PreseasonOption"..tostring(option.TournamentId);Visual.Label(card,option.Name,UDim2.fromOffset(18,12),UDim2.new(1,-190,0,26),15,Theme.Colors.White,Theme.Fonts.Display);Visual.Label(card,option.Difficulty.."  •  EXACTLY 3 MATCHES  •  "..tostring(option.TrainingCredits).." TRAINING CREDITS  •  "..tostring(option.Coins).." COINS",UDim2.fromOffset(18,47),UDim2.new(1,-190,0,22),8,Theme.Colors.Silver,Theme.Fonts.Strong);local choose=Button.new({Text="CHOOSE TOUR",Variant="Primary",Size=UDim2.fromOffset(150,38),OnActivated=function()perform(function()return service:SelectPreseason(option.TournamentId)end)end});choose.Position=UDim2.new(1,-168,0,33);choose.Parent=card end end
 		local nextFixture=state.CurrentFixture
 		if not nextFixture then for _,fixture in preseasonState.Fixtures or{}do if fixture.Played~=true then nextFixture=fixture break end end end
-		local opponent=nextFixture and(nextFixture.OpponentTeamName or nextFixture.Opponent)or(preseasonState.Selected and"PRESEASON COMPLETE"or"TOUR NOT SELECTED")
-		local tactic=nextFixture and tostring(nextFixture.TacticLabel or"Balanced")or"Awaiting fixture"
-		local star=nextFixture and tostring(nextFixture.StarPlayerName or"Scout report pending")or"No opponent assigned"
-		local kickoff=nextFixture and tonumber(nextFixture.Day)and("DAY "..tostring(nextFixture.Day))or state.CurrentFixture and"CURRENT MATCHDAY"or"NOT SCHEDULED"
-		local reveal=Visual.TicketSurface(parent,UDim2.new(1,0,0,214),taskId=="analyse_opponent"and Theme.Colors.Electric or Theme.Colors.Warning);reveal.Name="RivalRevealSection"
-		reveal:SetAttribute("VTRCompetitionTask",taskId=="analyse_opponent"and"analyse_opponent"or"")
-		Visual.Label(reveal,taskId=="analyse_opponent"and"TASK DESTINATION  •  OPPONENT SCOUT REPORT"or"NEXT FIXTURE INTELLIGENCE",UDim2.fromOffset(22,12),UDim2.new(1,-44,0,18),8,Theme.Colors.Electric,Theme.Fonts.Strong)
-		Visual.Label(reveal,string.upper(tostring(opponent)),UDim2.fromOffset(22,38),UDim2.new(1,-44,0,36),22,Theme.Colors.White,Theme.Fonts.Display)
-		Visual.Label(reveal,"KICKOFF  "..kickoff.."  •  EXPECTED TACTIC  "..string.upper(tactic).."  •  KEY OPPONENT  "..string.upper(star),UDim2.fromOffset(22,79),UDim2.new(1,-44,0,36),8,Theme.Colors.Silver,Theme.Fonts.Strong).TextWrapped=true
-		local scoutSummary=nextFixture and tostring(nextFixture.ScoutSummary or"Review the opponent identity, protect against their primary threat, and prepare a match plan before kickoff.")or(preseasonState.Selected and"All scheduled preseason fixtures have been completed."or"Choose a preseason tournament first. The selected tour will generate the opponent and scout report required for analysis.")
-		Visual.Label(reveal,scoutSummary,UDim2.fromOffset(22,119),UDim2.new(1,-44,0,42),8,Theme.Colors.Silver,Theme.Fonts.Body).TextWrapped=true
-		if state.Matchday and state.Matchday.Active==true then for index,option in{{"PLAY","Manual"},{"MANAGE","Manage"},{"SPECTATE","Spectate"},{"QUICK SIM","QuickSim"}}do local button=Button.new({Text=option[1],Variant=index==1 and"Primary"or"Secondary",Size=UDim2.fromOffset(126,34),OnActivated=function()perform(function()return service:StartFixture(option[2])end)end});button.Position=UDim2.fromOffset(22+(index-1)*136,168);button.Parent=reveal end end
+		OpponentScoutReportWorkspace.new(parent,{Fixture=nextFixture or{},TaskFocused=taskId=="analyse_opponent",Mobile=mobile(),MatchdayActive=state.Matchday and state.Matchday.Active==true,EmptyTitle=preseasonState.Selected and"PRESEASON COMPLETE"or"TOUR NOT SELECTED",OnStartMode=function(mode:string)perform(function()return service:StartFixture(mode)end)end})
 	end
 	local function renderClub(parent:Instance)
 		local management=state.Management
 		local league=Visual.TicketSurface(parent,UDim2.new(1,0,0,280),Theme.Colors.Electric);league.Name="LeagueSelectionSection"
 		Visual.Label(league,"SEASON LEAGUE SELECTION",UDim2.fromOffset(18,14),UDim2.new(1,-36,0,26),17,Theme.Colors.White,Theme.Fonts.Display)
+		local activeSeason=state.ActiveSeason
+		local activeLeague=activeSeason and not table.find({"Promoted","Failed","Retained","Relegated","Champion","Qualified"},tostring(activeSeason.Status or""))
+		local leagueLocked=management.LeagueSelection.Locked==true or activeLeague
+		Visual.Label(league,leagueLocked and"LOCKED FOR THE CURRENT NATIONAL-LEAGUE SEASON"or"CHOOSE THE NATIONAL LEAGUE FOR THIS SEASON",UDim2.fromOffset(18,39),UDim2.new(1,-36,0,13),7,leagueLocked and Theme.Colors.Warning or Theme.Colors.Electric,Theme.Fonts.Strong)
 		local x,y=18,56
-		for index,item in management.Leagues or{}do local choose=Button.new({Text=item.Country,Variant=management.LeagueSelection.LeagueId==item.Id and"Primary"or"Secondary",Size=UDim2.fromOffset(145,36),OnActivated=function()perform(function()return service:SelectWorldLeague(item.Id)end)end});choose.Position=UDim2.fromOffset(x,y);choose.Parent=league;x+=154;if index==4 then x=18;y+=46 end end
+		for index,item in management.Leagues or{}do local choose=Button.new({Text=item.Country,Variant=management.LeagueSelection.LeagueId==item.Id and"Primary"or"Secondary",Disabled=leagueLocked,Size=UDim2.fromOffset(145,36),OnActivated=function()perform(function()return service:SelectWorldLeague(item.Id)end)end});choose.Position=UDim2.fromOffset(x,y);choose.Parent=league;x+=154;if index==4 then x=18;y+=46 end end
 		local selectedLeague=management.League;local leagueDetail=Visual.Label(league,tostring(selectedLeague.FixtureCount or"--").." FIXTURES  •  "..tostring(selectedLeague.Difficulty or"--").." DIFFICULTY  •  AVG "..tostring(selectedLeague.AverageOverall or"--").." OVR  •  "..tostring(selectedLeague.ContinentalPlaces or"--").." CONTINENTAL PLACES  •  "..tostring(selectedLeague.DomesticCups or"--").." DOMESTIC CUP(S)\n"..tostring(selectedLeague.TransferWindows or"").."  •  "..tostring(selectedLeague.RegistrationRules or""),UDim2.fromOffset(18,190),UDim2.new(1,-230,0,62),8,Theme.Colors.Silver,Theme.Fonts.Strong);leagueDetail.TextWrapped=true
 		if not state.ActiveSeason and management.LeagueSelection.LeagueId~=""then local start=Button.new({Text="OPEN SEASON",Variant="Primary",Size=UDim2.fromOffset(180,40),OnActivated=function()perform(function()return service:StartSeason()end)end});start.Position=UDim2.new(1,-198,0,205);start.Parent=league end
-		local academy=management.Academy.LatestReport
-		if academy then local report=Visual.AcademyReportPage(parent,UDim2.new(1,0,0,160),Color3.fromRGB(80,153,210));report.Name="AcademyReportSection";Visual.Label(report,"MONTHLY ACADEMY REPORT  •  MONTH "..tostring(academy.Month),UDim2.fromOffset(18,14),UDim2.new(1,-36,0,24),15,Theme.Colors.White,Theme.Fonts.Display);local page=academy.Pages and academy.Pages[1];if page then Visual.Label(report,page.Name.."  •  AGE "..tostring(page.Age).."  •  "..page.Position.."  •  "..tostring(page.Overall).." OVR  ↑"..tostring(page.MonthlyOverallChange),UDim2.fromOffset(18,50),UDim2.new(1,-36,0,24),10,Theme.Colors.Electric,Theme.Fonts.Strong);local comparison=Visual.Label(report,page.StyleComparisonDisclaimer.."\n"..page.StyleComparison.."  •  POTENTIAL "..page.PotentialEstimate.."  •  "..page.PromotionRecommendation,UDim2.fromOffset(18,82),UDim2.new(1,-36,0,58),8,Theme.Colors.Silver,Theme.Fonts.Strong);comparison.TextWrapped=true end end
-		ClubArchiveWorkspace.new(parent,{Seasons=state.History,Alumni=management.ClubAlumni,Recruitment=management.RecruitmentArchive,Trophies=management.TrophyHistory})
+		AcademyReportWorkspace.new(parent,{Academy=management.Academy,Mobile=mobile(),OnCallUp=function(prospect:any)perform(function()return service:CallUpAcademyPlayer(tostring(prospect.YouthId or""))end)end,OnRelease=function(prospect:any)perform(function()return service:ReleaseAcademyPlayer(tostring(prospect.YouthId or""))end)end})
+		ClubArchiveWorkspace.new(parent,{Alumni=management.ClubAlumni,Recruitment=management.RecruitmentArchive,Trophies=management.TrophyHistory})
 	end
 	render=function()
 		for _,child in content:GetChildren()do if child~=layout then child:Destroy()end end;heading();statusTicker()
 		if not state then local loading=Visual.CutCornerSurface(content,UDim2.new(1,0,0,160),Theme.Colors.Electric);Visual.Label(loading,busy and"LOADING CLUB OPERATIONS"or"CLUB DATA UNAVAILABLE",UDim2.fromOffset(18,24),UDim2.new(1,-36,0,30),18,Theme.Colors.White,Theme.Fonts.Display);if not busy then local retry=Button.new({Text="RETRY",Variant="Primary",Size=UDim2.fromOffset(130,38),OnActivated=refresh});retry.Position=UDim2.fromOffset(18,82);retry.Parent=loading end;return end
 		renderTaskBriefing(content)
 		if tab=="HOME"then renderHome(content)elseif tab=="SQUAD"then renderSquad(content)elseif tab=="EXPECTATIONS"then renderExpectations(content)elseif tab=="FINANCES"then renderFinances(content)elseif tab=="TRAINING"then renderTraining(content)elseif tab=="MARKET"then renderMarket(content)elseif tab=="COMPETITIONS"then renderCompetitions(content)else renderClub(content)end;focusTaskSection()
+		for _,presentation in state.PendingPresentation or{}do
+			if presentation.Type=="LeagueLaunch"and not context.DisableLeagueLaunchPresentation and not revealedLeagueLaunches[tostring(presentation.Id)]then
+				revealedLeagueLaunches[tostring(presentation.Id)]=true
+				task.defer(function()
+					if alive and group.Parent then
+						NationalLeagueLaunchPresentation.Show(group,{League=state.Management.League,Squad=state.Squad,Mobile=mobile(),OnComplete=function()
+							perform(function()return service:AcknowledgePresentation(tostring(presentation.Id))end)
+						end})
+					end
+				end)
+			end
+		end
 	end
 	ResponsiveLayoutService.BindToRootAttributes(group,function(profile)context.ViewportWidth=profile.UsableSize.X;if alive and state then render()end end)
 	WorkspaceLifecycle.Bind(group,{Shown=function()group:SetAttribute("VTRWorkspaceActive",true)end,Hidden=function()group:SetAttribute("VTRWorkspaceActive",false)end,Destroyed=function()alive=false end})

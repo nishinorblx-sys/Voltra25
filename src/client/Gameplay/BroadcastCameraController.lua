@@ -704,13 +704,13 @@ function Controller:ApplySettings(settings: any, deviceProfile: any?)
 		self.ProfileHeight = tonumber(profile.Height) or self.ProfileHeight
 		self.ProfileSideDistance = tonumber(profile.SideDistance) or self.ProfileSideDistance
 		self.ZoomMinimum = tonumber(profile.ZoomMinimum) or -5
-		self.ZoomMaximum = tonumber(profile.ZoomMaximum) or 7
+		self.ZoomMaximum = tonumber(profile.ZoomMaximum) or 22
 		self.SwitchBlendDuration = tonumber(profile.SwitchBlendSeconds) or DeviceGameplayConfig.Camera.SwitchBlendSeconds
 		self.SafeScreenFrame = profile.SafeScreenFrame
 		self.ControlledPlayerMinimumApparentSize = tonumber(profile.ControlledPlayerMinimumApparentSize) or 0.06
 	else
 		self.ZoomMinimum = -5
-		self.ZoomMaximum = 7
+		self.ZoomMaximum = 22
 		self.SwitchBlendDuration = DeviceGameplayConfig.Camera.SwitchBlendSeconds
 		self.SafeScreenFrame = nil
 		self.ControlledPlayerMinimumApparentSize = 0.055
@@ -1058,7 +1058,7 @@ function Controller:_useRobloxCamera()
 	local player = Players.LocalPlayer
 	if player then
 		player.CameraMinZoomDistance = 2
-		player.CameraMaxZoomDistance = 48
+		player.CameraMaxZoomDistance = 180
 	end
 	self.Camera.CameraType = Enum.CameraType.Custom
 	self.Camera.FieldOfView = 70

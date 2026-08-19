@@ -8,7 +8,7 @@ local function expect(condition:any,message:string)if not condition then error(m
 
 local function fakeState():any
 	local cells={}
-	for day=1,30 do table.insert(cells,{Day=day,Date=day,Weekday=(day-1)%7,Current=day==1,TransferWindow=true,TransferWindowBoundary=day==1 or day==28,Events=day==1 and{{Kind="TransferWindow",Title="TRANSFER WINDOW OPENS"},{Kind="Management",Title="Board welcome"}}or day==28 and{{Kind="TransferDeadline",Title="TRANSFER DEADLINE • CLOSES 23:59"}}or{}})end
+	for day=1,30 do table.insert(cells,{Day=day,Date=day,Weekday=(day-1)%7,Current=day==1,Future=day>1,Selectable=day<=1,TransferWindow=true,TransferWindowBoundary=day==1 or day==28,Events=day==1 and{{Kind="TransferWindow",Title="TRANSFER WINDOW OPENS"},{Kind="Management",Title="Board welcome"}}or day==28 and{{Kind="TransferDeadline",Title="TRANSFER DEADLINE • CLOSES 23:59"}}or{}})end
 	local stories={}
 	for index=1,10 do table.insert(stories,{StableId="ui-news:"..index,Category=index==1 and"MAIN HEADLINE"or"SHORT REPORT",Reporter="REPORTER "..index,Headline="MEANINGFUL WORLD STORY "..index,Summary="World football summary for responsive layout verification.",Timestamp=os.time(),Kind="ShortReport"})end
 	local players={}
@@ -19,11 +19,11 @@ local function fakeState():any
 		Placement={Completed=true},ActiveSeason=nil,CurrentFixture=nil,History={},
 		Management={
 			CalendarMonth={CurrentDay=1,CurrentTimestamp=os.time(),Year=2026,Month=8,Cells=cells,SelectedDay=1,SelectedEvents={{Title="TRANSFER WINDOW OPENS",Kind="TransferWindow",Day=1},{Title="Board welcome",Kind="Management",TaskKind="Acknowledge",Briefing="Read the board welcome.",Day=1,IsTask=true,TaskId="board_welcome",Completed=false,CanAcknowledge=true,Navigate="HQ",Anchor="SeasonPreparationStrip",ProgressCurrent=0,ProgressRequired=1},{Title="Choose league",Kind="Management",TaskKind="League",Briefing="Choose a league.",Day=1,IsTask=true,TaskId="choose_league",Completed=true,Navigate="CLUB",Anchor="LeagueSelectionSection",ProgressCurrent=1,ProgressRequired=1}},TransferWindowOpen=true,TransferWindow={Open=true,CloseDay=28,NextOpenDay=150,BoundaryDateLabel="28 AUGUST 2026",NextOpenDateLabel="28 DECEMBER 2026"},CanAdvance=false,RequiredTaskCount=4,CompletedTaskCount=1},
-			WorldNews=stories,OfficialSquad={Players=players,Count=22,Required=22,RegistrationComplete=true,RegistrationWindowOpen=true,OwnedPlayerCount=22,AcademyAvailable=8,NeededFor22=0,CanCompleteWithAcademy=false,RequiresPack=false,CaptainId="ui-player:1",RoleAssignmentCount=3,RoleAssignmentRequired=3},
+			WorldNews=stories,OfficialSquad={Players=players,Count=22,Required=22,RegistrationComplete=true,RegistrationWindowOpen=true,OwnedPlayerCount=22,AcademyAvailable=3,NeededFor22=0,CanCompleteWithAcademy=false,RequiresPack=false,CaptainId="ui-player:1",RoleAssignmentCount=3,RoleAssignmentRequired=3},
 			ScoutingNetwork={Assignments={},Reports={},MaximumAssignments=3,Regions={"Europe","South America","Africa","Asia","North America"},Durations={3,7,14,21,28},AgeRanges={"16-18","18-21","22-25","26-30"},Positions={"Any","GK","LB","CB","RB","CM","CAM","LW","RW","ST"},TransferWindow={Open=true,CloseDay=28,NextOpenDay=150},Scouts={{ScoutId="mina",Name="MINA KOVAC",Region="Europe",Quality=2},{ScoutId="joao",Name="JOAO LIMA",Region="South America",Quality=3},{ScoutId="amara",Name="AMARA DIALLO",Region="Africa",Quality=4}}},
 			Preseason={State={Selected=false},Options={regional={TournamentId="regional",Name="REGIONAL INVITATIONAL",Difficulty="Easy",TrainingCredits=18,Coins=900},continental={TournamentId="continental",Name="CONTINENTAL SERIES",Difficulty="Medium",TrainingCredits=24,Coins=1400},elite={TournamentId="elite",Name="ELITE CHAMPIONS TOUR",Difficulty="Hard",TrainingCredits=30,Coins=2000}}},
 			League=leagues[1],Leagues=leagues,LeagueSelection={LeagueId=""},Coaching={TrainingCredits=120,Staff={},Shortlist={}},
-			Academy={LatestReport={Month=1,Pages={{Name="YOUTH PLAYER",Age=16,Position="CM",Overall=58,MonthlyOverallChange=1,StyleComparisonDisclaimer="STYLE COMPARISON — NOT CURRENT ABILITY",StyleComparison="ELITE CREATOR ARCHETYPE",PotentialEstimate="78-88",PromotionRecommendation="Continue development"}}}},
+			Academy={Capacity=3,NextIntakeDay=31,LatestReport={Month=1,Pages={{YouthId="academy:1:1",Name="YOUTH ONE",Age=16,Position="CM",Overall=58,PortraitSeed=301,Appearance=appearance,Trend="Rising",RecommendedFocus="Passing",PotentialEstimate="78-88",PromotionRecommendation="Continue development"},{YouthId="academy:1:2",Name="YOUTH TWO",Age=17,Position="CB",Overall=55,PortraitSeed=302,Appearance=appearance,Trend="Stable",RecommendedFocus="Defending",PotentialEstimate="75-87",PromotionRecommendation="Continue development"},{YouthId="academy:1:3",Name="YOUTH THREE",Age=15,Position="ST",Overall=60,PortraitSeed=303,Appearance=appearance,Trend="Rising",RecommendedFocus="Finishing",PotentialEstimate="80-91",PromotionRecommendation="Continue development"}}}},
 			ClubAlumni={},RecruitmentArchive={},TrophyHistory={},
 		},
 	}
@@ -171,18 +171,20 @@ function Tests.Run():any
 		expect(#mobileCards==9 and mobileCards[1].AbsolutePosition.Y+mobileCards[1].AbsoluteSize.Y<mobileCards[2].AbsolutePosition.Y,"Mobile news tiles overlap instead of using a readable single-column feed")
 		screen:Destroy()
 	end)
-	test("calendar renders live action progress for roles and captain",function()
+	test("calendar renders live action progress for the day-three captain task",function()
 		local screen=Instance.new("ScreenGui");screen.Name="ClubTaskProgressUITest";screen.IgnoreGuiInset=true;screen.Parent=CoreGui
 		local host=Instance.new("Frame");host.BackgroundTransparency=1;host.Size=UDim2.fromOffset(1200,760);host.Parent=screen
 		local state=fakeState();local month=state.Management.CalendarMonth
-		month.SelectedEvents={{Title="Assign roles",Kind="Management",TaskKind="Roles",Day=3,IsTask=true,TaskId="assign_roles",Completed=false,CanAcknowledge=false,Navigate="SQUAD",Anchor="OfficialSquadWorkspace",ProgressCurrent=1,ProgressRequired=3},{Title="Choose captain",Kind="Management",TaskKind="Captain",Day=3,IsTask=true,TaskId="choose_captain",Completed=false,CanAcknowledge=false,Navigate="SQUAD",Anchor="OfficialSquadWorkspace",ProgressCurrent=0,ProgressRequired=1}}
+		month.Cells[8].Events={{Kind="Fixture",Title="MATCHDAY 1",Matchday=1,Opponent="NOVA ATHLETIC",Played=true,HomeScore=2,AwayScore=1,HomeBadgeIdentity={PrimaryColor="B7FF1A",SecondaryColor="050505",AccentColor="D9D9D9",BadgeShape="Shield",BadgeSymbol="Volt V"},OpponentBadgeIdentity={PrimaryColor="245BFF",SecondaryColor="F5F7F2",AccentColor="FFCB45",BadgeShape="Crest",BadgeSymbol="Falcon"}}}
+		month.SelectedEvents={{Title="Choose captain",Kind="Management",TaskKind="Captain",Day=3,IsTask=true,TaskId="choose_captain",Completed=false,CanAcknowledge=false,Navigate="SQUAD",Anchor="OfficialSquadWorkspace",ProgressCurrent=0,ProgressRequired=1}}
 		local view=require(StarterPlayer.StarterPlayerScripts.VTRClient.Components.ClubCalendarView).new(host,{Month=month,Mobile=false,OnAdvance=function()end,OnSelectDay=function()end,OnEvent=function()end});task.wait()
-		local roles:any=nil;local captain:any=nil
-		local boundaryCells=0;local exactWindowDate=false
-		for _,item in view:GetDescendants()do if item:IsA("TextButton")and item:GetAttribute("VTRTaskId")=="assign_roles"then roles=item elseif item:IsA("TextButton")and item:GetAttribute("VTRTaskId")=="choose_captain"then captain=item end;if item:IsA("TextButton")and item:GetAttribute("VTRTransferWindowBoundary")==true then boundaryCells+=1 end;if item:IsA("TextLabel")and string.find(item.Text,"CLOSES 28 AUGUST 2026",1,true)then exactWindowDate=true end end
-		expect(roles~=nil and string.find(roles.Text,"1/3",1,true)~=nil and roles:GetAttribute("VTRProgressRequired")==3,"Role checklist does not render persisted progress")
+		local captain:any=nil
+		local boundaryCells=0;local exactWindowDate=false;local matchdayLabel=false
+		for _,item in view:GetDescendants()do if item:IsA("TextButton")and item:GetAttribute("VTRTaskId")=="choose_captain"then captain=item end;if item:IsA("TextButton")and item:GetAttribute("VTRTransferWindowBoundary")==true then boundaryCells+=1 end;if item:IsA("TextLabel")and string.find(item.Text,"CLOSES 28 AUGUST 2026",1,true)then exactWindowDate=true end;if item:IsA("TextLabel")and item.Text=="MATCHDAY 1"then matchdayLabel=true end end
 		expect(captain~=nil and string.find(captain.Text,"0/1",1,true)~=nil and captain:GetAttribute("VTRProgressRequired")==1,"Captain checklist does not render persisted progress")
 		expect(boundaryCells==2 and exactWindowDate,"Calendar does not visibly identify transfer-window boundaries and the exact closing date")
+		expect(view:FindFirstChild("CalendarHomeLogo",true)~=nil and view:FindFirstChild("CalendarOpponentLogo",true)~=nil and matchdayLabel,"Known calendar fixture does not render both team logos, matchday number, and the result")
+		local lockedCell=nil;for _,item in view:GetDescendants()do if item.Name=="CalendarCell"and item:GetAttribute("VTRCalendarLocked")==true then lockedCell=item break end end;expect(lockedCell~=nil and lockedCell:IsA("TextButton")and lockedCell.Active==false,"Future calendar dates are not visibly and interactively locked")
 		screen:Destroy()
 	end)
 	test("competition tasks render distinct accurate destinations",function()
@@ -203,6 +205,8 @@ function Tests.Run():any
 		expect(tour~=nil,"Selected preseason destination disappeared after the tour was locked")
 		local analysisText="";for _,item in reveal:GetDescendants()do if item:IsA("TextLabel")then analysisText..=" "..item.Text end end
 		expect(string.find(analysisText,"NOVA ATHLETIC",1,true)~=nil and string.find(analysisText,"AGGRESSIVE HIGH PRESS",1,true)~=nil and string.find(analysisText,"L. MORENO",1,true)~=nil,"Opponent task repeats generic competition copy instead of fixture intelligence")
+		local formationDots=0;local strengthDots=0;local weaknessDots=0;for _,item in reveal:GetDescendants()do if item.Name=="OpponentFormationDot"then formationDots+=1 elseif item.Name=="OpponentStrengthDot"then strengthDots+=1 elseif item.Name=="OpponentWeaknessDot"then weaknessDots+=1 end end
+		expect(reveal:FindFirstChild("OpponentTeamLogo",true)~=nil and reveal:FindFirstChild("OpponentKeyPlayerFace",true)~=nil and formationDots==11 and strengthDots==3 and weaknessDots==3,"Opponent report is missing its team logo, key-player face, formation, or three strengths and weaknesses")
 		analysisPage:Destroy()
 		local tourState=fakeState();local tourTask={Title="Choose preseason tournament",Kind="Management",TaskKind="Preseason",Briefing="Choose a tour.",Day=6,IsTask=true,TaskId="choose_preseason",Completed=false,CanAcknowledge=false,Navigate="COMPETITIONS",Anchor="PreseasonTournamentSection",DestinationLabel="PRESEASON TOUR SELECTION",ProgressCurrent=0,ProgressRequired=1}
 		local tourPage=renderTask(tourState,tourTask);local selection=tourPage:FindFirstChild("PreseasonTournamentSection",true)
@@ -211,11 +215,21 @@ function Tests.Run():any
 		expect(string.find(selectionText,"CHOOSE YOUR PRESEASON TOURNAMENT",1,true)~=nil,"Preseason task does not describe its actual action")
 		screen:Destroy()
 	end)
+	test("academy report renders three actionable face cards without a season timeline",function()
+		local screen=Instance.new("ScreenGui");screen.Name="AcademyReportUITest";screen.IgnoreGuiInset=true;screen.Parent=CoreGui
+		local host=Instance.new("Frame");host.BackgroundTransparency=1;host.Size=UDim2.fromOffset(1200,700);host.Parent=screen
+		local report=require(StarterPlayer.StarterPlayerScripts.VTRClient.Components.AcademyReportWorkspace).new(host,{Academy=fakeState().Management.Academy,Mobile=false,OnCallUp=function()end,OnRelease=function()end});task.wait()
+		local cards=0;local faces=0;local callUps=0;local releases=0;for _,item in report:GetDescendants()do if item.Name=="AcademyProspectCard"then cards+=1 elseif item.Name=="AcademyFaceIcon"then faces+=1 elseif item.Name=="AcademyCallUpButton"then callUps+=1 elseif item.Name=="AcademyReleaseButton"then releases+=1 end end
+		expect(cards==3 and faces==3 and callUps==3 and releases==3,"Academy report is not a three-player actionable face list")
+		local archive=require(StarterPlayer.StarterPlayerScripts.VTRClient.Components.ClubArchiveWorkspace).new(host,{Alumni={},Recruitment={},Trophies={}})
+		local hasTimeline=false;for _,item in archive:GetDescendants()do if item:IsA("TextLabel")and string.find(item.Text,"SEASON TIMELINE",1,true)then hasTimeline=true break end end;expect(not hasTimeline,"Removed season timeline still renders")
+		screen:Destroy()
+	end)
 	test("official squad registration offers academy signings or player packs",function()
 		local screen=Instance.new("ScreenGui");screen.Name="OfficialSquadRegistrationUITest";screen.IgnoreGuiInset=true;screen.Parent=CoreGui
 		local host=Instance.new("Frame");host.BackgroundTransparency=1;host.Size=UDim2.fromOffset(1200,760);host.Parent=screen
 		local component=require(StarterPlayer.StarterPlayerScripts.VTRClient.Components.OfficialSquadWorkspace)
-		local academyState={Players={},Count=0,Required=22,RegistrationComplete=false,OwnedPlayerCount=19,AcademyAvailable=8,NeededFor22=3,CanCompleteWithAcademy=true,RequiresPack=false}
+		local academyState={Players={},Count=0,Required=22,RegistrationComplete=false,OwnedPlayerCount=19,AcademyAvailable=3,NeededFor22=3,CanCompleteWithAcademy=true,RequiresPack=false}
 		local academy=component.new(host,{Squad=academyState,OnAutoRegister=function()end,OnGetPacks=function()end,OnPlayer=function()end});task.wait()
 		local academyAction=academy:FindFirstChild("OfficialSquadRegistrationAction",true)
 		expect(academyAction~=nil and academyAction:IsA("TextButton") and academyAction.Text=="SIGN 3 ACADEMY & REGISTER" and academyAction:GetAttribute("VTRRegistrationAction")=="Academy","Academy registration action is not explicit")

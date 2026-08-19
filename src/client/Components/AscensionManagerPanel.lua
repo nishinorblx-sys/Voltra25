@@ -205,6 +205,7 @@ function ManagerPanel.new(parent: Instance, options: any): any
 	self.Options = options or {}
 	self.Connections = {}
 	self.Half = 1
+	self.Minimized = self.Options.StartMinimized == true
 	self.Formations = formationNames()
 	self.ActiveTab = "Tactics"
 	self.StylePickerOpen = false
@@ -243,8 +244,9 @@ function ManagerPanel.new(parent: Instance, options: any): any
 	root.BackgroundColor3 = Theme.Colors.Panel
 	root.BackgroundTransparency = .03
 	root.BorderSizePixel = 0
+	root.ClipsDescendants = true
 	root.Position = UDim2.new(1, -10, .5, 0)
-	root.Size = UDim2.fromOffset(350, 560)
+	root.Size = UDim2.fromOffset(380, 620)
 	root.ZIndex = 140
 	root.Parent = parent
 	makeCorner(root, Theme.Radius.Panel)
@@ -257,24 +259,38 @@ function ManagerPanel.new(parent: Instance, options: any): any
 	pad.PaddingLeft = UDim.new(0, 18)
 	pad.PaddingRight = UDim.new(0, 18)
 	pad.Parent = root
+	self.RootPadding = pad
 
 	local header = Instance.new("Frame")
 	header.BackgroundTransparency = 1
 	header.Size = UDim2.new(1, 0, 0, 60)
 	header.ZIndex = 141
 	header.Parent = root
+	self.Header = header
 
 	local titleA = makeLabel(header, "MANAGE ", UDim2.new(.55, 0, 0, 28), 21, Theme.Colors.White, Theme.Fonts.Display)
 	titleA.Position = UDim2.fromOffset(0, 0)
 	local titleB = makeLabel(header, "MATCH", UDim2.new(.45, 0, 0, 28), 21, Theme.Colors.Accent, Theme.Fonts.Display)
 	titleB.Position = UDim2.new(.50, 0, 0, 0)
-	local subtitle = makeLabel(header, "Adjust your team's approach in real time", UDim2.new(1, -42, 0, 22), 10, Theme.Colors.Silver, Theme.Fonts.Body)
+	local subtitle = makeLabel(header, "Adjust your team's approach in real time", UDim2.new(1, -82, 0, 22), 10, Theme.Colors.Silver, Theme.Fonts.Body)
 	subtitle.Position = UDim2.fromOffset(0, 28)
+	self.ExpandedHeaderContent = {titleA, titleB, subtitle}
+	local collapsedLabel = makeLabel(header, "TACTICS", UDim2.new(1, -76, 0, 32), 11, Theme.Colors.Accent, Theme.Fonts.Strong)
+	collapsedLabel.Visible = false
+	self.CollapsedLabel = collapsedLabel
+	local minimize = makeButton(header, "−", UDim2.fromOffset(32, 32), function()
+		self:SetMinimized(not self.Minimized)
+	end)
+	minimize.Position = UDim2.new(1, -68, 0, 0)
+	minimize.TextSize = 18
+	minimize:SetAttribute("VTRManagerPanelMinimize", true)
+	self.MinimizeButton = minimize
 	local close = makeButton(header, "X", UDim2.fromOffset(32, 32), function()
 		if self.Options.OnClose then self.Options.OnClose() else self.Root.Visible = false end
 	end)
 	close.Position = UDim2.new(1, -32, 0, 0)
 	close.TextSize = 16
+	self.CloseButton = close
 
 	local tabs = Instance.new("Frame")
 	tabs.BackgroundTransparency = 1
@@ -303,6 +319,7 @@ function ManagerPanel.new(parent: Instance, options: any): any
 	body.ClipsDescendants = true
 	body.ZIndex = 142
 	body.Parent = root
+	self.Body = body
 	self.Pages = {}
 	for _, name in {"Tactics", "Substitutions", "Instructions", "Team"} do
 		local page = Instance.new("ScrollingFrame")
@@ -328,7 +345,9 @@ function ManagerPanel.new(parent: Instance, options: any): any
 	self:_buildInstructionsPage()
 	self:_buildTeamPage()
 	self:_buildFooter()
+	self.ExpandableContent = {tabs, body, self.Footer}
 	self:_connectResize()
+	if self.Minimized then self:SetMinimized(true, true) end
 	local finalPosition = root.Position
 	root.Position = UDim2.new(1, 24, finalPosition.Y.Scale, finalPosition.Y.Offset)
 	TweenService:Create(root, TweenInfo.new(.25, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {Position = finalPosition, BackgroundTransparency = .03}):Play()
@@ -596,6 +615,7 @@ function ManagerPanel:_buildFooter()
 	footer.Size = UDim2.new(1, 0, 0, 72)
 	footer.ZIndex = 146
 	footer.Parent = self.Root
+	self.Footer = footer
 	self.DirtyLabel = makeLabel(footer, "", UDim2.new(1, 0, 0, 18), 11, Theme.Colors.Silver, Theme.Fonts.Body, Enum.TextXAlignment.Center)
 	self.DirtyLabel.Position = UDim2.fromOffset(0, 0)
 	self.ApplyButton = makeButton(footer, "APPLY CHANGES", UDim2.new(1, 0, 0, 48), function() self:_apply() end)
@@ -712,6 +732,26 @@ function ManagerPanel:SetTab(tabName: string)
 	self:_refreshAll()
 end
 
+function ManagerPanel:SetMinimized(minimized: boolean, force: boolean?)
+	if not force and self.Minimized == minimized then return end
+	self.Minimized = minimized
+	for _, item in self.ExpandedHeaderContent or {} do item.Visible = not minimized end
+	for _, item in self.ExpandableContent or {} do item.Visible = not minimized end
+	if self.CollapsedLabel then self.CollapsedLabel.Visible = minimized end
+	if self.MinimizeButton then
+		self.MinimizeButton.Text = minimized and "+" or "−"
+		self.MinimizeButton:SetAttribute("VTRManagerPanelMinimized", minimized)
+	end
+	if self.Header then self.Header.Size = UDim2.new(1, 0, 0, minimized and 32 or 60) end
+	if self.RootPadding then
+		self.RootPadding.PaddingTop = UDim.new(0, minimized and 10 or 16)
+		self.RootPadding.PaddingBottom = UDim.new(0, minimized and 10 or 14)
+		self.RootPadding.PaddingLeft = UDim.new(0, minimized and 12 or 18)
+		self.RootPadding.PaddingRight = UDim.new(0, minimized and 12 or 18)
+	end
+	if self.ResizeLayout then self.ResizeLayout() end
+end
+
 function ManagerPanel:SetHalf(half: number)
 	self.Half = math.max(1, math.floor(tonumber(half) or 1))
 	self:_refreshAll()
@@ -741,18 +781,31 @@ function ManagerPanel:_connectResize()
 	local function resize()
 		local camera = workspace.CurrentCamera
 		local viewport = camera and camera.ViewportSize or Vector2.new(1280, 720)
+		if self.Minimized then
+			if viewport.X < 820 then
+				self.Root.AnchorPoint = Vector2.new(.5, 1)
+				self.Root.Position = UDim2.new(.5, 0, 1, -10)
+				self.Root.Size = UDim2.fromOffset(math.min(220, math.max(164, viewport.X - 20)), 52)
+			else
+				self.Root.AnchorPoint = Vector2.new(1, .5)
+				self.Root.Position = UDim2.new(1, -12, .5, 0)
+				self.Root.Size = UDim2.fromOffset(178, 52)
+			end
+			return
+		end
 		if viewport.X < 820 then
 			self.Root.AnchorPoint = Vector2.new(.5, 1)
 			self.Root.Position = UDim2.new(.5, 0, 1, -10)
-			self.Root.Size = UDim2.new(1, -20, 0, math.clamp(viewport.Y * .72, 430, 620))
+			self.Root.Size = UDim2.new(1, -20, 0, math.clamp(viewport.Y * .68, 400, 560))
 		else
 			self.Root.AnchorPoint = Vector2.new(1, .5)
 			self.Root.Position = UDim2.new(1, -12, .5, 0)
-			local maxHeight = math.max(360, viewport.Y - 24)
-			local minHeight = math.min(560, maxHeight)
-			self.Root.Size = UDim2.fromOffset(math.clamp(viewport.X * .235, 380, 470), math.clamp(viewport.Y * .90, minHeight, maxHeight))
+			local maxHeight = math.max(400, viewport.Y - 80)
+			local minHeight = math.min(520, maxHeight)
+			self.Root.Size = UDim2.fromOffset(math.clamp(viewport.X * .20, 330, 400), math.clamp(viewport.Y * .76, minHeight, math.min(680, maxHeight)))
 		end
 	end
+	self.ResizeLayout = resize
 	local camera = workspace.CurrentCamera
 	if camera then table.insert(self.Connections, camera:GetPropertyChangedSignal("ViewportSize"):Connect(resize)) end
 	resize()

@@ -346,6 +346,23 @@ function Tests.Run(): any
 		for _, row in context.Season.LeagueTable.Rows do expect(row.Played == 0 and row.Points == 0, "Preseason result changed the league table") end
 	end)
 
+	test("final preseason result launches the locked national league season", function()
+		local context = mockCommit("Win", function(profile, season, _fixture)
+			season.Status = "Preseason"
+			season.PreseasonFixturesCompleted = 2
+			local friendly = season.PreseasonFixtures[3]
+			friendly.Mode = "Manual"
+			profile.CampaignProgress.PendingMatch.FixtureId = friendly.FixtureId
+			profile.CampaignProgress.PendingMatch.SetupSnapshot.OpponentTeamId = friendly.OpponentTeamId
+		end)
+		local payload = context.Service:CommitResult(context.Player :: any, context.Session)
+		expect(payload ~= nil and context.Season.Status == "Active", "The national league did not begin after the third preseason fixture")
+		expect(context.Profile.ClubMode.LeagueSelection.Locked == true, "National league selection was not locked when the season began")
+		local launch = nil
+		for _, presentation in context.Profile.CampaignProgress.PendingPresentation do if presentation.Type == "LeagueLaunch" then launch = presentation break end end
+		expect(launch and launch.Data.FirstMatchday == 1 and launch.Data.LeagueId == context.Season.WorldLeagueId, "National league launch presentation was not queued")
+	end)
+
 	test("key moments and decisive playoffs build real runtime setup", function()
 		local context = mockCommit("Win", nil)
 		context.Profile.CampaignProgress.PendingMatch = nil

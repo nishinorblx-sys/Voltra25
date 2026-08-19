@@ -8,6 +8,13 @@ local TeamDatabase = require(script.Parent.Parent.Data.TeamDatabase)
 
 local Generator = {}
 
+local function copy(value: any): any
+	if type(value) ~= "table" then return value end
+	local result = {}
+	for key, child in value do result[copy(key)] = copy(child) end
+	return result
+end
+
 local function hash(value: string): number
 	local result = 2166136261
 	for index = 1, #value do
@@ -94,8 +101,27 @@ local function objectiveFor(random: Random, identity: any, mode: string?): any
 	return valid[random:NextInteger(1, #valid)]
 end
 
+local function unitReport(team: any): (string, string)
+	local units = {
+		{ Name = "ATTACK", Value = tonumber(team.attack) or tonumber(team.overall) or 70 },
+		{ Name = "MIDFIELD", Value = tonumber(team.midfield) or tonumber(team.overall) or 70 },
+		{ Name = "DEFENCE", Value = tonumber(team.defense) or tonumber(team.overall) or 70 },
+	}
+	table.sort(units, function(a, b) return a.Value > b.Value end)
+	return units[1].Name .. " UNIT  •  " .. tostring(math.floor(units[1].Value)) .. " OVR", "LOWEST UNIT  •  " .. units[#units].Name .. " " .. tostring(math.floor(units[#units].Value)) .. " OVR"
+end
+
+local function tacticalWeakness(identity: any): string
+	local id = string.lower(tostring(identity.Id or identity.Name or ""))
+	if string.find(id, "press", 1, true) then return "SPACE BEHIND THE HIGH LINE" end
+	if string.find(id, "block", 1, true) or string.find(id, "defen", 1, true) then return "VULNERABLE TO WIDE SWITCHES" end
+	if string.find(id, "counter", 1, true) then return "CAN BE PINNED DEEP" end
+	return "SHAPE CAN OPEN AFTER QUICK SWITCHES"
+end
+
 local function fixtureFrom(team: any, identity: any, objective: any, seasonId: string, division: any, index: number, kind: string): any
 	local star = team.starPlayers and team.starPlayers[1]
+	local strongestUnit, weakestUnit = unitReport(team)
 	return {
 		FixtureId = string.format("%s:%s:%02d", seasonId, kind, index),
 		Index = index,
@@ -106,6 +132,8 @@ local function fixtureFrom(team: any, identity: any, objective: any, seasonId: s
 		OpponentOverall = team.overall,
 		OpponentCountry = team.country,
 		OpponentLeague = team.league,
+		OpponentBadgeIdentity = copy(team.BadgeIdentity or team.badgeIdentity or {}),
+		OpponentColors = copy(team.colors or {}),
 		Formation = identity.Formation or team.formation,
 		TacticIdentity = identity.Id,
 		TacticLabel = identity.Name,
@@ -116,6 +144,12 @@ local function fixtureFrom(team: any, identity: any, objective: any, seasonId: s
 		CounterTactic = identity.CounterTactic,
 		StarPlayerId = star and star.playerId or "",
 		StarPlayerName = star and star.displayName or "UNKNOWN",
+		KeyPlayer = star and {
+			PlayerId = star.playerId, Name = star.displayName, Position = star.bestPosition,
+			Overall = star.overall, PortraitSeed = star.portraitSeed, Appearance = copy(star.appearance),
+		} or nil,
+		Strengths = { tostring(identity.Strength or "COMPACT TEAM SHAPE"), strongestUnit, star and ("KEY THREAT  •  " .. tostring(star.displayName) .. " " .. tostring(star.overall or team.overall) .. " OVR") or "COLLECTIVE ATTACKING THREAT" },
+		Weaknesses = { tostring(identity.Weakness or "TRANSITION RECOVERY"), weakestUnit, tacticalWeakness(identity) },
 		ObjectiveId = objective.Id,
 		ObjectiveTitle = objective.Title,
 		ObjectiveDescription = objective.Description,

@@ -82,8 +82,50 @@ local function currentFixture(season: any): any?
 	return nil
 end
 
+local function opponentReport(fixture: any): any
+	local roster = TeamDatabase.GetRoster(tostring(fixture.OpponentTeamId or ""))
+	local team = roster and roster.Team or {}
+	local colors = type(team.colors) == "table" and team.colors or type(fixture.OpponentColors) == "table" and fixture.OpponentColors or {}
+	local identity = type(fixture.OpponentBadgeIdentity) == "table" and fixture.OpponentBadgeIdentity or type(team.BadgeIdentity) == "table" and team.BadgeIdentity or type(team.badgeIdentity) == "table" and team.badgeIdentity or {}
+	local badge = {
+		PrimaryColor = identity.PrimaryColor or colors.Primary or "B7FF1A", SecondaryColor = identity.SecondaryColor or colors.Secondary or "050505",
+		AccentColor = identity.AccentColor or colors.Accent or "D9D9D9", BadgePreset = identity.BadgePreset or team.badgePreset or "Modern",
+		BadgeShape = identity.BadgeShape or "Shield", BadgeSymbol = identity.BadgeSymbol or "Football",
+		BadgeColorBehavior = identity.BadgeColorBehavior or "Tri Color", BadgePattern = identity.BadgePattern, BadgeText = identity.BadgeText or team.logo,
+	}
+	local keyPlayer = type(fixture.KeyPlayer) == "table" and copy(fixture.KeyPlayer) or nil
+	if not keyPlayer and roster then
+		local candidate = nil
+		for _, player in roster.StartingXI or {} do if tostring(player.playerId or "") == tostring(fixture.StarPlayerId or "") then candidate = player break end end
+		candidate = candidate or team.starPlayers and team.starPlayers[1] or roster.StartingXI and roster.StartingXI[1]
+		if candidate then keyPlayer = { PlayerId = candidate.playerId, Name = candidate.displayName, Position = candidate.bestPosition, Overall = candidate.overall, PortraitSeed = candidate.portraitSeed, Appearance = copy(candidate.appearance) } end
+	end
+	local units = {
+		{ Name = "ATTACK", Value = tonumber(team.attack) or tonumber(fixture.OpponentOverall) or 70 },
+		{ Name = "MIDFIELD", Value = tonumber(team.midfield) or tonumber(fixture.OpponentOverall) or 70 },
+		{ Name = "DEFENCE", Value = tonumber(team.defense) or tonumber(fixture.OpponentOverall) or 70 },
+	}
+	table.sort(units, function(a, b) return a.Value > b.Value end)
+	local strengths = type(fixture.Strengths) == "table" and copy(fixture.Strengths) or {
+		tostring(fixture.Strength or "COMPACT TEAM SHAPE"), units[1].Name .. " UNIT  •  " .. tostring(math.floor(units[1].Value)) .. " OVR",
+		keyPlayer and ("KEY THREAT  •  " .. tostring(keyPlayer.Name) .. " " .. tostring(keyPlayer.Overall or fixture.OpponentOverall) .. " OVR") or "COLLECTIVE ATTACKING THREAT",
+	}
+	local weaknesses = type(fixture.Weaknesses) == "table" and copy(fixture.Weaknesses) or {
+		tostring(fixture.Weakness or "TRANSITION RECOVERY"), "LOWEST UNIT  •  " .. units[#units].Name .. " " .. tostring(math.floor(units[#units].Value)) .. " OVR",
+		"SHAPE CAN OPEN AFTER QUICK SWITCHES",
+	}
+	local strengthFallbacks = { "COMPACT TEAM SHAPE", units[1].Name .. " UNIT", "KEY-PLAYER THREAT" }
+	local weaknessFallbacks = { "TRANSITION RECOVERY", "LOWEST-RATED UNIT", "SPACE AFTER QUICK SWITCHES" }
+	while #strengths < 3 do table.insert(strengths, strengthFallbacks[#strengths + 1]) end
+	while #weaknesses < 3 do table.insert(weaknesses, weaknessFallbacks[#weaknesses + 1]) end
+	while #strengths > 3 do table.remove(strengths) end
+	while #weaknesses > 3 do table.remove(weaknesses) end
+	return { BadgeIdentity = badge, KeyPlayer = keyPlayer, Strengths = strengths, Weaknesses = weaknesses }
+end
+
 local function publicFixture(fixture: any, tacticalLab: number): any
 	if not fixture then return nil end
+	local report = opponentReport(fixture)
 	local result = {
 		FixtureId = fixture.FixtureId, Index = fixture.Index, OpponentTeamId = fixture.OpponentTeamId,
 		OpponentTeamName = fixture.OpponentTeamName, OpponentOverall = fixture.OpponentOverall,
@@ -97,9 +139,11 @@ local function publicFixture(fixture: any, tacticalLab: number): any
 		Played = fixture.Played, Result = fixture.Result, HomeScore = fixture.HomeScore,
 		AwayScore = fixture.AwayScore, StarsEarned = copy(fixture.StarsEarned or {}), Mode = fixture.Mode,
 		IsHome = fixture.IsHome, LeagueFixtureId = fixture.LeagueFixtureId, CalendarDay = fixture.CalendarDay,
+		Formation = fixture.Formation or "4-3-3", OpponentBadgeIdentity = report.BadgeIdentity,
+		KeyPlayer = report.KeyPlayer, Strengths = report.Strengths, Weaknesses = report.Weaknesses,
+		Strength = fixture.Strength, Weakness = fixture.Weakness,
 	}
-	if tacticalLab >= 1 then result.Formation = fixture.Formation result.OpponentScouting = OpponentTacticSelector.Scout({Fixture = fixture}) end
-	if tacticalLab >= 2 then result.Strength = fixture.Strength result.Weakness = fixture.Weakness end
+	if tacticalLab >= 1 then result.OpponentScouting = OpponentTacticSelector.Scout({Fixture = fixture}) end
 	if tacticalLab >= 3 then result.CounterTactic = fixture.CounterTactic result.CounterPlanApplied = fixture.CounterPlanApplied == true end
 	return result
 end
@@ -149,7 +193,7 @@ local function publicSeason(season: any, tacticalLab: number): any?
 	for _, fixture in season.RecoveryFixtures or {} do table.insert(recovery, publicFixture(fixture, tacticalLab)) end
 	return {
 		SeasonId = season.SeasonId, DivisionId = season.DivisionId, DivisionIndex = season.DivisionIndex,
-		SeasonNumber = season.SeasonNumber, Status = season.Status, StartedAt = season.StartedAt,
+		SeasonNumber = season.SeasonNumber, WorldLeagueId = season.WorldLeagueId, Status = season.Status, StartedAt = season.StartedAt,
 		ScoutingFocus = season.ScoutingFocus, ScoutingLocked = season.ScoutingLocked,
 		ProjectDecision = season.ProjectDecision,
 		ScoutingQualityBonus = season.ScoutingQualityBonus, Points = season.Points, Wins = season.Wins,
@@ -997,7 +1041,22 @@ end
 
 function Service:_advanceSeason(player: Player, profile: any, progress: any, season: any, fixture: any, result: string)
 	if fixture.IsPreseason then
-		if (tonumber(season.PreseasonFixturesCompleted) or 0) >= #(season.PreseasonFixtures or {}) then season.Status = "Active" end
+		if (tonumber(season.PreseasonFixturesCompleted) or 0) >= #(season.PreseasonFixtures or {}) then
+			season.Status = "Active"
+			profile.ClubMode.LeagueSelection.Locked = true
+			local presentationId = "league-launch:" .. tostring(season.SeasonId)
+			local alreadyQueued = false
+			for _, presentation in progress.PendingPresentation or {} do
+				if presentation.Id == presentationId then alreadyQueued = true break end
+			end
+			if not alreadyQueued then
+				table.insert(progress.PendingPresentation, {
+					Id = presentationId,
+					Type = "LeagueLaunch",
+					Data = { SeasonId = season.SeasonId, LeagueId = season.WorldLeagueId, FirstMatchday = 1 },
+				})
+			end
+		end
 	elseif fixture.IsPromotionFinal then
 		if result == "Win" then
 			season.Status = "Promoted"
@@ -1506,7 +1565,7 @@ function Service:_dispatchAction(player: Player, action: string, payload: any): 
 	elseif action == "GetClubPlayerWorkspace" then local profile = self.Profiles:GetProfile(player) local data = profile and ClubManagementService.PlayerWorkspace(profile, tostring(payload.CardInstanceId or "")) return data ~= nil, data and "Player workspace loaded." or "Player not found.", data
 	elseif action == "StartCampaignMastery" then return self:StartCampaignMastery(player, tostring(payload.ContractId or ""))
 	elseif action == "StartCampaignMasteryFixture" then return self:StartCampaignMasteryFixture(player, tostring(payload.Mode or ""))
-	elseif table.find({ "SelectClubWorldLeague", "AutoRegisterOfficialSquad", "RegisterOfficialSquad", "SetClubSquadRole", "SetClubCaptain", "StartPlayerConversation", "StartContractNegotiation", "ContinueContractConversation", "SubmitContractOffer", "CancelContractNegotiation", "SignClubContract", "HireClubCoach", "ScheduleClubTraining", "UseClubUtility", "UpvoteClubNews", "AssignClubScout", "MeetScoutedCandidate", "SubmitScoutedCandidateOffer", "SignScoutedCandidate", "SelectPreseasonTournament", "ApplyIndividualBooster", "AdvanceClubDay", "SelectClubCalendarDay", "AcknowledgeClubCalendarTask" }, action) then
+	elseif table.find({ "SelectClubWorldLeague", "AutoRegisterOfficialSquad", "RegisterOfficialSquad", "CallUpAcademyPlayer", "ReleaseAcademyPlayer", "SetClubSquadRole", "SetClubCaptain", "StartPlayerConversation", "StartContractNegotiation", "ContinueContractConversation", "SubmitContractOffer", "CancelContractNegotiation", "SignClubContract", "HireClubCoach", "ScheduleClubTraining", "UseClubUtility", "UpvoteClubNews", "AssignClubScout", "MeetScoutedCandidate", "SubmitScoutedCandidateOffer", "SignScoutedCandidate", "SelectPreseasonTournament", "ApplyIndividualBooster", "AdvanceClubDay", "SelectClubCalendarDay", "AcknowledgeClubCalendarTask" }, action) then
 		local profile, progress = self:_profile(player)
 		if not profile then return false, "Profile unavailable.", nil end
 		local managementSnapshot = copy(progress.Management)
@@ -1530,6 +1589,10 @@ function Service:_dispatchAction(player: Player, action: string, payload: any): 
 			local opened, openMessage, openState = self:StartCampaignSeason(player)
 			if opened then return true, "Matchday reached. " .. openMessage, openState end
 			return true, message .. " " .. openMessage, self:GetCampaignState(player)
+		end
+		if action == "SelectPreseasonTournament" and profile.ClubMode.ClubCalendar.CurrentDay >= 6 and not progress.ActiveSeason then
+			local opened, openMessage, openState = self:StartCampaignSeason(player)
+			if opened then return true, message .. " " .. openMessage, openState end
 		end
 		return true, message, self:GetCampaignState(player)
 	end

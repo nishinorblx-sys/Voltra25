@@ -3,6 +3,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Theme = require(ReplicatedStorage.VTR.Shared.Theme)
 local PlayerPortrait = require(script.Parent.PlayerPortrait)
+local BadgePreview = require(script.Parent.BadgePreview)
 local Components = {}
 
 local function corner(parent: Instance, radius: number)
@@ -78,13 +79,33 @@ function Components.SpeechBubble(parent: Instance, text: string, fromPlayer: boo
 end
 
 function Components.CalendarCell(parent: Instance, cell: any, position: UDim2, size: UDim2, callback: () -> ()): TextButton
-	local button = Instance.new("TextButton") button.Name = "CalendarCell" button.AutoButtonColor = false button.Text = "" button.BackgroundColor3 = cell.Current and Theme.Colors.Electric or cell.TransferWindow and Color3.fromRGB(31, 46, 20) or Color3.fromRGB(22, 26, 24) button.BorderSizePixel = 0 button.Position = position button.Size = size button.Parent = parent corner(button, 7)
+	local button = Instance.new("TextButton") button.Name = "CalendarCell" button.AutoButtonColor = false button.Active = cell.Selectable ~= false button.Text = "" button.BackgroundColor3 = cell.Current and Theme.Colors.Electric or cell.Future and Color3.fromRGB(14, 17, 16) or cell.TransferWindow and Color3.fromRGB(31, 46, 20) or Color3.fromRGB(22, 26, 24) button.BackgroundTransparency = cell.Future and .22 or 0 button.BorderSizePixel = 0 button.Position = position button.Size = size button.Parent = parent corner(button, 7)
 	button:SetAttribute("VTRTransferWindowOpen", cell.TransferWindow == true) button:SetAttribute("VTRTransferWindowBoundary", cell.TransferWindowBoundary == true)
+	button:SetAttribute("VTRCalendarLocked", cell.Future == true or cell.Selectable == false)
 	if cell.TransferWindowBoundary then local stroke = Instance.new("UIStroke") stroke.Color = Theme.Colors.Warning stroke.Thickness = 2 stroke.Transparency = 0 stroke.Parent = button end
 	Components.Label(button, tostring(cell.Date), UDim2.fromOffset(7, 4), UDim2.fromOffset(28, 18), 10, cell.Current and Theme.Colors.Black or Theme.Colors.White, Theme.Fonts.Display)
 	local y = 24
-	for index, event in cell.Events or {} do if index <= 2 then local chip = Components.Label(button, string.upper(tostring(event.Title)), UDim2.fromOffset(6, y), UDim2.new(1, -12, 0, 15), 6, cell.Current and Theme.Colors.Black or (event.Kind == "Fixture" or event.Kind == "TransferDeadline") and Theme.Colors.Warning or event.Kind == "TransferWindow" and Theme.Colors.Electric or Theme.Colors.Silver, Theme.Fonts.Strong) chip.TextTruncate = Enum.TextTruncate.AtEnd y += 16 end end
-	button.Activated:Connect(callback)
+	local fixtureRendered = false
+	for _, event in cell.Events or {} do
+		if not fixtureRendered and event.Kind == "Fixture" and type(event.HomeBadgeIdentity) == "table" and type(event.OpponentBadgeIdentity) == "table" then
+			fixtureRendered = true
+			local matchday = tonumber(event.Matchday) or tonumber(string.match(tostring(event.Title or ""), "MATCHDAY%s+(%d+)"))
+			if matchday then
+				local matchdayLabel = Components.Label(button, "MATCHDAY " .. tostring(matchday), UDim2.fromOffset(34, 20), UDim2.new(1, -68, 0, 10), 5, cell.Current and Theme.Colors.Black or Theme.Colors.Electric, Theme.Fonts.Strong)
+				matchdayLabel.TextXAlignment = Enum.TextXAlignment.Center
+			end
+			local home = BadgePreview.new(button, event.HomeBadgeIdentity, UDim2.fromOffset(22, 22)) home.Name = "CalendarHomeLogo" home.Position = UDim2.fromOffset(7, 31)
+			local away = BadgePreview.new(button, event.OpponentBadgeIdentity, UDim2.fromOffset(22, 22)) away.Name = "CalendarOpponentLogo" away.Position = UDim2.new(1, -29, 0, 31)
+			local score = event.Played and (tostring(event.HomeScore or 0) .. "  VS  " .. tostring(event.AwayScore or 0)) or "VS"
+			local result = Components.Label(button, score, UDim2.fromOffset(31, 32), UDim2.new(1, -62, 0, 18), 8, cell.Current and Theme.Colors.Black or Theme.Colors.White, Theme.Fonts.Display) result.TextXAlignment = Enum.TextXAlignment.Center
+			local fixtureTitle = Components.Label(button, string.upper(tostring(event.Opponent or event.Title)), UDim2.fromOffset(5, 55), UDim2.new(1, -10, 0, 12), 5, cell.Current and Theme.Colors.Black or Theme.Colors.Silver, Theme.Fonts.Strong) fixtureTitle.TextXAlignment = Enum.TextXAlignment.Center fixtureTitle.TextTruncate = Enum.TextTruncate.AtEnd
+			y = 64
+		end
+	end
+	for _, event in cell.Events or {} do
+		if y <= 50 and (event.Kind ~= "Fixture" or not fixtureRendered) then local chip = Components.Label(button, string.upper(tostring(event.Title)), UDim2.fromOffset(6, y), UDim2.new(1, -12, 0, 15), 6, cell.Current and Theme.Colors.Black or (event.Kind == "Fixture" or event.Kind == "TransferDeadline") and Theme.Colors.Warning or event.Kind == "TransferWindow" and Theme.Colors.Electric or Theme.Colors.Silver, Theme.Fonts.Strong) chip.TextTruncate = Enum.TextTruncate.AtEnd y += 16 end
+	end
+	if cell.Selectable ~= false and cell.Future ~= true then button.Activated:Connect(callback) end
 	return button
 end
 

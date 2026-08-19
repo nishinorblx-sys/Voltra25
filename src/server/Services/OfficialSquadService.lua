@@ -52,6 +52,28 @@ local function academyDefinition(youth: any): any
 	}
 end
 
+local function promoteYouth(profile: any, youth: any): any?
+	local youthId = tostring(youth.YouthId or "")
+	if youthId == "" then return nil end
+	for _, ownedCard in profile.PlayerCardInventory or {} do
+		if tostring(ownedCard.AcademyYouthId or "") == youthId then return nil end
+	end
+	local card = CardFactoryService.Create(academyDefinition(youth))
+	if not card then return nil end
+	card.AcademyYouthId = youthId
+	card.AcademyGenerated = true
+	card.Untradeable = true
+	table.insert(profile.PlayerCardInventory, card)
+	profile.PlayerCardMeta = type(profile.PlayerCardMeta) == "table" and profile.PlayerCardMeta or {}
+	local meta = type(profile.PlayerCardMeta[id(card)]) == "table" and profile.PlayerCardMeta[id(card)] or {}
+	profile.PlayerCardMeta[id(card)] = meta
+	meta.AcademyEmergencyPromotion = true
+	meta.AcademyYouthId = youthId
+	meta.QuickSellBlocked = true
+	meta.TransferBlocked = true
+	return card
+end
+
 local function promoteAcademyPlayers(profile: any, count: number): number
 	if count <= 0 then return 0 end
 	AcademyService.Ensure(profile)
@@ -60,24 +82,14 @@ local function promoteAcademyPlayers(profile: any, count: number): number
 		if card.AcademyYouthId then promotedYouth[tostring(card.AcademyYouthId)] = true end
 	end
 	local promoted = 0
-	for _, youth in profile.ClubMode.AcademyRoster or {} do
+	local intake = table.clone(profile.ClubMode.AcademyRoster or {})
+	for _, youth in intake do
 		local youthId = tostring(youth.YouthId or "")
 		if promoted >= count then break end
 		if youthId ~= "" and youth.Promoted ~= true and not promotedYouth[youthId] then
-			local card = CardFactoryService.Create(academyDefinition(youth))
+			local card = promoteYouth(profile, youth)
 			if card then
-				card.AcademyYouthId = youthId
-				card.Untradeable = true
-				table.insert(profile.PlayerCardInventory, card)
-				profile.PlayerCardMeta = type(profile.PlayerCardMeta) == "table" and profile.PlayerCardMeta or {}
-				local meta = type(profile.PlayerCardMeta[id(card)]) == "table" and profile.PlayerCardMeta[id(card)] or {}
-				profile.PlayerCardMeta[id(card)] = meta
-				meta.AcademyEmergencyPromotion = true
-				meta.AcademyYouthId = youthId
-				meta.QuickSellBlocked = true
-				meta.TransferBlocked = true
-				youth.Promoted = true
-				youth.PromotedCardInstanceId = id(card)
+				AcademyService.Remove(profile, youthId)
 				promotedYouth[youthId] = true
 				promoted += 1
 			end
@@ -85,6 +97,18 @@ local function promoteAcademyPlayers(profile: any, count: number): number
 	end
 	if promoted > 0 then ClubModeMigration.Normalize(profile) end
 	return promoted
+end
+
+function Service.CallUpAcademyPlayer(profile: any, youthId: string): (boolean, string, any?)
+	AcademyService.Ensure(profile)
+	local youth = nil
+	for _, candidate in profile.ClubMode.AcademyRoster or {} do if tostring(candidate.YouthId or "") == youthId then youth = candidate break end end
+	if not youth then return false, "That academy player is no longer available." end
+	local card = promoteYouth(profile, youth)
+	if not card then return false, "The academy call-up could not be completed." end
+	AcademyService.Remove(profile, youthId)
+	ClubModeMigration.Normalize(profile)
+	return true, tostring(youth.Name or "Academy player") .. " has joined the first-team player pool.", { CardInstanceId = id(card) }
 end
 
 local function owned(profile: any, cardId: string): boolean

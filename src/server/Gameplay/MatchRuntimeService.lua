@@ -666,7 +666,7 @@ local function configurePlayLobbyCollision(layout:Instance)
 			if part:IsA("BasePart") then
 				local lower=string.lower(part.Name)
 				local isGoalPart=part.Name=="HomeGoal" or part.Name=="AwayGoal" or string.find(lower,"goal",1,true)~=nil or string.find(lower,"net",1,true)~=nil
-				local isDetector=part.Name=="HomeDetection" or part.Name=="AwayDetection" or part:GetAttribute("VTRGoalDetector")==true or string.find(lower,"detection",1,true)~=nil
+				local isDetector=part.Name=="HomeDetection" or part.Name=="AwayDetection" or part:GetAttribute("VTRGoalDetector")==true or part:GetAttribute("VTRGoalRegister")==true or string.find(lower,"detection",1,true)~=nil or string.find(lower,"goalregister",1,true)~=nil or string.find(lower,"goalsensor",1,true)~=nil or string.find(lower,"goaltrigger",1,true)~=nil
 				if isBounceWallPart(part) then
 					part:SetAttribute("VTRPlayBounceWall",true)
 					part.CollisionGroup="BounceWalls"
@@ -683,7 +683,13 @@ local function configurePlayLobbyCollision(layout:Instance)
 					part.CanCollide=true
 					part.CanTouch=true
 					part.CanQuery=true
-				elseif not isGoalPart and not isDetector then
+				elseif isDetector then
+					part:SetAttribute("VTRGoalDetector",true)
+					part.CollisionGroup="GoalDetector"
+					part.CanCollide=false
+					part.CanTouch=false
+					part.CanQuery=true
+				elseif not isGoalPart then
 					part.CollisionGroup="Stadium"
 					part.CanCollide=false
 					part.CanTouch=false
@@ -710,7 +716,7 @@ local function configurePlayLobbyCollision(layout:Instance)
 	for _,name in{"HomeDetection","AwayDetection"}do
 		local detector=instanceFromFullName(layout:GetAttribute(name))or firstBasePartNamed(root,name)
 		if detector and detector:IsA("BasePart")then
-			detector.Transparency=1;detector.CanCollide=false;detector.CanTouch=false;detector.CanQuery=true;detector:SetAttribute("VTRGoalDetector",true)
+			detector.Transparency=1;detector.CollisionGroup="GoalDetector";detector.CanCollide=false;detector.CanTouch=false;detector.CanQuery=true;detector:SetAttribute("VTRGoalDetector",true)
 		end
 	end
 end

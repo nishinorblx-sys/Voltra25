@@ -44,6 +44,7 @@ end
 local function configureGoalDetector(instance: Instance?)
 	if not instance or not instance:IsA("BasePart") then return end
 	instance:SetAttribute("VTRGoalDetector", true)
+	pcall(function() instance.CollisionGroup = "GoalDetector" end)
 	instance.CanCollide = false
 	instance.CanTouch = false
 	instance.CanQuery = true
@@ -90,6 +91,7 @@ local function createVolume(parent: Instance, team: string, rectangle: any): Bas
 	volume.CanQuery = true
 	volume.Transparency = 1
 	volume:SetAttribute("VTRGoalDetector", true)
+	pcall(function() volume.CollisionGroup = "GoalDetector" end)
 	volume.Parent = parent
 	return volume
 end
@@ -116,12 +118,12 @@ local function createNetBackstop(parent: Instance, team: string, rectangle: any)
 	return backstop
 end
 
-function Service.new(ball: BasePart, pitchCFrame: CFrame, width: number, length: number, onGoal: (string) -> ())
+function Service.new(ball: BasePart, pitchCFrame: CFrame, width: number, length: number, onGoal: (string) -> (), searchRoot: Instance?)
 	disableGoalCollision(workspace:FindFirstChild("HomeGoal", true))
 	disableGoalCollision(workspace:FindFirstChild("AwayGoal", true))
 	local goals = {
-		{Team = "Home", Hitbox=GoalModelResolver.GetHitboxForSide("Home"), Rectangle = GoalModelResolver.ResolveSide("Home", pitchCFrame, width, length)},
-		{Team = "Away", Hitbox=GoalModelResolver.GetHitboxForSide("Away"), Rectangle = GoalModelResolver.ResolveSide("Away", pitchCFrame, width, length)},
+		{Team = "Home", Hitbox=GoalModelResolver.GetHitboxForSide("Home", searchRoot), Rectangle = GoalModelResolver.ResolveSide("Home", pitchCFrame, width, length, searchRoot)},
+		{Team = "Away", Hitbox=GoalModelResolver.GetHitboxForSide("Away", searchRoot), Rectangle = GoalModelResolver.ResolveSide("Away", pitchCFrame, width, length, searchRoot)},
 	}
 	for _, goal in goals do
 		disableGoalCollision(goal.Hitbox)
